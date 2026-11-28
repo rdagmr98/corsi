@@ -4,7 +4,9 @@ import 'package:intl/intl.dart';
 import '../../models/course_models.dart';
 import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/gh_db_service.dart';
 import '../../services/kpi_service.dart';
+import '../../services/pdf_export_service.dart';
 import '../../theme.dart';
 import 'questionnaire_kpi_card.dart';
 
@@ -106,6 +108,266 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       lastDate: DateTime(2035),
     );
     if (d != null) setState(() => _to = d);
+  }
+
+  void _setSemester(int year, int half) {
+    final (f, t) = KpiService.semesterBounds(year, half);
+    setState(() {
+      _from = f;
+      _to = t;
+      _recalc();
+    });
+  }
+
+  Future<void> _openPrintQu01() async {
+    if (_courses.isEmpty) return;
+    final db = GhDbService();
+    final confFirme = db.amcData['conferimento_firme'] as Map? ?? const {};
+    final quFirme = db.amcData['qu01_firme'] as Map? ?? const {};
+    final selectedIds = <String>{
+      if (_selected != null) _selected!.id else _courses.first.id,
+    };
+    final delayCtrls = <String, TextEditingController>{
+      for (final c in _courses)
+        c.id: TextEditingController(
+          text: c.delayWeeks == null ? '' : '${c.delayWeeks! * 7}',
+        ),
+    };
+    final semCtrl = TextEditingController(
+      text: KpiService.semesterLabel(_from, _to),
+    );
+    final domCtrl = TextEditingController();
+    final anaCtrl = TextEditingController();
+    final tmCtrl = TextEditingController(
+      text: (quFirme['tm'] as String?) ?? (confFirme['tm'] as String?) ?? '',
+    );
+    final emCtrl = TextEditingController(text: (quFirme['em'] as String?) ?? '');
+    final qmCtrl = TextEditingController(text: (quFirme['qm'] as String?) ?? '');
+    final initFirme = (tmCtrl.text, emCtrl.text, qmCtrl.text);
+
+    KpiQu01Data buildPreview() {
+      final chosen = _courses.where((c) => selectedIds.contains(c.id)).toList();
+      final delays = <String, int?>{
+        for (final c in chosen)
+          c.id: int.tryParse(delayCtrls[c.id]!.text.trim()),
+      };
+      return _kpi.buildQu01Data(
+        courses: chosen,
+        from: _from,
+        to: _to,
+        semestre: semCtrl.text,
+        delayDaysByCourse: delays,
+        attendeeIds: chosen.length == 1 && chosen.first.id == _selected?.id
+            ? _attendeeFilter
+            : null,
+        domandeCritiche: domCtrl.text,
+        analisiAzioni: anaCtrl.text,
+        firmaTm: tmCtrl.text,
+        firmaEm: emCtrl.text,
+        firmaQm: qmCtrl.text,
+      );
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) {
+          final data = buildPreview();
+          return AlertDialog(
+            backgroundColor: kSurface,
+            title: const Text('Stampa MTOE-QU-01 (Indicatori di prestazione)',
+                style: TextStyle(color: kText, fontSize: 16)),
+            content: SizedBox(
+              width: 640,
+              height: 540,
+              child: ListView(children: [
+                TextField(
+                  controller: semCtrl,
+                  style: const TextStyle(color: kText, fontSize: 13),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Semestre e anno',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(children: [
+                  const Flexible(
+                    child: Text(
+                      'Corsi considerati e scostamento lezioni (giorni):',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: kTextDim, fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setDlg(
+                        () => selectedIds.addAll(_courses.map((c) => c.id))),
+                    child: const Text('Tutti'),
+                  ),
+                ]),
+                for (final c in _courses)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(children: [
+                      Checkbox(
+                        value: selectedIds.contains(c.id),
+                        activeColor: kAccent,
+                        onChanged: (v) => setDlg(() {
+                          if (v == true) {
+                            selectedIds.add(c.id);
+                          } else if (selectedIds.length > 1) {
+                            selectedIds.remove(c.id);
+                          }
+                        }),
+                      ),
+                      Expanded(
+                        child: Text(c.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: kText, fontSize: 13)),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 96,
+                        child: TextField(
+                          controller: delayCtrls[c.id],
+                          enabled: selectedIds.contains(c.id),
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setDlg(() {}),
+                          style: const TextStyle(color: kText, fontSize: 12),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            hintText: 'gg (a)',
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: kCard,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Anteprima valori calcolati',
+                          style: TextStyle(
+                              color: kWarning,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12)),
+                      const SizedBox(height: 6),
+                      _kv('a) Scostamento', data.scostamento),
+                      _kv('b) Qualità percepita', data.qualitaPercepita),
+                      _kv('c) Media voti', data.mediaVoti),
+                      _kv('d) Insufficienze', data.insufficienze),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: domCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  style: const TextStyle(color: kText, fontSize: 12),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Domande critiche da Exam 147 (facoltativo)',
+                    hintText: 'Es. M6 q.14 (60% errate), M7 q.3 (4 non risposte)',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: anaCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  style: const TextStyle(color: kText, fontSize: 12),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    labelText: 'Analisi e azioni proposte (facoltativo)',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text('Firme (vuoto = sola carica; salvate in amc.json)',
+                    style: TextStyle(color: kTextDim, fontSize: 11)),
+                const SizedBox(height: 6),
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: tmCtrl,
+                      minLines: 2,
+                      maxLines: 3,
+                      style: const TextStyle(color: kText, fontSize: 11),
+                      decoration: const InputDecoration(
+                          isDense: true, labelText: 'Training Manager'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: emCtrl,
+                      minLines: 2,
+                      maxLines: 3,
+                      style: const TextStyle(color: kText, fontSize: 11),
+                      decoration: const InputDecoration(
+                          isDense: true, labelText: 'Examination Manager'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: qmCtrl,
+                      minLines: 2,
+                      maxLines: 3,
+                      style: const TextStyle(color: kText, fontSize: 11),
+                      decoration: const InputDecoration(
+                          isDense: true, labelText: 'Quality Manager'),
+                    ),
+                  ),
+                ]),
+              ]),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Annulla')),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                label: const Text('Scarica PDF MTOE-QU-01'),
+                onPressed: () => Navigator.pop(ctx, true),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok == true) {
+      final data = buildPreview();
+      final curFirme = (tmCtrl.text.trim(), emCtrl.text.trim(), qmCtrl.text.trim());
+      if (curFirme != initFirme) {
+        try {
+          await db.saveAmc(Map<String, dynamic>.from(db.amcData)
+            ..['qu01_firme'] = {
+              'tm': curFirme.$1,
+              'em': curFirme.$2,
+              'qm': curFirme.$3,
+            });
+        } catch (_) {}
+      }
+      await PdfExportService.downloadQu01(data);
+    }
+
+    semCtrl.dispose();
+    domCtrl.dispose();
+    anaCtrl.dispose();
+    tmCtrl.dispose();
+    emCtrl.dispose();
+    qmCtrl.dispose();
+    for (final c in delayCtrls.values) {
+      c.dispose();
+    }
   }
 
   String get _attendeeFilterLabel {
@@ -219,6 +481,12 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             }),
           ),
           const Spacer(),
+          OutlinedButton.icon(
+            onPressed: _openPrintQu01,
+            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+            label: const Text('Stampa MTOE-QU-01'),
+          ),
+          const SizedBox(width: 4),
           IconButton(
               icon: const Icon(Icons.refresh, color: kTextDim),
               onPressed: _reload),
@@ -233,6 +501,18 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
           children: [
             const Text('Periodo:',
                 style: TextStyle(color: kTextDim, fontSize: 12)),
+            _chip(
+              label: '1° sem. ${DateTime.now().year}',
+              selected: _from == DateTime(DateTime.now().year, 1, 1) &&
+                  _to == DateTime(DateTime.now().year, 6, 30),
+              onTap: () => _setSemester(DateTime.now().year, 1),
+            ),
+            _chip(
+              label: '2° sem. ${DateTime.now().year}',
+              selected: _from == DateTime(DateTime.now().year, 7, 1) &&
+                  _to == DateTime(DateTime.now().year, 12, 31),
+              onTap: () => _setSemester(DateTime.now().year, 2),
+            ),
             _chip(
               label: _from == null ? 'Da data' : 'Da ${_fmt.format(_from!)}',
               selected: _from != null,
@@ -269,9 +549,8 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       const Padding(
         padding: EdgeInsets.symmetric(horizontal: 24),
         child: Text(
-          'Media KPI: stesso peso accertamenti/esami su tutti i tentativi '
-          'nel periodo (anche fail recuperati). Filtra periodo e '
-          'frequentatori, poi premi Ricalcola.',
+          'Indicatori MTOE-QU-01 (MTOE 3.3). Scegli semestre o periodo, '
+          'poi premi Stampa MTOE-QU-01 per generare il modulo PDF compilato.',
           style: TextStyle(color: kTextDim, fontSize: 12),
         ),
       ),
@@ -284,7 +563,25 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
             children: [
               _card(
-                'Media delle valutazioni',
+                'Scostamento temporale delle lezioni (indicatore MTOE-QU-01 a)',
+                [
+                  _kv(
+                    'Ritardo registrato (Dati corso PS)',
+                    snap.course.delayWeeks == null
+                        ? 'Non impostato'
+                        : '${snap.course.delayWeeks} sett. (${snap.delayDays} gg)',
+                  ),
+                  _kv('Fascia', snap.delayBand),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '0–10 gg Ottimo · 11–20 gg Buono · > 20 gg Non accettabile. '
+                    'Modificabile nei Dati corso PS o nella finestra Stampa MTOE-QU-01.',
+                    style: TextStyle(color: kTextDim, fontSize: 11, height: 1.35),
+                  ),
+                ],
+              ),
+              _card(
+                'Media delle valutazioni (indicatore MTOE-QU-01 c)',
                 [
                   if (snap.periodFrom != null || snap.periodTo != null)
                     _kv(
@@ -310,7 +607,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                 ],
               ),
               _card(
-                'Tasso di insufficienze (esami modulo)',
+                'Tasso di insufficienze esami modulo (indicatore MTOE-QU-01 d)',
                 [
                   if (snap.failRates.isEmpty)
                     const Text('Nessun esame di modulo nel periodo',

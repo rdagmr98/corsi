@@ -13,6 +13,7 @@ import 'attendance_service.dart';
 import 'conferimento.dart';
 import 'currency_loss_service.dart' show daaOn, goOn;
 import 'grade_service.dart';
+import 'kpi_service.dart';
 
 class PdfExportService {
   static final _dateFmt = DateFormat('dd/MM/yyyy');
@@ -1251,6 +1252,91 @@ class PdfExportService {
           _file(items.length == 1
               ? 'MTOE-IS-03_${items.first.cognome}_${items.first.nome}.pdf'
               : 'MTOE-IS-03_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf'));
+
+  /// MTOE-QU-01 Indicatori di prestazione (MTOE 3.3). Con [data] vuoto genera
+  /// il facsimile per il manuale; con i dati del semestre genera il modulo compilato.
+  static Future<Uint8List> qu01Pdf([KpiQu01Data data = const KpiQu01Data()]) async {
+    final stemma = await _stemma();
+    pw.Widget firma(String t) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [pw.Text(_pdfSafe(t), style: const pw.TextStyle(fontSize: 8.5)), _firma]);
+    final who = data.semestre.trim();
+    final doc = pw.Document(title: _pdfSafe(who.isEmpty ? 'MTOE-QU-01' : 'MTOE-QU-01 $who'));
+    doc.addPage(_formPage('MTOE-QU-01', stemma, 'Indicatori di prestazione', who, [
+      _bar('Periodo e ambito'),
+      _fields([
+        ('Semestre e anno', data.semestre),
+        ('Corsi considerati', data.corsi),
+      ], [2, 5]),
+      _bar('Indicatori di prestazione (MTOE 3.3)'),
+      _formTable(
+        ['Cod.', 'Indicatore e calcolo', 'Non accettabile', 'Buono', 'Ottimo', 'Valore ed esito'],
+        [
+          [
+            'a',
+            'Scostamento tra date programmate e svolte delle lezioni, per corso (giorni)',
+            'oltre 20',
+            'da 11 a 20',
+            'da 0 a 10',
+            data.scostamento,
+          ],
+          [
+            'b',
+            'Qualità percepita: media degli indici dei questionari (indice = totale / 35)',
+            'fino a 1,80',
+            'da 1,81 a 2,50',
+            'oltre 2,50',
+            data.qualitaPercepita,
+          ],
+          [
+            'c',
+            'Media dei voti di accertamenti ed esami di modulo, in trentesimi',
+            'sotto 22',
+            'da 22 a 26,99',
+            'da 27 a 30',
+            data.mediaVoti,
+          ],
+          [
+            'd',
+            'Insufficienze per esame di modulo (%)',
+            'oltre 50',
+            'da 30 a 50',
+            'sotto 30',
+            data.insufficienze,
+          ],
+        ],
+        [0.5, 3.8, 1.35, 1.35, 1.2, 2.8],
+      ),
+      _bar('Domande critiche da Exam 147 (più errori o non risposte)'),
+      _fields([
+        (
+          'Rilievi dalle prove d\'esame',
+          data.domandeCritiche.isEmpty ? pw.SizedBox(height: 22) : data.domandeCritiche,
+        ),
+      ]),
+      _bar("Analisi e azioni proposte (un valore non accettabile apre un'azione correttiva, MTOE 3.4)"),
+      _fields([
+        (
+          'Analisi delle cause e azioni correttive o preventive',
+          data.analisiAzioni.isEmpty ? pw.SizedBox(height: 44) : data.analisiAzioni,
+        ),
+      ]),
+      _bar('Firme'),
+      _fields([
+        ('Il Training Manager', firma(data.firmaTm.isEmpty ? KpiQu01Data.defaultTm : data.firmaTm)),
+        ("L'Examination Manager", firma(data.firmaEm.isEmpty ? KpiQu01Data.defaultEm : data.firmaEm)),
+        ('Visto il Quality Manager', firma(data.firmaQm.isEmpty ? KpiQu01Data.defaultQm : data.firmaQm)),
+      ]),
+    ]));
+    return doc.save();
+  }
+
+  static Future<void> downloadQu01(KpiQu01Data data) async {
+    final tag = data.semestre.trim().isEmpty
+        ? DateFormat('yyyy-MM-dd').format(DateTime.now())
+        : data.semestre.trim();
+    await downloadPdf(await qu01Pdf(data), _file('MTOE-QU-01_$tag.pdf'));
+  }
 
 
   // ── Helpers ────────────────────────────────────────────────────────────────

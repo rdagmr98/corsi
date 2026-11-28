@@ -12,13 +12,14 @@ void main() {
   final now = DateTime(2026);
   final vuoto = AppUser(id: '', nome: '', cognome: '', role: 'instructor', createdAt: now, updatedAt: now);
 
-  test('facsimili MTOE-IS-01..04 vuoti', () async {
+  test('facsimili MTOE-IS-01..04 e MTOE-QU-01 vuoti', () async {
     final pdf = {
       'MTOE-IS-03': await PdfExportService.conferimentoPdf(
           const [ConferimentoData(nome: '', cognome: '', theoryCodes: [], practiceCodes: [])]),
       'MTOE-IS-04': await PdfExportService.serviceRecordPdf(u: vuoto, quals: const [], users: const {}),
       'MTOE-IS-01': await PdfExportService.ojtRecordPdf(u: vuoto, rec: const {'kind': 'integrale'}, users: const {}),
       'MTOE-IS-02': await PdfExportService.ojtRecordPdf(u: vuoto, rec: const {'kind': 'ripristino'}, users: const {}),
+      'MTOE-QU-01': await PdfExportService.qu01Pdf(),
     };
     final out = Platform.environment['FACSIMILI_DIR'];
     for (final e in pdf.entries) {
