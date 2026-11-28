@@ -40,9 +40,9 @@ void main() {
     expect(doc.contains('>IT.EMAR66.EI000000<'), isTrue);
     expect('>—<'.allMatches(doc).length, 1); // MAML di Rossi
     expect(doc.contains('GRADO'), isFalse);
-    // Presa visione: solo il nome
-    expect('>Luca VERDI<'.allMatches(doc).length, 2);
-    expect('>Mario ROSSI<'.allMatches(doc).length, 2);
+    // Presa visione in app (niente colonna firme): il nome compare una volta
+    expect('>Luca VERDI<'.allMatches(doc).length, 1);
+    expect('>Mario ROSSI<'.allMatches(doc).length, 1);
 
     // Qualifiche NAM e SV
     expect(doc.contains('e Istruttore NAM'), isTrue);

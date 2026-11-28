@@ -189,11 +189,30 @@ class UserService {
       {required String kind,
       required DateTime startAt,
       DateTime? endAt,
-      String? note}) async {
+      String? note,
+      String? tutorId,
+      bool fresh = false}) async {
     final users = _db.users.toList();
     final idx = users.indexWhere((u) => u['id'] == userId);
     if (idx < 0) return;
     final updated = Map<String, dynamic>.from(users[idx]);
+    // Nuovo affiancamento: il precedente (con i suoi periodi) va nello
+    // storico, così il fascicolo conserva ogni F-3-7 stampabile.
+    if (fresh && updated['ojt_at'] != null) {
+      updated['ojt_history'] = [
+        ...((updated['ojt_history'] as List?) ?? const []),
+        {
+          'kind': updated['ojt_kind'],
+          'at': updated['ojt_at'],
+          'end_at': updated['ojt_end_at'] ?? _ymd(DateTime.now()),
+          'tutor_id': updated['ojt_tutor_id'],
+          'periods': updated['ojt_periods'] ?? const [],
+          'note': updated['ojt_note'],
+        },
+      ];
+      updated.remove('ojt_periods');
+    }
+    tutorId == null ? updated.remove('ojt_tutor_id') : updated['ojt_tutor_id'] = tutorId;
     updated['ojt_kind'] = kind;
     updated['ojt_at'] = _ymd(startAt);
     endAt == null ? updated.remove('ojt_end_at') : updated['ojt_end_at'] = _ymd(endAt);
@@ -202,6 +221,50 @@ class UserService {
     updated['go_override'] = endAt == null;
     updated['updated_at'] = DateTime.now().toIso8601String();
     users[idx] = updated;
+    await _db.saveUsers(users);
+  }
+
+  /// Periodo di affiancamento convalidato da chi lo ha tenuto ([byId]):
+  /// teoria in periodi, pratica in volte. L'argomento lo scrive chi convalida.
+  Future<void> addOjtPeriod(String userId,
+      {required String fase,
+      required String argomento,
+      required int n,
+      required DateTime data,
+      required String byId}) async {
+    await _db.refresh();
+    final users = _db.users.toList();
+    final idx = users.indexWhere((u) => u['id'] == userId);
+    if (idx < 0) return;
+    users[idx] = {
+      ...users[idx],
+      'ojt_periods': [
+        ...((users[idx]['ojt_periods'] as List?) ?? const []),
+        {
+          'id': DateTime.now().microsecondsSinceEpoch.toString(),
+          'fase': fase,
+          'argomento': argomento.trim(),
+          'n': n,
+          'data': _ymd(data),
+          'by': byId,
+        },
+      ],
+    };
+    await _db.saveUsers(users);
+  }
+
+  Future<void> removeOjtPeriod(String userId, String periodId) async {
+    await _db.refresh();
+    final users = _db.users.toList();
+    final idx = users.indexWhere((u) => u['id'] == userId);
+    if (idx < 0) return;
+    users[idx] = {
+      ...users[idx],
+      'ojt_periods': [
+        for (final p in ((users[idx]['ojt_periods'] as List?) ?? const []))
+          if ((p as Map)['id'] != periodId) p,
+      ],
+    };
     await _db.saveUsers(users);
   }
 

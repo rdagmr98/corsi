@@ -17,6 +17,8 @@ import '../../utils/snackbar.dart';
 import '../../widgets/instructor_lessons_by_course.dart';
 import '../../widgets/maml_scan_panel.dart';
 import '../../widgets/maml_viewer.dart';
+import '../../widgets/ojt_periods_panel.dart';
+import '../../services/pdf_export_service.dart';
 
 class CurrencyTab extends ConsumerStatefulWidget {
   const CurrencyTab({super.key});
@@ -82,7 +84,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         instructorId: i.id,
         type: 'ojt',
         hours: 0,
-        description: 'Fine OJT (6 ore di lezione annuali raggiunte)',
+        description: 'Fine affiancamento (6 ore di lezione annuali raggiunte)',
         date: end,
       );
     }
@@ -715,12 +717,12 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: kCard,
-          title: const Text('Chiudi OJT',
+          title: const Text('Chiudi affiancamento',
               style: TextStyle(color: kText)),
           content: Text(
-            'Chiudere l\'OJT di ${instr.cognome} con data di fine oggi? '
+            'Chiudere l\'affiancamento di ${instr.cognome} con data di fine oggi? '
             'Le deroghe di 1 anno (6 ore) e 2 anni (35 ore) dall\'inizio restano '
-            'valide fino alla scadenza (resta lo storico OJT).',
+            'valide fino alla scadenza (resta lo storico).',
             style: const TextStyle(color: kTextDim),
           ),
           actions: [
@@ -731,7 +733,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: kError),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Chiudi OJT'),
+              child: const Text('Chiudi affiancamento'),
             ),
           ],
         ),
@@ -743,7 +745,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           instructorId: instr.id,
           type: 'ojt',
           hours: 0,
-          description: 'Fine OJT (chiuso manualmente)',
+          description: 'Fine affiancamento (chiuso manualmente)',
         );
       } catch (_) {
         showAppError('Salvataggio GO manuale non riuscito. Riprova.');
@@ -770,6 +772,10 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     DateTime? end = fresh || instr.goOverride ? null : (instr.ojtEndAt ?? legacyEnd);
     final noteCtrl = TextEditingController(text: fresh ? '' : (instr.ojtNote ?? ''));
     final isNew = fresh || instr.ojtAt == null;
+    final tutors = _instructors.where((u) => u.id != instr.id).toList()
+      ..sort((a, b) => a.fullName.compareTo(b.fullName));
+    String? tutorId = fresh ? null : instr.ojtTutorId;
+    if (!tutors.any((u) => u.id == tutorId)) tutorId = null;
 
     Future<DateTime?> pick(BuildContext ctx, DateTime initial) => showDatePicker(
           context: ctx,
@@ -785,16 +791,16 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           final invalid = end != null && end!.isBefore(start);
           return AlertDialog(
             backgroundColor: kCard,
-            title: Text('OJT – ${instr.cognome}',
+            title: Text('Affiancamento – ${instr.cognome}',
                 style: const TextStyle(color: kText)),
             content: SizedBox(
               width: 400,
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Text(
-                    "L'OJT abilita (GO) anche senza ore: 1 anno per le 6 ore di "
+                    "L'affiancamento abilita (GO) anche senza ore: 1 anno per le 6 ore di "
                     'lezione, 2 anni per le 35 ore di aggiornamento. Scaduti senza '
-                    'ore maturate, NO GO. Con fine vuota l\'OJT si chiude da solo '
+                    'ore maturate, NO GO. Con fine vuota l\'affiancamento si chiude da solo '
                     'alle 6 ore di lezione annuali.',
                     style: TextStyle(color: kTextDim, fontSize: 12),
                   ),
@@ -804,15 +810,36 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                     dropdownColor: kSurface,
                     style: const TextStyle(color: kText, fontSize: 13),
                     decoration: const InputDecoration(
-                      labelText: 'Tipo OJT',
+                      labelText: 'Tipo di affiancamento',
                       labelStyle: TextStyle(color: kTextDim),
                     ),
                     items: const [
-                      DropdownMenuItem(value: 'iniziale', child: Text('OJT iniziali')),
+                      DropdownMenuItem(value: 'iniziale', child: Text('Integrale (istruttore nuovo)')),
                       DropdownMenuItem(
-                          value: 'ripristino', child: Text('OJT di ripristino')),
+                          value: 'ripristino', child: Text('Ad hoc (NO GO, inattivo, esterno)')),
                     ],
                     onChanged: (v) => setDlg(() => kind = v!),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String?>(
+                    value: tutorId,
+                    isExpanded: true,
+                    dropdownColor: kSurface,
+                    style: const TextStyle(color: kText, fontSize: 13),
+                    decoration: const InputDecoration(
+                      labelText: 'Tutor',
+                      labelStyle: TextStyle(color: kTextDim),
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                          value: null, child: Text('— da assegnare —')),
+                      for (final t in tutors)
+                        DropdownMenuItem<String?>(
+                          value: t.id,
+                          child: Text(t.fullName, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => setDlg(() => tutorId = v),
                   ),
                   const SizedBox(height: 12),
                   Row(children: [
@@ -891,18 +918,27 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     if (confirm != true) return;
     try {
       await _userService.setOjt(instr.id,
-          kind: kind, startAt: start, endAt: end, note: note);
+          kind: kind, startAt: start, endAt: end, note: note,
+          tutorId: tutorId, fresh: fresh);
+      if (tutorId != null && tutorId != instr.ojtTutorId) {
+        await _notifService.createNotification(
+          userId: tutorId!,
+          type: 'OJT_TUTOR',
+          message: 'Sei tutor dell\'affiancamento di ${instr.fullName}: '
+              'convalida i periodi dalla home.',
+        );
+      }
       if (isNew) {
         await _gradeService.addUpdate(
           instructorId: instr.id,
           type: 'ojt',
           hours: 0,
-          description: AppUser.ojtKindLabel(kind) ?? 'OJT',
+          description: AppUser.ojtKindLabel(kind) ?? 'Affiancamento',
           date: start,
         );
       }
     } catch (_) {
-      showAppError('Salvataggio OJT non riuscito. Riprova.');
+      showAppError('Salvataggio affiancamento non riuscito. Riprova.');
     } finally {
       _reload();
     }
@@ -1050,6 +1086,8 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             q.label.toLowerCase().contains('laurea'))
         .toList();
     final macchine = quals.where((q) => !lauree.contains(q)).toList();
+    final users = {for (final u in _userService.getAllUsers()) u.id: u};
+    final conf = (_db.amcData['conferimenti'] as Map?)?[instr.id] as Map?;
 
     // Desktop (>= 1000 px): due colonne affiancate; mobile: una colonna.
     final screenSize = MediaQuery.of(context).size;
@@ -1083,9 +1121,53 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                                 ? 'rilevata ${DateFormat('dd/MM/yyyy').format(proposedLoss.date)} — da validare'
                                 : '—',
                       ),
-                      _kvRow('OJT', instr.ojtSummary ?? '—'),
+                      _kvRow('Affiancamento', instr.ojtSummary ?? '—'),
                       if (instr.ojtNote?.trim().isNotEmpty == true)
-                        _kvRow('Note OJT', instr.ojtNote!),
+                        _kvRow('Note affiancamento', instr.ojtNote!),
+                      if (instr.ojtTutorId != null)
+                        _kvRow('Tutor', users[instr.ojtTutorId]?.fullName ?? '—'),
+                      if (instr.ojtAt != null) ...[
+                        const SizedBox(height: 8),
+                        _sectionTitle('Periodi di affiancamento'),
+                        OjtPeriodsPanel(
+                          userId: instr.id,
+                          viewerId: ref.read(authProvider).currentUser?.id ?? '',
+                          fasi: const {'teoria', 'pratica'},
+                          isAdmin: true,
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      // Fascicolo: moduli MTOE compilati dai dati dell'app.
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        OutlinedButton.icon(
+                          onPressed: () => PdfExportService.downloadServiceRecord(
+                            u: instr,
+                            gradeService: _gradeService,
+                            quals: quals,
+                            users: users,
+                            conferimento: conf,
+                          ),
+                          icon: const Icon(Icons.print, size: 16),
+                          label: const Text('Stampa F-3-2', style: TextStyle(fontSize: 12)),
+                        ),
+                        for (final rec in [
+                          ...instr.ojtHistory,
+                          if (instr.ojtAt != null) PdfExportService.currentOjt(instr),
+                        ])
+                          OutlinedButton.icon(
+                            onPressed: () => PdfExportService.downloadOjtRecord(
+                              u: instr,
+                              rec: rec,
+                              users: users,
+                              conferimento: conf,
+                            ),
+                            icon: const Icon(Icons.print, size: 16),
+                            label: Text(
+                              'Stampa F-3-7 del ${DateFormat('dd/MM/yyyy').format(DateTime.parse('${rec['at']}'))}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      ]),
                       const SizedBox(height: 8),
                       OutlinedButton.icon(
                         onPressed: () {
@@ -1187,7 +1269,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                             await _editOjt(instr, fresh: true);
                           },
                           icon: const Icon(Icons.how_to_reg, size: 16, color: kWarning),
-                          label: const Text('Registra nuovo OJT',
+                          label: const Text('Disponi nuovo affiancamento',
                               style: TextStyle(color: kWarning, fontSize: 12)),
                           style: OutlinedButton.styleFrom(
                               side: const BorderSide(color: kWarning),
@@ -1202,7 +1284,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                               await _editOjt(instr);
                             },
                             icon: const Icon(Icons.edit, size: 16, color: kPrimary),
-                            label: const Text('Modifica OJT',
+                            label: const Text('Modifica affiancamento',
                                 style: TextStyle(color: kPrimary, fontSize: 12)),
                             style: OutlinedButton.styleFrom(
                                 side: const BorderSide(color: kPrimary),
@@ -1216,7 +1298,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                               await _toggleGoOverride(instr);
                             },
                             icon: const Icon(Icons.lock_open, size: 16, color: kError),
-                            label: const Text('Chiudi OJT',
+                            label: const Text('Chiudi affiancamento',
                                 style: TextStyle(color: kError, fontSize: 12)),
                             style: OutlinedButton.styleFrom(
                                 side: const BorderSide(color: kError),
@@ -1237,7 +1319,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             _sectionTitle(
-                                'Storico perdita currency / OJT (${hist.length})'),
+                                'Storico perdita currency / affiancamento (${hist.length})'),
                             const SizedBox(height: 8),
                             if (hist.isEmpty)
                               const Text('Nessun evento registrato',
@@ -1458,7 +1540,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                         border: Border.all(color: kWarning),
                       ),
                       child: Text(
-                          AppUser.ojtKindLabel(instr.ojtKind) ?? 'OJT',
+                          AppUser.ojtKindLabel(instr.ojtKind) ?? 'Affiancamento',
                           style: const TextStyle(color: kWarning,
                               fontSize: 10, fontWeight: FontWeight.bold)),
                     ),
@@ -1598,7 +1680,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           const SizedBox(height: 6),
           Row(children: [
             if (override)
-              const Text('OJT', style: TextStyle(color: kWarning,
+              const Text('AFF.', style: TextStyle(color: kWarning,
                   fontSize: 22, fontWeight: FontWeight.bold))
             else
               Text(val.toStringAsFixed(0),
@@ -1810,7 +1892,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text(
-            'GO se: ≥6h insegnamento (365gg) E ≥35h aggiorn. prof. (2 anni). OJT manuale bypassa entrambi e decade automaticamente al raggiungimento di entrambi i requisiti.',
+            "GO se: ≥6h insegnamento (365gg) E ≥35h aggiorn. prof. (2 anni). L'affiancamento bypassa entrambi e decade automaticamente al raggiungimento di entrambi i requisiti.",
             style: TextStyle(color: kTextDim, fontSize: 11),
           ),
           const SizedBox(height: 6),
@@ -1893,7 +1975,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                           if (instr.goOverride)
                             Text(
                               AppUser.ojtKindLabel(instr.ojtKind) ??
-                                  'GO manuale (OJT)',
+                                  'GO (affiancamento)',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                   color: kWarning, fontSize: 10),
@@ -1910,11 +1992,11 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                     ),
                     const SizedBox(width: 12),
                     _miniStat('Lez. 365gg',
-                        goT && teachH < 6 ? 'OJT' : '${teachH.toStringAsFixed(0)}h / 6h',
+                        goT && teachH < 6 ? 'AFF.' : '${teachH.toStringAsFixed(0)}h / 6h',
                         goT),
                     const SizedBox(width: 16),
                     _miniStat('Aggiorn. 2 anni',
-                        goP && profH < 35 ? 'OJT' : '${profH.toStringAsFixed(0)}h / 35h',
+                        goP && profH < 35 ? 'AFF.' : '${profH.toStringAsFixed(0)}h / 35h',
                         goP),
                     const SizedBox(width: 12),
                     Expanded(
@@ -1979,7 +2061,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     final sub = lossPending
         ? 'perdita da validare'
         : instr.goOverride
-            ? (AppUser.ojtKindLabel(instr.ojtKind) ?? 'OJT')
+            ? (AppUser.ojtKindLabel(instr.ojtKind) ?? 'Affiancamento')
             : instr.currencyLostAt != null
                 ? 'persa ${DateFormat('dd/MM/yy').format(instr.currencyLostAt!)}'
                 : '${r.teachH.toStringAsFixed(0)}h · ${r.profH.toStringAsFixed(0)}h';

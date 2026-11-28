@@ -16,6 +16,7 @@ import '../../theme.dart';
 import '../../utils/snackbar.dart';
 import '../../widgets/collapsible_day.dart';
 import '../../widgets/lesson_tile.dart';
+import '../../widgets/ojt_periods_panel.dart';
 import '../../widgets/status_card.dart';
 
 /// Home istruttore: le due currency in alto (al tocco lo storico), la giornata
@@ -266,6 +267,12 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             _amendmentCard(amend!),
             const SizedBox(height: 16),
           ],
+          // Affiancamenti in corso di cui sono tutor: convalido i periodi.
+          for (final t in _userService.getAllUsers().where((x) =>
+              x.ojtTutorId == widget.userId && x.ojtAt != null && x.ojtEndAt == null)) ...[
+            _tutorCard(t),
+            const SizedBox(height: 16),
+          ],
           Text('Currency', style: sectionStyle),
           const SizedBox(height: 12),
           IntrinsicHeight(
@@ -414,6 +421,39 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   }
 
   /// Presa visione dell'ultimo emendamento del MTOE (sostituisce MTOE-F-1-3).
+  Widget _tutorCard(AppUser t) => Card(
+        color: kCard,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: kWarning.withOpacity(0.5)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.how_to_reg, color: kWarning, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text('Tutor di ${t.fullName}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+              ),
+            ]),
+            const SizedBox(height: 4),
+            Text(AppUser.ojtKindLabel(t.ojtKind) ?? 'Affiancamento',
+                style: const TextStyle(color: kTextDim, fontSize: 12)),
+            OjtPeriodsPanel(
+              userId: t.id,
+              viewerId: widget.userId,
+              // Integrale: la teoria la convalida il Training Manager.
+              fasi: t.ojtKind == 'ripristino' ? const {'teoria', 'pratica'} : const {'pratica'},
+            ),
+          ]),
+        ),
+      );
+
   Widget _amendmentCard(Map<String, dynamic> a) {
     final n = (a['n'] as num).toInt();
     return Card(

@@ -71,6 +71,12 @@ class AppUser {
   /// Presa visione degli emendamenti del MTOE: numero → data `YYYY-MM-DD`.
   /// Sola lettura come sopra: la scrive solo `UserService.ackMtoeAmendment`.
   final Map<String, String> mtoeAcks;
+  /// Affiancamento in corso: tutor, periodi convalidati
+  /// `{id, fase: teoria|pratica, argomento, n, data, by}` e affiancamenti
+  /// precedenti archiviati. Sola lettura: li scrive solo `UserService`.
+  final String? ojtTutorId;
+  final List<Map<String, dynamic>> ojtPeriods;
+  final List<Map<String, dynamic>> ojtHistory;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -99,13 +105,16 @@ class AppUser {
     this.passwordResetRequested = false,
     this.mustChangePassword = false,
     this.mtoeAcks = const {},
+    this.ojtTutorId,
+    this.ojtPeriods = const [],
+    this.ojtHistory = const [],
     required this.createdAt,
     required this.updatedAt,
   });
 
   static String? ojtKindLabel(String? kind) => switch (kind) {
-    'iniziale' => 'OJT iniziali',
-    'ripristino' => 'OJT di ripristino',
+    'iniziale' => 'Affiancamento integrale',
+    'ripristino' => 'Affiancamento ad hoc',
     _ => null,
   };
 
@@ -116,7 +125,7 @@ class AppUser {
   /// null se nessun OJT è mai stato registrato.
   String? get ojtSummary {
     if (ojtKind == null && ojtAt == null) return null;
-    final label = ojtKindLabel(ojtKind) ?? 'OJT';
+    final label = ojtKindLabel(ojtKind) ?? 'Affiancamento';
     if (ojtAt == null) return label;
     final end = ojtEndAt != null ? ' → ${_dmy(ojtEndAt!)}' : (goOverride ? ' → in corso' : '');
     return '$label: ${_dmy(ojtAt!)}$end';
@@ -168,6 +177,15 @@ class AppUser {
       for (final e in ((j['mtoe_acks'] as Map?) ?? const {}).entries)
         '${e.key}': '${e.value}',
     },
+    ojtTutorId: j['ojt_tutor_id'] as String?,
+    ojtPeriods: [
+      for (final p in (j['ojt_periods'] as List? ?? const []))
+        Map<String, dynamic>.from(p as Map),
+    ],
+    ojtHistory: [
+      for (final p in (j['ojt_history'] as List? ?? const []))
+        Map<String, dynamic>.from(p as Map),
+    ],
     createdAt: DateTime.parse(
       j['created_at'] as String? ?? DateTime.now().toIso8601String(),
     ),
@@ -254,6 +272,9 @@ class AppUser {
     passwordResetRequested: passwordResetRequested,
     mustChangePassword: mustChangePassword,
     mtoeAcks: mtoeAcks,
+    ojtTutorId: ojtTutorId,
+    ojtPeriods: ojtPeriods,
+    ojtHistory: ojtHistory,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
