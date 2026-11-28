@@ -894,44 +894,50 @@ class PdfExportService {
 
   static const _line = pw.BorderSide(color: PdfColors.grey700, width: 0.5);
 
-  /// Testata dei moduli MTOE: stemma, MTO, titolo e codice.
-  static pw.Widget _formHead(pw.MemoryImage stemma, String code, String title) => pw.Table(
+  /// Testata dei moduli MTOE, uguale a quella del manuale e della stampa IETP: stemma piccolo, ente, manuale e
+  /// titolo; a destra codice, app e pagina. Serif come il manuale.
+  static pw.Widget _formHead(pw.MemoryImage stemma, String code, String title, pw.Context ctx) {
+    final serif = pw.Font.times(), serifB = pw.Font.timesBold();
+    const grey = PdfColors.grey700;
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 10),
+      child: pw.Table(
         border: const pw.TableBorder(
             left: _line, top: _line, right: _line, bottom: _line, verticalInside: _line),
         columnWidths: const {
           0: pw.FixedColumnWidth(46),
           1: pw.FlexColumnWidth(),
-          2: pw.FixedColumnWidth(88),
+          2: pw.FixedColumnWidth(92),
         },
         defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
         children: [
           pw.TableRow(children: [
-            pw.Padding(
-                padding: const pw.EdgeInsets.all(4),
-                child: pw.Image(stemma, height: 38)),
+            pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Image(stemma, height: 36)),
             pw.Padding(
               padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
                 pw.Text("CENTRO ADDESTRATIVO AVIAZIONE DELL'ESERCITO",
-                    style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
-                pw.Text('Maintenance Training Organisation - AER(EP).P-147',
-                    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
-                pw.SizedBox(height: 3),
-                pw.Text(_pdfSafe(title),
-                    style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+                    style: pw.TextStyle(font: serifB, fontSize: 8.5)),
+                pw.Text('Maintenance Training Organisation Exposition',
+                    style: pw.TextStyle(font: serif, fontSize: 7.5, color: grey)),
+                pw.SizedBox(height: 2),
+                pw.Text(_pdfSafe(title), style: pw.TextStyle(font: serifB, fontSize: 12.5)),
               ]),
             ),
             pw.Padding(
               padding: const pw.EdgeInsets.all(4),
               child: pw.Column(children: [
-                pw.Text(code, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
-                pw.Text('Corsi SMAM',
-                    style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700)),
+                pw.Text(code, style: pw.TextStyle(font: serifB, fontSize: 10.5)),
+                pw.Text('Corsi SMAM', style: pw.TextStyle(font: serif, fontSize: 7, color: grey)),
+                pw.Text('Pag. ${ctx.pageNumber} di ${ctx.pagesCount}',
+                    style: pw.TextStyle(font: serif, fontSize: 7.5)),
               ]),
             ),
           ]),
         ],
-      );
+      ),
+    );
+  }
 
   /// Barra di sezione del modulo.
   static pw.Widget _bar(String t) => pw.Container(
@@ -1006,15 +1012,13 @@ class PdfExportService {
         pageFormat: PdfPageFormat.a4,
         margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        // Vuoto (facsimile del MTOE) niente data: è quella della stampa compilata.
-        footer: (ctx) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-          pw.Text(
-              _pdfSafe(who.isEmpty ? code : '$code - $who - stampato il ${_dateFmt.format(DateTime.now())}'),
-              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
-          pw.Text('Pag. ${ctx.pageNumber} di ${ctx.pagesCount}',
-              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
-        ]),
-        build: (ctx) => [_formHead(stemma, code, title), ...body],
+        header: (ctx) => _formHead(stemma, code, title, ctx),
+        // Vuoto (facsimile del MTOE) niente piede: chi e quando sono della stampa compilata.
+        footer: (ctx) => who.isEmpty
+            ? pw.SizedBox()
+            : pw.Text(_pdfSafe('$code - $who - stampato il ${_dateFmt.format(DateTime.now())}'),
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
+        build: (ctx) => body,
       );
 
   static String _file(String n) => n.replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_');
