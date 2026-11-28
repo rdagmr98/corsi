@@ -73,7 +73,15 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-28 (sessione 56)
+## STATO SESSIONE — aggiornato 2026-11-28 (sessione 57)
+
+### Sessione 57 (2026-11-28) — fascicolo digitale istruttore (commit `140fab6`, `8ab1382`)
+- Riga utente (fuori da `toJson`, scritti solo da `UserService`): `ojt_tutor_id`, `ojt_periods` {id, fase, argomento, n, data, by}, `ojt_history` (archiviato da `setOjt(fresh: true)`), `conf_acks` {decorrenza: data}.
+- `lib/widgets/ojt_periods_panel.dart`: periodi convalidati (scheda currency admin + card tutor in home istruttore; integrale = solo pratica al tutor). Argomenti scritti a mano da chi convalida, nessun testo fisso.
+- `PdfExportService.downloadServiceRecord` / `downloadOjtRecord` / `currentOjt`: stampe compilate dai dati, pulsanti nella scheda currency. Card presa visione conferimento in home.
+- Modello `conferimento_blank.docx` senza colonna firme (test aggiornato). Analyze pulito, test 43/43, deploy. Non provato nel browser.
+
+## STATO SESSIONE — 2026-11-28 (sessione 56)
 
 ### Sessione 56 (2026-11-28) — presa visione emendamenti MTOE (commit `5aa23d0`), conferimento senza grado (`91b4b9a`)
 Richiesta: «gli indottrinamenti sugli emendamenti non possono essere registrati tramite l'app corsi smam? arriva notifica di emendamento e gli istruttori devono prendere visione per ritornare go».
