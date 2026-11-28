@@ -15,7 +15,7 @@ String _doc(List<int> bytes) => utf8.decode(
 void main() {
   final tpl = File(ConferimentoDocxExport.templateAsset).readAsBytesSync();
 
-  test('modulo F-3-4: 2 istruttori, campi, firme e pagine', () {
+  test('modulo MTOE-IS-03: 2 istruttori, campi, firme e pagine', () {
     final doc = _doc(ConferimentoDocxExport.buildBytes(tpl, const [
       ConferimentoData(
         nome: 'Luca',
@@ -118,14 +118,12 @@ void main() {
       'nome': 'Luca',
       'cognome': 'Verdi',
       'role': 'instructor',
-      'grado': '1°Lgt.',
       'maml_number': 'IT.EMAR66.EI000000',
       'titolo': 'TI - ETP',
       'qualifications': ['b1.3_uh212', 'nam'],
     });
-    expect(u.grado, '1°Lgt.');
     expect(u.toJson()['maml_number'], 'IT.EMAR66.EI000000');
-    final cleared = u.copyWith(grado: null, mamlNumber: null);
+    final cleared = u.copyWith(mamlNumber: null);
     expect(cleared.toJson().containsKey('grado'), isFalse);
     expect(cleared.toJson().containsKey('maml_number'), isFalse);
     expect(cleared.titolo, 'TI - ETP');

@@ -56,14 +56,10 @@ class AppUser {
   final String? ojtNote;
   // Qualifiche AMC (id da reference.amcRules.qualifications); null = mai compilate.
   final List<String>? qualifications;
-  // Grado / titolo (frequentatori: es. GRD, CAR. SC; istruttori: abilitazione).
+  // Sigle dell'annesso AMC degli istruttori (TI - ETP - EM). Niente gradi nell'app.
   final String? titolo;
   final String? licenza;
-  // Grado militare e numero MAML (istruttori / direttori corso, per conferimento).
-  final String? grado;
   final String? mamlNumber;
-  /// Forza armata per PS PERSONALE: `EI` (sinistra) o `CC` (destra). Null = EI.
-  final String? forza;
   // Sola lettura dalla riga: fuori da toJson, così una modifica con dati
   // vecchi non riapre una richiesta già chiusa.
   final bool passwordResetRequested;
@@ -71,7 +67,7 @@ class AppUser {
   /// Presa visione degli emendamenti del MTOE: numero → data `YYYY-MM-DD`.
   /// Sola lettura come sopra: la scrive solo `UserService.ackMtoeAmendment`.
   final Map<String, String> mtoeAcks;
-  /// Presa visione del conferimento (MTOE-F-3-4): decorrenza → data. Come sopra.
+  /// Presa visione del conferimento (MTOE-IS-03): decorrenza → data. Come sopra.
   final Map<String, String> confAcks;
   /// Affiancamento in corso: tutor, periodi convalidati
   /// `{id, fase: teoria|pratica, argomento, n, data, by}` e affiancamenti
@@ -101,9 +97,7 @@ class AppUser {
     this.qualifications,
     this.titolo,
     this.licenza,
-    this.grado,
     this.mamlNumber,
-    this.forza,
     this.passwordResetRequested = false,
     this.mustChangePassword = false,
     this.mtoeAcks = const {},
@@ -171,9 +165,7 @@ class AppUser {
         : null,
     titolo: j['titolo'] as String?,
     licenza: j['licenza'] as String?,
-    grado: j['grado'] as String?,
     mamlNumber: j['maml_number'] as String?,
-    forza: j['forza'] as String?,
     passwordResetRequested: j['password_reset_requested_at'] != null,
     mustChangePassword: j['must_change_password'] == true,
     mtoeAcks: {
@@ -222,9 +214,7 @@ class AppUser {
     if (qualifications != null) 'qualifications': qualifications,
     if (titolo != null) 'titolo': titolo,
     if (licenza != null) 'licenza': licenza,
-    if (grado != null) 'grado': grado,
     if (mamlNumber != null) 'maml_number': mamlNumber,
-    if (forza != null) 'forza': forza,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
   };
@@ -248,9 +238,7 @@ class AppUser {
     Object? qualifications = _s,
     Object? titolo = _s,
     Object? licenza = _s,
-    Object? grado = _s,
     Object? mamlNumber = _s,
-    Object? forza = _s,
   }) => AppUser(
     id: id,
     nome: nome ?? this.nome,
@@ -273,9 +261,7 @@ class AppUser {
         : qualifications as List<String>?,
     titolo: identical(titolo, _s) ? this.titolo : titolo as String?,
     licenza: identical(licenza, _s) ? this.licenza : licenza as String?,
-    grado: identical(grado, _s) ? this.grado : grado as String?,
     mamlNumber: identical(mamlNumber, _s) ? this.mamlNumber : mamlNumber as String?,
-    forza: identical(forza, _s) ? this.forza : forza as String?,
     passwordResetRequested: passwordResetRequested,
     mustChangePassword: mustChangePassword,
     mtoeAcks: mtoeAcks,
@@ -286,11 +272,4 @@ class AppUser {
     createdAt: createdAt,
     updatedAt: DateTime.now(),
   );
-
-  bool get isCarabinieri =>
-      (forza ?? '').toUpperCase() == 'CC' ||
-      RegExp(
-        r'(?:^|\b)(?:CAR\.?|CC|CARABINIER)',
-        caseSensitive: false,
-      ).hasMatch(titolo ?? '');
 }

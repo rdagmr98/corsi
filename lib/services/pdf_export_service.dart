@@ -1,4 +1,4 @@
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show Uint8List, rootBundle;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -106,10 +106,6 @@ class PdfExportService {
       if (id == null) return '';
       final u = instructors[id];
       if (u == null) return '';
-      final t = u.titolo?.trim();
-      if (t != null && t.isNotEmpty) {
-        return _pdfSafe('$t ${u.cognome}'.trim());
-      }
       return _pdfSafe(u.fullName);
     }
 
@@ -163,14 +159,7 @@ class PdfExportService {
       ));
     }
 
-    final directorNames = directors
-        .map((d) {
-          final t = d.titolo?.trim();
-          return (t != null && t.isNotEmpty)
-              ? '$t ${d.cognome} ${d.nome}'.trim()
-              : d.fullName;
-        })
-        .join(' / ');
+    final directorNames = directors.map((d) => d.fullName).join(' / ');
 
     final logoData = await rootBundle.load('assets/images/smam_logo.png');
     final logo = pw.MemoryImage(logoData.buffer.asUint8List());
@@ -553,17 +542,11 @@ class PdfExportService {
         if (attendees.isNotEmpty) ...[
           _sectionHeader('FREQUENTATORI'),
           _dataTable(
-            ['N.', 'Grado', 'Cognome e nome', 'Forza'],
+            ['N.', 'Cognome e nome'],
             [
-              for (var i = 0; i < attendees.length; i++)
-                [
-                  '${i + 1}',
-                  attendees[i].titolo ?? '',
-                  attendees[i].fullName,
-                  attendees[i].forza ?? '',
-                ],
+              for (var i = 0; i < attendees.length; i++) ['${i + 1}', attendees[i].fullName],
             ],
-            colWidths: [24, 90, 270, 40],
+            colWidths: [24, 400],
           ),
           pw.SizedBox(height: 16),
         ],
@@ -874,31 +857,26 @@ class PdfExportService {
     ));
   }
 
-  // ── Fascicolo istruttore: MTOE-F-3-2 e F-3-7a/b compilati dalla scheda ──
+  // ── Fascicolo istruttore: moduli MTOE-IS compilati dalla scheda ──
+  // Codici e layout sono quelli del facsimile nel MTOE (test/facsimili_test.dart
+  // li stampa vuoti): non cambiarli senza rifare il manuale.
 
-  static String _who(AppUser? u) => u == null
-      ? ''
-      : [if (u.grado?.trim().isNotEmpty == true) u.grado!.trim(), u.fullName].join(' ');
+  // Niente gradi nell'app: li hanno solo AM, TM, QM, EM e deputy nelle firme.
+  static String _who(AppUser? u) => u?.fullName ?? '';
 
   static String _day(Object? ymd) {
     final d = DateTime.tryParse('${ymd ?? ''}');
     return d == null ? '' : _dateFmt.format(d);
   }
 
-  static String _h(double h) =>
-      h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
+  static String _h(double? h) => h == null
+      ? ''
+      : h == h.roundToDouble()
+          ? h.toStringAsFixed(0)
+          : h.toStringAsFixed(1);
 
-  /// Materie del registro conferimenti (`amc.json` → `conferimenti[uid]`).
-  static String _materie(Map? c) {
-    if (c == null) return '';
-    String part(String k, String label) {
-      final l = (c[k] as List?) ?? const [];
-      return l.isEmpty ? '' : '$label: ${l.join(', ')}';
-    }
-    return [part('teoria', 'Teoria'), part('pratica', 'Pratica')]
-        .where((s) => s.isNotEmpty)
-        .join('\n');
-  }
+  /// Materie del registro conferimenti (`amc.json` → `conferimenti[uid]`), [k] = teoria | pratica.
+  static String _materie(Map? c, String k) => ((c?[k] as List?) ?? const []).join(', ');
 
   /// Affiancamento in corso nello stesso formato delle voci di `ojtHistory`.
   static Map<String, dynamic> currentOjt(AppUser u) => {
@@ -910,29 +888,98 @@ class PdfExportService {
         'note': u.ojtNote,
       };
 
-  static Future<pw.MemoryImage> _logo() async => pw.MemoryImage(
-      (await rootBundle.load('assets/images/smam_logo.png')).buffer.asUint8List());
+  static Future<pw.MemoryImage> _stemma() async => pw.MemoryImage(
+      (await rootBundle.load('assets/images/caae_stemma.png')).buffer.asUint8List());
 
-  static pw.Widget _formHead(pw.MemoryImage logo, String code, String title) =>
-      pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-        pw.Row(children: [
-          pw.Image(logo, width: 46, height: 46),
-          pw.SizedBox(width: 12),
-          pw.Expanded(
-            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
-              pw.Text('SMAM - GESTIONE CORSI',
-                  style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
-              pw.Text(_pdfSafe(title),
-                  style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold)),
-            ]),
-          ),
-          pw.Text(code,
-              style: pw.TextStyle(
-                  fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
-        ]),
-        pw.Divider(thickness: 0.5),
-        pw.SizedBox(height: 6),
-      ]);
+  static const _line = pw.BorderSide(color: PdfColors.grey700, width: 0.5);
+
+  /// Testata dei moduli MTOE: stemma, MTO, titolo e codice.
+  static pw.Widget _formHead(pw.MemoryImage stemma, String code, String title) => pw.Table(
+        border: const pw.TableBorder(
+            left: _line, top: _line, right: _line, bottom: _line, verticalInside: _line),
+        columnWidths: const {
+          0: pw.FixedColumnWidth(46),
+          1: pw.FlexColumnWidth(),
+          2: pw.FixedColumnWidth(88),
+        },
+        defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+        children: [
+          pw.TableRow(children: [
+            pw.Padding(
+                padding: const pw.EdgeInsets.all(4),
+                child: pw.Image(stemma, height: 38)),
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                pw.Text("CENTRO ADDESTRATIVO AVIAZIONE DELL'ESERCITO",
+                    style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold)),
+                pw.Text('Maintenance Training Organisation - AER(EP).P-147',
+                    style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                pw.SizedBox(height: 3),
+                pw.Text(_pdfSafe(title),
+                    style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
+              ]),
+            ),
+            pw.Padding(
+              padding: const pw.EdgeInsets.all(4),
+              child: pw.Column(children: [
+                pw.Text(code, style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                pw.Text('Corsi SMAM',
+                    style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700)),
+              ]),
+            ),
+          ]),
+        ],
+      );
+
+  /// Barra di sezione del modulo.
+  static pw.Widget _bar(String t) => pw.Container(
+        width: double.infinity,
+        margin: const pw.EdgeInsets.only(top: 7),
+        padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: pw.BoxDecoration(
+            color: PdfColors.grey200, border: pw.Border.all(color: PdfColors.grey700, width: 0.5)),
+        child: pw.Text(_pdfSafe(t.toUpperCase()),
+            style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
+      );
+
+  /// Riga di campi affiancati: etichetta piccola sopra, valore (testo o widget) sotto.
+  static pw.Widget _fields(List<(String, Object)> f, [List<double>? flex]) => pw.Table(
+        border: const pw.TableBorder(left: _line, right: _line, bottom: _line, verticalInside: _line),
+        columnWidths: {for (var i = 0; i < f.length; i++) i: pw.FlexColumnWidth(flex?[i] ?? 1)},
+        children: [
+          pw.TableRow(children: [
+            for (final (k, v) in f)
+              pw.Padding(
+                padding: const pw.EdgeInsets.fromLTRB(4, 2, 4, 3),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text(_pdfSafe(k),
+                      style: const pw.TextStyle(fontSize: 6.5, color: PdfColors.grey700)),
+                  pw.ConstrainedBox(
+                    constraints: const pw.BoxConstraints(minHeight: 13),
+                    child: v is pw.Widget
+                        ? v
+                        : pw.Text(_pdfSafe('$v'), style: const pw.TextStyle(fontSize: 9.5)),
+                  ),
+                ]),
+              ),
+          ]),
+        ],
+      );
+
+  /// Tabella del modulo sotto una [_bar]; senza righe ne lascia una vuota.
+  static pw.Widget _formTable(List<String> head, List<List<String>> rows, List<double> flex) =>
+      pw.Table(
+        border: const pw.TableBorder(
+            left: _line, right: _line, bottom: _line, horizontalInside: _line, verticalInside: _line),
+        columnWidths: {for (var i = 0; i < flex.length; i++) i: pw.FlexColumnWidth(flex[i])},
+        children: [
+          pw.TableRow(children: [for (final h in head) _cell(h, bold: true, size: 7)]),
+          for (final r in rows) pw.TableRow(children: [for (final v in r) _cell(v, size: 8.5)]),
+          if (rows.isEmpty)
+            pw.TableRow(children: [for (final _ in head) pw.SizedBox(height: 15)]),
+        ],
+      );
 
   static pw.Widget _check(bool on, String label) =>
       pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
@@ -946,147 +993,146 @@ class PdfExportService {
               : null,
         ),
         pw.SizedBox(width: 3),
-        pw.Text(_pdfSafe(label), style: const pw.TextStyle(fontSize: 10)),
-        pw.SizedBox(width: 14),
+        pw.Text(_pdfSafe(label), style: const pw.TextStyle(fontSize: 9.5)),
+        pw.SizedBox(width: 12),
       ]);
 
-  static pw.Widget _sign(String k) => pw.Padding(
-        padding: const pw.EdgeInsets.only(top: 14),
-        child: pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
-          pw.SizedBox(
-              width: 180,
-              child: pw.Text(_pdfSafe(k),
-                  style: pw.TextStyle(fontSize: 10, color: PdfColors.grey600))),
-          pw.Expanded(
-            child: pw.Container(
-              height: 18,
-              decoration: const pw.BoxDecoration(
-                  border: pw.Border(bottom: pw.BorderSide(color: PdfColors.grey600, width: 0.5))),
-            ),
-          ),
+  static pw.Widget get _firma => pw.SizedBox(height: 22);
+
+  static pw.MultiPage _formPage(String code, pw.MemoryImage stemma, String title, String who,
+          List<pw.Widget> body) =>
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        // Vuoto (facsimile del MTOE) niente data: è quella della stampa compilata.
+        footer: (ctx) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Text(
+              _pdfSafe(who.isEmpty ? code : '$code - $who - stampato il ${_dateFmt.format(DateTime.now())}'),
+              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
+          pw.Text('Pag. ${ctx.pageNumber} di ${ctx.pagesCount}',
+              style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
         ]),
+        build: (ctx) => [_formHead(stemma, code, title), ...body],
       );
 
-  static List<List<String>> _orEmpty(List<List<String>> rows, int cols) => rows.isNotEmpty
-      ? rows
-      : [List.generate(cols, (i) => i == 1 ? 'Nessuna registrazione' : '')];
+  static String _file(String n) => n.replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_');
 
-  static Future<void> _save(pw.Document doc, String name) async =>
-      downloadPdf(await doc.save(), name.replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_'));
+  /// MTOE-IS-04 stato di servizio. [go], [teach], [upd] null = facsimile vuoto.
+  static Future<Uint8List> serviceRecordPdf({
+    required AppUser u,
+    required List<AmcQualification> quals,
+    required Map<String, AppUser> users,
+    bool? go,
+    double? teach,
+    double? upd,
+    Map? conferimento,
+  }) async {
+    final stemma = await _stemma();
+    bool isLic(AmcQualification q) => q.group.startsWith('Categoria ');
+    // Una sola licenza MAML: più categorie, ognuna con i suoi type rating.
+    final lic = <String, List<String>>{};
+    for (final q in quals.where(isLic)) {
+      final cat = q.group.substring('Categoria '.length);
+      (lic[cat] ??= []).addAll([if (q.label != cat) q.label]);
+    }
+    final titoli = quals.where((q) => !isLic(q) && q.id != 'nam').map((q) => q.label).toList();
+    final ojts = [...u.ojtHistory, if (u.ojtAt != null) currentOjt(u)];
+    final dec = conferimento?['decorrenza'];
+    final doc = pw.Document(title: _pdfSafe('MTOE-IS-04 ${u.fullName}'));
+    doc.addPage(_formPage('MTOE-IS-04', stemma, "Stato di servizio dell'istruttore", _who(u), [
+      _bar('Istruttore'),
+      _fields([
+        ('Cognome e nome', _who(u)),
+        (
+          'Qualifiche',
+          [
+            'Tecnico Istruttore',
+            if (quals.any((q) => q.id == 'nam')) 'Istruttore di Normativa Aeronautica Militare',
+          ].join(', ')
+        ),
+      ], [2, 3]),
+      _bar('Licenza MAML'),
+      _fields([
+        ('Numero', u.mamlNumber ?? ''),
+        ('Categorie', lic.keys.join(', ')),
+        (
+          'Abilitazioni per tipo',
+          [for (final e in lic.entries) if (e.value.isNotEmpty) '${e.key}: ${e.value.join(', ')}']
+              .join('; ')
+        ),
+      ], [1.3, 1.2, 4]),
+      _bar('Titoli di studio e corsi di formazione'),
+      _formTable(['N.', 'Titolo o corso'], [
+        for (var k = 0; k < titoli.length; k++) ['${k + 1}', titoli[k]],
+      ], [
+        0.4,
+        9.6
+      ]),
+      _bar("Abilitazione all'insegnamento (MTOE-IS-03)"),
+      _fields([
+        ('Decorrenza', _day(dec)),
+        ('Presa visione', _day(u.confAcks['$dec'])),
+        ('Teoria', _materie(conferimento, 'teoria')),
+        ('Pratica', _materie(conferimento, 'pratica')),
+      ], [1, 1, 4, 2.5]),
+      _bar('Affiancamenti (MTOE-IS-01, MTOE-IS-02)'),
+      _formTable(['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'], [
+        for (var k = 0; k < ojts.length; k++)
+          [
+            '${k + 1}',
+            AppUser.ojtKindLabel(ojts[k]['kind'] as String?) ?? 'Affiancamento',
+            _day(ojts[k]['at']),
+            ojts[k]['end_at'] == null ? 'in corso' : _day(ojts[k]['end_at']),
+            _who(users[ojts[k]['tutor_id']]),
+          ],
+      ], [
+        0.4,
+        3,
+        1.3,
+        1.3,
+        4
+      ]),
+      _bar('Currency alla data di stampa'),
+      _fields([
+        ('Ore di lezione, ultimi 12 mesi', _h(teach)),
+        ('Ore di aggiornamento, ultimi 24 mesi', _h(upd)),
+        ('Stato', pw.Row(children: [_check(go == true, 'GO'), _check(go == false, 'NO GO')])),
+      ]),
+      _bar('Firma'),
+      _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)], [1, 2]),
+    ]));
+    return doc.save();
+  }
 
-  /// MTOE-F-3-2 stato di servizio, compilato dalla scheda dell'istruttore.
   static Future<void> downloadServiceRecord({
     required AppUser u,
     required GradeService gradeService,
     required List<AmcQualification> quals,
     required Map<String, AppUser> users,
     Map? conferimento,
-  }) async {
-    final logo = await _logo();
-    final doc = pw.Document(title: _pdfSafe('Stato di servizio ${u.fullName}'));
-    bool lic(AmcQualification q) => q.group.startsWith('Categoria');
-    final byCat = <String, List<String>>{};
-    for (final q in quals.where(lic)) {
-      byCat.putIfAbsent(q.group, () => []).add(q.label);
-    }
-    final titoli = quals.where((q) => !lic(q) && q.id != 'nam').map((q) => q.label).toList();
-    final ojts = [...u.ojtHistory, if (u.ojtAt != null) currentOjt(u)];
-    final go = gradeService.isGo(u);
-    var i = 0;
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(40),
-      footer: _footer('Stato di servizio ${u.fullName}'),
-      build: (ctx) => [
-        _formHead(logo, 'MTOE-F-3-2', "Stato di servizio dell'istruttore"),
-        _sectionHeader("Dati dell'istruttore"),
-        _kv('Grado, cognome e nome', _who(u)),
-        _kv('Qualifiche', [
-          'Tecnico Istruttore',
-          if (quals.any((q) => q.id == 'nam')) 'Istruttore di Normativa Aeronautica Militare',
-          if (u.titolo?.trim().isNotEmpty == true) u.titolo!.trim(),
-        ].join(', ')),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Licenza MAML'),
-        _dataTable(
-          ['N.', 'Categoria', 'Numero', 'Abilitazioni per tipo'],
-          _orEmpty([
-            for (final e in byCat.entries)
-              ['${++i}', e.key.replaceFirst('Categoria ', ''), u.mamlNumber ?? '', e.value.join(', ')],
-          ], 4),
-          colWidths: [24, 70, 90, 331],
-        ),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Titoli di studio e corsi'),
-        _dataTable(
-          ['N.', 'Titolo di studio o corso di formazione didattica'],
-          _orEmpty([for (var k = 0; k < titoli.length; k++) ['${k + 1}', titoli[k]]], 2),
-          colWidths: [24, 491],
-        ),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Conferimenti (MTOE-F-3-4)'),
-        _dataTable(
-          ['N.', 'Materie assegnate', 'Decorrenza'],
-          _orEmpty([
-            if (conferimento != null)
-              [
-                '1',
-                _materie(conferimento),
-                [
-                  _day(conferimento['decorrenza']),
-                  if (u.confAcks['${conferimento['decorrenza']}'] case final v?) 'visto ${_day(v)}',
-                ].join('\n'),
-              ],
-          ], 3),
-          colWidths: [24, 411, 80],
-        ),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Affiancamenti'),
-        _dataTable(
-          ['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'],
-          _orEmpty([
-            for (var k = 0; k < ojts.length; k++)
-              [
-                '${k + 1}',
-                AppUser.ojtKindLabel(ojts[k]['kind'] as String?) ?? 'Affiancamento',
-                _day(ojts[k]['at']),
-                ojts[k]['end_at'] == null ? 'in corso' : _day(ojts[k]['end_at']),
-                _who(users[ojts[k]['tutor_id']]),
-              ],
-          ], 5),
-          colWidths: [24, 150, 70, 70, 201],
-        ),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Currency'),
-        _kv('Ore di lezione negli ultimi 12 mesi', _h(gradeService.getTeachingHoursRollingYear(u.id))),
-        _kv('Ore di aggiornamento negli ultimi 24 mesi',
-            _h(gradeService.getProfessionalUpdateHoursLast2Years(u.id))),
-        pw.Row(children: [
-          pw.SizedBox(
-              width: 180,
-              child: pw.Text('Stato alla data di stampa',
-                  style: pw.TextStyle(fontSize: 10, color: PdfColors.grey600))),
-          _check(go, 'GO'),
-          _check(!go, 'NO GO'),
-        ]),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Firme'),
-        _sign('Luogo e data'),
-        _sign('Il Training Manager'),
-      ],
-    ));
-    await _save(doc, 'F-3-2_${u.cognome}_${u.nome}.pdf');
-  }
+  }) async =>
+      downloadPdf(
+          await serviceRecordPdf(
+            u: u,
+            quals: quals,
+            users: users,
+            go: gradeService.isGo(u),
+            teach: gradeService.getTeachingHoursRollingYear(u.id),
+            upd: gradeService.getProfessionalUpdateHoursLast2Years(u.id),
+            conferimento: conferimento,
+          ),
+          _file('MTOE-IS-04_${u.cognome}_${u.nome}.pdf'));
 
-  /// MTOE-F-3-7a (integrale) o F-3-7b (ad hoc) da [rec]: l'affiancamento in
+  /// MTOE-IS-01 (integrale) o MTOE-IS-02 (ad hoc) da [rec]: l'affiancamento in
   /// corso ([currentOjt]) o una voce di `ojtHistory`.
-  static Future<void> downloadOjtRecord({
+  static Future<Uint8List> ojtRecordPdf({
     required AppUser u,
     required Map<String, dynamic> rec,
     required Map<String, AppUser> users,
     Map? conferimento,
   }) async {
-    final logo = await _logo();
+    final stemma = await _stemma();
     final integrale = rec['kind'] != 'ripristino';
     final periods = [
       for (final p in (rec['periods'] as List? ?? const [])) Map<String, dynamic>.from(p as Map),
@@ -1098,55 +1144,49 @@ class PdfExportService {
           ['${++k}', '${p['argomento'] ?? ''}', '${p['n'] ?? ''}', _day(p['data']), _who(users[p['by']])],
       ];
     }
-    int tot(String fase) => periods
-        .where((p) => p['fase'] == fase)
-        .fold(0, (s, p) => s + ((p['n'] as num?)?.toInt() ?? 0));
-    final tutor = _who(users[rec['tutor_id']]);
-    final end = rec['end_at'] == null ? null : _day(rec['end_at']);
+
+    String tot(String fase, String unit) {
+      final n = periods
+          .where((p) => p['fase'] == fase)
+          .fold(0, (s, p) => s + ((p['n'] as num?)?.toInt() ?? 0));
+      return n == 0 ? '' : ' - $n $unit';
+    }
+
+    final at = _day(rec['at']);
+    final end = rec['end_at'] == null ? (at.isEmpty ? '' : 'in corso') : _day(rec['end_at']);
     final note = '${rec['note'] ?? ''}'.trim();
-    const widths = [24.0, 291.0, 50.0, 60.0, 90.0];
-    final doc = pw.Document(title: _pdfSafe('Affiancamento ${u.fullName}'));
-    doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.all(40),
-      footer: _footer('Affiancamento ${u.fullName}'),
-      build: (ctx) => [
-        _formHead(
-          logo,
-          integrale ? 'MTOE-F-3-7a' : 'MTOE-F-3-7b',
-          integrale ? 'Programma di affiancamento integrale' : 'Programma di affiancamento ad hoc',
-        ),
-        _sectionHeader("Dati dell'affiancamento"),
-        _kv('Istruttore', _who(u)),
-        if (!integrale) ...[
-          _kv('Qualifica e materie assegnate', _materie(conferimento)),
-          _kv('MAML', [u.licenza, u.mamlNumber].whereType<String>().where((s) => s.trim().isNotEmpty).join(' - ')),
-        ],
-        if (note.isNotEmpty) _kv('Note', note),
-        _kv('Tutor', tutor),
-        _kv('Data di inizio e di fine', '${_day(rec['at'])} - ${end ?? 'in corso'}'),
-        pw.SizedBox(height: 10),
-        _sectionHeader(integrale
-            ? 'Teoria, a cura del Training Manager: ${tot('teoria')} periodi'
-            : 'Fase A, teoria: ${tot('teoria')} periodi'),
-        _dataTable(['N.', integrale ? 'Argomento' : 'Materie e argomenti', 'Periodi', 'Data', 'Convalida'],
-            _orEmpty(rows('teoria'), 5),
-            colWidths: widths),
-        pw.SizedBox(height: 10),
-        _sectionHeader(integrale
-            ? 'Pratica, con il tutor: ${tot('pratica')} volte'
-            : 'Fase B, pratica: ${tot('pratica')} volte'),
-        _dataTable(['N.', 'Attività', 'Volte', 'Data', 'Convalida'], _orEmpty(rows('pratica'), 5),
-            colWidths: widths),
-        pw.SizedBox(height: 10),
-        _sectionHeader('Convalide su Corsi SMAM'),
-        _kv('Dispone il Training Manager', 'il ${_day(rec['at'])}'),
-        _kv('Tutor', tutor),
-        _kv("Chiude l'affiancamento il Training Manager", end == null ? 'in corso' : 'il $end'),
-      ],
-    ));
-    await _save(doc, 'F-3-7_${u.cognome}_${rec['at'] ?? ''}.pdf');
+    const flex = [0.4, 6.0, 0.9, 1.3, 2.6];
+    final code = integrale ? 'MTOE-IS-01' : 'MTOE-IS-02';
+    final doc = pw.Document(title: _pdfSafe('$code ${u.fullName}'));
+    doc.addPage(_formPage(code, stemma, integrale ? 'Affiancamento integrale' : 'Affiancamento ad hoc',
+        _who(u), [
+      _bar('Affiancamento'),
+      _fields([('Istruttore', _who(u)), ('Tutor', _who(users[rec['tutor_id']])), ('Inizio', at), ('Fine', end)],
+          [3, 3, 1.2, 1.2]),
+      if (!integrale)
+        _fields([
+          ('Materie assegnate', _materie(conferimento, 'teoria')),
+          ('MAML', [u.licenza, u.mamlNumber].whereType<String>().where((s) => s.trim().isNotEmpty).join(' n. ')),
+        ], [5, 2]),
+      if (note.isNotEmpty) _fields([('Motivo e note', note)]),
+      _bar(integrale ? 'Teoria, con il Training Manager${tot('teoria', 'periodi')}' : 'Fase A, teoria${tot('teoria', 'periodi')}'),
+      _formTable(['N.', 'Argomento', 'Periodi', 'Data', 'Convalida'], rows('teoria'), flex),
+      _bar(integrale ? 'Pratica, con il tutor${tot('pratica', 'volte')}' : 'Fase B, pratica${tot('pratica', 'volte')}'),
+      _formTable(['N.', 'Attività', 'Volte', 'Data', 'Convalida'], rows('pratica'), flex),
+      _bar('Training Manager'),
+      _fields([('Dispone il', at), ("Chiude l'affiancamento il", end == 'in corso' ? '' : end)]),
+    ]));
+    return doc.save();
   }
+
+  static Future<void> downloadOjtRecord({
+    required AppUser u,
+    required Map<String, dynamic> rec,
+    required Map<String, AppUser> users,
+    Map? conferimento,
+  }) async =>
+      downloadPdf(await ojtRecordPdf(u: u, rec: rec, users: users, conferimento: conferimento),
+          _file('${rec['kind'] == 'ripristino' ? 'MTOE-IS-02' : 'MTOE-IS-01'}_${u.cognome}_${rec['at'] ?? ''}.pdf'));
 
 
   // ── Helpers ────────────────────────────────────────────────────────────────

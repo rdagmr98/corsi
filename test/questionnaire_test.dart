@@ -6,7 +6,7 @@ import 'package:corsi/screens/attendee/questionnaire_screen.dart';
 import 'package:corsi/services/questionnaire_service.dart';
 
 void main() {
-  test('MTOE-F-2-7: 35 voci, valori distinti per voce (analisi valore→risposta)', () {
+  test('questionario di qualità percepita: 35 voci, valori distinti per voce (analisi valore→risposta)', () {
     expect(qItems.length, 35);
     for (final it in qItems) {
       final values = it.opts.map((o) => o.$2).toList();
@@ -15,7 +15,7 @@ void main() {
     }
   });
 
-  test('MTOE-A-2-1 (b): indice = totale/35, fasce IQ', () {
+  test('MTOE-QU-01 (b): indice = totale/35, fasce IQ', () {
     final r = QResponse.fromJson({
       'attendee_id': null,
       'date': '2026-10-30',

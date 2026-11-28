@@ -23,7 +23,7 @@ const _contributo =
 const _comunicazioni =
     "Le comunicazioni di ordine operativo/organizzativo/logistico da parte del direttore del corso sono:";
 
-/// "Questionario di qualità percepita" (testo del vecchio modulo cartaceo F-2-7):
+/// "Questionario di qualità percepita" (testo del vecchio modulo cartaceo):
 /// voci 1-28 DIDATTICA, 29-35 VALUTAZIONE SOGGETTIVA DELLA SCUOLA.
 const qItems = <QItem>[
   (q: 'Gli obiettivi generali del corso/modulo:', opts: [
@@ -198,7 +198,7 @@ class QResponse {
         services = [for (final s in j['services'] as List) s as int?],
         suggestions = j['suggestions'] as String? ?? '';
 
-  /// MTOE-A-2-1 (b): totale / 35, da 0 a 3.
+  /// MTOE-QU-01 (b): totale / 35, da 0 a 3.
   double get index => answers.fold(0.0, (a, b) => a + b) / qItems.length;
 }
 
@@ -230,7 +230,7 @@ double? iqOf(List<QResponse> rs) => rs.isEmpty
     ? null
     : rs.map((r) => r.index).reduce((a, b) => a + b) / rs.length;
 
-/// Fascia MTOE-A-2-1 (b) sull'IQ arrotondato a 2 decimali.
+/// Fascia MTOE-QU-01 (b) sull'IQ arrotondato a 2 decimali.
 String iqBand(double iq) {
   final v = (iq * 100).round() / 100;
   if (v <= 1.80) return 'NON ACCETTABILE';

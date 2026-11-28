@@ -43,7 +43,7 @@ void main() {
     final now = DateTime(2026, 3, 2);
     AppUser user(String id, String c, UserRole r) => AppUser(
         id: id, nome: 'Nome', cognome: c, role: r.value, titolo: r == UserRole.attendee ? 'Serg.' : null,
-        forza: r == UserRole.attendee ? 'EI' : null, createdAt: now, updatedAt: now);
+        createdAt: now, updatedAt: now);
     final dir = user('d', 'Direttore', UserRole.courseDirector);
     final ins = user('i', 'Istruttore', UserRole.instructor);
     final idle = user('x', 'Inattivo', UserRole.instructor);

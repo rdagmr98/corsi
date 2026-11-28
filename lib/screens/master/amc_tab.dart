@@ -533,7 +533,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
               ? instructors
               : instructors
                   .where((u) =>
-                      '${u.cognome} ${u.nome} ${u.grado ?? ''} ${u.mamlNumber ?? ''}'
+                      '${u.cognome} ${u.nome} ${u.mamlNumber ?? ''}'
                           .toLowerCase()
                           .contains(q))
                   .toList();
@@ -670,7 +670,6 @@ class _AmcTabState extends ConsumerState<AmcTab>
                             itemCount: visible.length,
                             itemBuilder: (_, i) {
                               final u = visible[i];
-                              final grado = (u.grado ?? '').trim();
                               final maml = (u.mamlNumber ?? '').trim();
                               final nAss =
                                   assT[u.id]!.length + assP[u.id]!.length;
@@ -713,15 +712,6 @@ class _AmcTabState extends ConsumerState<AmcTab>
                                     style: const TextStyle(
                                         color: kTextDim, fontSize: 11),
                                     children: [
-                                      TextSpan(
-                                        text: grado.isNotEmpty
-                                            ? grado
-                                            : 'grado mancante',
-                                        style: grado.isEmpty
-                                            ? const TextStyle(color: kWarning)
-                                            : null,
-                                      ),
-                                      const TextSpan(text: ' · '),
                                       TextSpan(
                                         text: maml.isNotEmpty
                                             ? 'MAML $maml'

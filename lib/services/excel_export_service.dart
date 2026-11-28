@@ -367,12 +367,7 @@ class ExcelExportService {
       );
     }
 
-    final directorNames = directors.map((d) {
-      final t = d.titolo?.trim();
-      return (t != null && t.isNotEmpty)
-          ? '$t ${d.cognome} ${d.nome}'.trim()
-          : d.fullName;
-    }).join(' / ');
+    final directorNames = directors.map((d) => d.fullName).join(' / ');
     // Leave blank after label if unknown (same as aula — no invented placeholder).
     filler.setText(
       'B46',

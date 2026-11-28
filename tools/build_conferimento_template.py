@@ -1,4 +1,4 @@
-"""Modulo MTOE-F-3-4 «Atto di conferimento dell'abilitazione all'insegnamento».
+"""Modulo MTOE-IS-03 «Atto di conferimento dell'abilitazione all'insegnamento».
 
 Uso:
   python tools/build_conferimento_template.py            -> assets/templates/conferimento_blank.docx
@@ -31,7 +31,7 @@ BLU = '1F3A68'
 CHIARO = 'E6EAF1'
 LINEA = 'A9B4C6'
 ETICHETTA = '4A5A75'
-CODICE = 'MTOE-F-3-4'
+CODICE = 'MTOE-IS-03'
 EDIZIONE = 'Ed. 4 Rev. 0'
 TITOLO = "ATTO DI CONFERIMENTO DELL'ABILITAZIONE ALL'INSEGNAMENTO"
 NOTA = ('"contiene dati personali da trattare ai sensi del Regolamento (UE) 2016/679 '

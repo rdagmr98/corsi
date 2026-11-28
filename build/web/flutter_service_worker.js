@@ -3,8 +3,9 @@ const MANIFEST = 'flutter-app-manifest';
 const TEMP = 'flutter-temp-cache';
 const CACHE_NAME = 'flutter-app-cache';
 
-const RESOURCES = {"assets/AssetManifest.bin": "80194a3a6c63d3835b08253ffdb76e1c",
-"assets/AssetManifest.bin.json": "2a1e23296ff2ebbf42058fc2e6141d40",
+const RESOURCES = {"assets/AssetManifest.bin": "b6f716a9841b6395ea064fd497e003ff",
+"assets/AssetManifest.bin.json": "667df6b953f98e6c507a5c9ec738aedc",
+"assets/assets/images/caae_stemma.png": "153db690890b69aa8c9e1d8a34288f56",
 "assets/assets/images/smam_logo.png": "8b5c1ccf01cbd7096240a5c467685ddb",
 "assets/assets/templates/amc_criteria_blank.docx": "ed045109c4ec6430799366525ddedf4c",
 "assets/assets/templates/amc_personnel_blank.docx": "7b629664df6e8b09c1cf9aefd12ec3aa",
@@ -30,14 +31,14 @@ const RESOURCES = {"assets/AssetManifest.bin": "80194a3a6c63d3835b08253ffdb76e1c
 "canvaskit/skwasm_heavy.wasm": "b0be7910760d205ea4e011458df6ee01",
 "favicon.png": "f49bd5df70dc5e38f1949f686b6f12ee",
 "flutter.js": "24bc71911b75b5f8135c949e27a2984e",
-"flutter_bootstrap.js": "b04ca57a5e13ad137a6567e4b689f419",
+"flutter_bootstrap.js": "6d4dfb709adfc2d4e9f7fa449966cf5d",
 "icons/Icon-192.png": "8f35768b45bd788095ff60efe1098e23",
 "icons/Icon-512.png": "5c47ba91a639a6ce4e57316616c52739",
 "icons/Icon-maskable-192.png": "8f35768b45bd788095ff60efe1098e23",
 "icons/Icon-maskable-512.png": "5c47ba91a639a6ce4e57316616c52739",
 "index.html": "471e301f44725d0861bceeede088c674",
 "/": "471e301f44725d0861bceeede088c674",
-"main.dart.js": "beed75e08f337b4772d5365ce4746124",
+"main.dart.js": "7777947cb724e2e263d5559f88b414c1",
 "manifest.json": "04146f02dc0d5af5b8a4109dc09fd888",
 "pdfjs/pdf.min.js": "96de323330f8b8336f637a0051835e00",
 "pdfjs/pdf.worker.min.js": "a53a71a2a5d618ed0f86ebf099db032a",

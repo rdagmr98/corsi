@@ -1,6 +1,6 @@
 """Template Word dell'annesso AMC (criteri) per l'export dall'app.
 
-Uso: python tools/build_amc_docx_template.py "C:\\Users\\Gianmarco\\Documents\\ANNESSO MTOE-P-3-1.docx"
+Uso: python tools/build_amc_docx_template.py "<annesso AMC MTOE-AL-04>.docx"
 Scrive assets/templates/amc_criteria_blank.docx: stesse parti del docx
 originale (stili, intestazione, pagina), corpo ridotto alle due tabelle
 criteri (T3 teoria, T4 pratica) con le 5 righe di intestazione e UNA riga

@@ -16,7 +16,7 @@ Color _bandColor(double v) => switch (iqBand(v)) {
     };
 
 /// Questionari qualità percepita per modulo: apertura/chiusura,
-/// IQ MTOE-A-2-1 (b) e analisi delle risposte. Con periodo impostato (semestre)
+/// IQ MTOE-QU-01 (b) e analisi delle risposte. Con periodo impostato (semestre)
 /// conta solo i questionari compilati nel periodo e mostra solo quei moduli.
 class QuestionnaireKpiCard extends StatefulWidget {
   final Course course;
@@ -103,7 +103,7 @@ class _QuestionnaireKpiCardState extends State<QuestionnaireKpiCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Qualità percepita (indicatore MTOE-A-2-1 b)',
+          const Text('Qualità percepita (indicatore MTOE-QU-01 b)',
               style: TextStyle(
                   color: kText, fontWeight: FontWeight.w600, fontSize: 15)),
           const SizedBox(height: 4),
@@ -262,7 +262,7 @@ class _QuestionnaireKpiCardState extends State<QuestionnaireKpiCard> {
           width: 760,
           height: 560,
           child: ListView(children: [
-            h('Dati per il KPI MTOE-A-2-1 (b)'),
+            h('Dati per il KPI MTOE-QU-01 (b)'),
             kv('Settore verificato',
                 '${widget.course.title} · Modulo ${m.displayCode} ${m.name}'),
             kv('Questionari',

@@ -273,7 +273,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           ],
           if (confDue) ...[
             _ackCard(
-              title: 'Conferimento incarico (MTOE-F-3-4)',
+              title: 'Conferimento abilitazione (MTOE-IS-03)',
               body: [
                 'Decorrenza ${_fmtYmd(confDec)}',
                 if ((conf!['teoria'] as List?)?.isNotEmpty == true) 'Teoria: ${(conf['teoria'] as List).join(', ')}',
@@ -436,7 +436,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     );
   }
 
-  /// Presa visione dell'ultimo emendamento del MTOE (sostituisce MTOE-F-1-3).
+  /// Presa visione dell'ultimo emendamento del MTOE (niente modulo cartaceo).
   Widget _tutorCard(AppUser t) => Card(
         color: kCard,
         margin: EdgeInsets.zero,

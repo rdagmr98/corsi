@@ -148,11 +148,8 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     final emailCtrl = TextEditingController(text: user?.email ?? '');
     final usernameCtrl = TextEditingController(text: user?.username ?? '');
     final passwordCtrl = TextEditingController();
-    final titoloCtrl = TextEditingController(text: user?.titolo ?? '');
-    final gradoCtrl = TextEditingController(text: user?.grado ?? '');
     final mamlCtrl = TextEditingController(text: user?.mamlNumber ?? '');
     UserRole selectedRole = user?.userRole ?? UserRole.attendee;
-    String selectedForza = (user?.forza ?? 'EI').toUpperCase() == 'CC' ? 'CC' : 'EI';
 
     // Qualifiche AMC (solo istruttori): regole Annesso al paragrafo 3.6 dell'MTOE.
     final allQuals = _refService.amcQualifications();
@@ -167,11 +164,11 @@ class _UsersTabState extends ConsumerState<UsersTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          // Desktop: anagrafica a sinistra, dati di ruolo (grado/forza o
-          // grado/MAML/qualifiche AMC) a destra; mobile: tutto in colonna come prima.
+          // Desktop: anagrafica a sinistra, MAML e qualifiche AMC a destra;
+          // mobile: tutto in colonna. Niente gradi né forza armata nell'app.
           final isTeachingRole = selectedRole == UserRole.instructor ||
               selectedRole == UserRole.courseDirector;
-          final hasExtra = selectedRole == UserRole.attendee || isTeachingRole;
+          final hasExtra = isTeachingRole;
           final screenW = MediaQuery.of(ctx).size.width;
           final wide = hasExtra && screenW >= 820;
           final base = <Widget>[
@@ -205,31 +202,8 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                   ],
           ];
           final extra = <Widget>[
-                  if (selectedRole == UserRole.attendee) ...[
-                    _field('Grado', titoloCtrl, hint: 'es. GRD, CAR. SC'),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      value: selectedForza,
-                      dropdownColor: kSurface,
-                      style: const TextStyle(color: kText),
-                      decoration: const InputDecoration(
-                        labelText: 'Forza (PS colonne)',
-                        isDense: true,
-                      ),
-                      items: const [
-                        DropdownMenuItem(value: 'EI', child: Text('EI — Esercito (sinistra)')),
-                        DropdownMenuItem(value: 'CC', child: Text('CC — Carabinieri (destra)')),
-                      ],
-                      onChanged: (v) =>
-                          setDlg(() => selectedForza = v ?? selectedForza),
-                    ),
-                  ],
-                  if (isTeachingRole) ...[
-                    _field('Grado', gradoCtrl,
-                        hint: 'es. 1°Lgt., Cap., Serg.Magg.A.'),
-                    const SizedBox(height: 12),
+                  if (isTeachingRole)
                     _field('N. MAML', mamlCtrl, hint: 'es. IT.EMAR66.EI000123'),
-                  ],
                   if (selectedRole == UserRole.instructor && allQuals.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     const Divider(color: kBorder, height: 1),
@@ -360,9 +334,6 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                 final isInstructor = selectedRole == UserRole.instructor;
                 final isTeachingRole =
                     isInstructor || selectedRole == UserRole.courseDirector;
-                final isAttendee = selectedRole == UserRole.attendee;
-                final attendeeGrado = titoloCtrl.text.trim();
-                final instGrado = gradoCtrl.text.trim();
                 final maml = mamlCtrl.text.trim();
                 try {
                   if (user == null) {
@@ -374,9 +345,6 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                       password: password,
                       role: selectedRole,
                       qualifications: isInstructor ? selQuals.toList() : null,
-                      titolo: isAttendee && attendeeGrado.isNotEmpty ? attendeeGrado : null,
-                      forza: isAttendee ? selectedForza : null,
-                      grado: isTeachingRole && instGrado.isNotEmpty ? instGrado : null,
                       mamlNumber: isTeachingRole && maml.isNotEmpty ? maml : null,
                     );
                     if (isInstructor) {
@@ -390,13 +358,8 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                       username: username,
                       role: selectedRole.value,
                       qualifications: isInstructor ? selQuals.toList() : user.qualifications,
-                      titolo: isAttendee
-                          ? (attendeeGrado.isEmpty ? null : attendeeGrado)
-                          : user.titolo,
-                      forza: isAttendee ? selectedForza : user.forza,
-                      grado: isTeachingRole
-                          ? (instGrado.isEmpty ? null : instGrado)
-                          : user.grado,
+                      // il grado dei frequentatori stava in titolo: via anche quello
+                      titolo: selectedRole == UserRole.attendee ? null : user.titolo,
                       mamlNumber: isTeachingRole
                           ? (maml.isEmpty ? null : maml)
                           : user.mamlNumber,
@@ -571,9 +534,6 @@ class _UsersTabState extends ConsumerState<UsersTab> {
   Widget _userRow(AppUser u, List<String>? courses) {
     final color = _roleColor(u.userRole);
     const dim = TextStyle(color: kTextDim, fontSize: 11);
-    final grado = u.userRole == UserRole.attendee
-        ? (u.titolo ?? '').trim()
-        : (u.grado ?? '').trim();
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       child: ListTile(
@@ -585,7 +545,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
             style: TextStyle(color: color, fontWeight: FontWeight.bold),
           ),
         ),
-        title: Text(grado.isEmpty ? u.fullName : '$grado ${u.fullName}',
+        title: Text(u.fullName,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: kText, fontWeight: FontWeight.w500)),
         subtitle: Row(

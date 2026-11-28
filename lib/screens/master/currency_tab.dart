@@ -277,7 +277,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
   }
 
   // ── Emendamento MTOE: lo pubblica il Training Manager, ogni istruttore
-  // ne prende visione dalla home per restare GO (sostituisce MTOE-F-1-3).
+  // ne prende visione dalla home per restare GO.
   Future<void> _publishAmendment() async {
     final latest = _refService.latestMtoeAmendment();
     final next = latest == null ? 1 : (latest['n'] as num).toInt() + 1;
@@ -1098,8 +1098,6 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                       _sectionTitle('Anagrafica / stato di servizio'),
                       const SizedBox(height: 8),
                       _kvRow('Nome', instr.fullName),
-                      _kvRow('Grado / titolo', instr.titolo?.trim().isNotEmpty == true
-                          ? instr.titolo! : '—'),
                       _kvRow('Licenza Part-66', instr.licenza?.trim().isNotEmpty == true
                           ? instr.licenza! : '—'),
                       _kvRow('Email', instr.email ?? '—'),
@@ -1127,7 +1125,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                         _kvRow('Note affiancamento', instr.ojtNote!),
                       if (conf?['decorrenza'] != null)
                         _kvRow(
-                          'Conferimento F-3-4',
+                          'Conferimento MTOE-IS-03',
                           confAck != null
                               ? 'preso visione il ${DateFormat('dd/MM/yyyy').format(DateTime.parse(confAck))}'
                               : 'non preso visione',
@@ -1156,7 +1154,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                             conferimento: conf,
                           ),
                           icon: const Icon(Icons.print, size: 16),
-                          label: const Text('Stampa F-3-2', style: TextStyle(fontSize: 12)),
+                          label: const Text('Stampa MTOE-IS-04', style: TextStyle(fontSize: 12)),
                         ),
                         for (final rec in [
                           ...instr.ojtHistory,
@@ -1171,7 +1169,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                             ),
                             icon: const Icon(Icons.print, size: 16),
                             label: Text(
-                              'Stampa F-3-7 del ${DateFormat('dd/MM/yyyy').format(DateTime.parse('${rec['at']}'))}',
+                              'Stampa ${rec['kind'] == 'ripristino' ? 'MTOE-IS-02' : 'MTOE-IS-01'} del ${DateFormat('dd/MM/yyyy').format(DateTime.parse('${rec['at']}'))}',
                               style: const TextStyle(fontSize: 12),
                             ),
                           ),

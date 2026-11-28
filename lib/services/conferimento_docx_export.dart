@@ -50,7 +50,7 @@ class ConferimentoData {
       ]..sort(ConferimentoDocxExport.compareCode);
 }
 
-/// Export Word del modulo MTOE-F-3-4 «Atto di conferimento dell'abilitazione
+/// Export Word del modulo MTOE-IS-03 «Atto di conferimento dell'abilitazione
 /// all'insegnamento»: uno o più istruttori in un unico .docx, uno per pagina.
 /// Template: `tools/build_conferimento_template.py`.
 class ConferimentoDocxExport {

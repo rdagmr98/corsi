@@ -46,9 +46,7 @@ class UserService {
     List<String>? qualifications,
     String? titolo,
     String? licenza,
-    String? grado,
     String? mamlNumber,
-    String? forza,
   }) async {
     final users = _db.users.toList();
     final now = DateTime.now().toIso8601String();
@@ -65,9 +63,7 @@ class UserService {
       if (qualifications != null) 'qualifications': qualifications,
       if (titolo != null && titolo.isNotEmpty) 'titolo': titolo,
       if (licenza != null && licenza.isNotEmpty) 'licenza': licenza,
-      if (grado != null && grado.isNotEmpty) 'grado': grado,
       if (mamlNumber != null && mamlNumber.isNotEmpty) 'maml_number': mamlNumber,
-      if (forza != null && forza.isNotEmpty) 'forza': forza,
       'created_at': now,
       'updated_at': now,
     };
@@ -85,13 +81,15 @@ class UserService {
       ...updated.toJson(),
       'updated_at': DateTime.now().toIso8601String(),
     };
-    if (updated.grado == null) next.remove('grado');
+    // Niente gradi né forza armata nell'app: spariscono alla prima modifica.
+    next..remove('grado')..remove('forza');
+    if (updated.titolo == null) next.remove('titolo');
     if (updated.mamlNumber == null) next.remove('maml_number');
     users[idx] = next;
     await _db.saveUsers(users);
   }
 
-  /// L'istruttore prende visione dell'emendamento [n] del MTOE (sostituisce F-1-3).
+  /// L'istruttore prende visione dell'emendamento [n] del MTOE.
   Future<void> ackMtoeAmendment(String userId, int n) async {
     await _db.refresh();
     final users = _db.users.toList();
@@ -210,7 +208,7 @@ class UserService {
     if (idx < 0) return;
     final updated = Map<String, dynamic>.from(users[idx]);
     // Nuovo affiancamento: il precedente (con i suoi periodi) va nello
-    // storico, così il fascicolo conserva ogni F-3-7 stampabile.
+    // storico, così il fascicolo conserva ogni MTOE-IS-01/02 stampabile.
     if (fresh && updated['ojt_at'] != null) {
       updated['ojt_history'] = [
         ...((updated['ojt_history'] as List?) ?? const []),

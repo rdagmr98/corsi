@@ -331,7 +331,6 @@ void main() {
       cognome: 'Codina',
       role: 'attendee',
       titolo: 'GRD',
-      forza: 'EI',
       createdAt: DateTime(2026),
       updatedAt: DateTime(2026),
     );
@@ -339,7 +338,7 @@ void main() {
     // Carabinieri o Esercito: stessa etichetta, nessuna distinzione.
     expect(
       ExcelExportService.attendeePsLabel(
-        u.copyWith(nome: 'Christian', cognome: 'Laraspata', titolo: 'CAR. SC', forza: 'CC'),
+        u.copyWith(nome: 'Christian', cognome: 'Laraspata', titolo: 'CAR. SC'),
       ),
       'CHRISTIAN LARASPATA',
     );
