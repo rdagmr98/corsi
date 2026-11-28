@@ -7,6 +7,7 @@ import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/attendance_service.dart';
 import '../../services/course_service.dart';
+import '../../services/gh_db_service.dart';
 import '../../services/grade_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/reference_service.dart';
@@ -218,6 +219,9 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     final daaOk = daaExpiry == null || (me?.goOverride ?? false) || daaExpiry.isAfter(DateTime.now());
     final amend = _refService.latestMtoeAmendment();
     final ackDue = me != null && !GradeService.mtoeAcked(me, amend);
+    final conf = (GhDbService().amcData['conferimenti'] as Map?)?[uid] as Map?;
+    final confDec = '${conf?['decorrenza'] ?? ''}';
+    final confDue = me != null && confDec.isNotEmpty && !me.confAcks.containsKey(confDec);
 
     final describer = LessonDescriber([..._today, ..._upcoming], showCourse: true);
     final dayKey = DateFormat('yyyy-MM-dd');
@@ -265,6 +269,18 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
         children: [
           if (ackDue) ...[
             _amendmentCard(amend!),
+            const SizedBox(height: 16),
+          ],
+          if (confDue) ...[
+            _ackCard(
+              title: 'Conferimento incarico (MTOE-F-3-4)',
+              body: [
+                'Decorrenza ${_fmtYmd(confDec)}',
+                if ((conf!['teoria'] as List?)?.isNotEmpty == true) 'Teoria: ${(conf['teoria'] as List).join(', ')}',
+                if ((conf['pratica'] as List?)?.isNotEmpty == true) 'Pratica: ${(conf['pratica'] as List).join(', ')}',
+              ].join('\n'),
+              onAck: () => _userService.ackConferimento(uid, confDec),
+            ),
             const SizedBox(height: 16),
           ],
           // Affiancamenti in corso di cui sono tutor: convalido i periodi.
@@ -454,8 +470,27 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
         ),
       );
 
+  static String _fmtYmd(String ymd) {
+    final d = DateTime.tryParse(ymd);
+    return d == null ? ymd : DateFormat('dd/MM/yyyy').format(d);
+  }
+
   Widget _amendmentCard(Map<String, dynamic> a) {
     final n = (a['n'] as num).toInt();
+    return _ackCard(
+      title: 'Emendamento $n del MTOE',
+      body: '${a['description'] ?? ''}',
+      warn: 'Sei NO GO finché non ne prendi visione.',
+      onAck: () => _userService.ackMtoeAmendment(widget.userId, n),
+    );
+  }
+
+  Widget _ackCard({
+    required String title,
+    required String body,
+    String? warn,
+    required Future<void> Function() onAck,
+  }) {
     return Card(
       color: kCard,
       margin: EdgeInsets.zero,
@@ -470,22 +505,23 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             const Icon(Icons.menu_book, color: kError, size: 20),
             const SizedBox(width: 12),
             Expanded(
-              child: Text('Emendamento $n del MTOE',
+              child: Text(title,
                   style: const TextStyle(color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
             ),
           ]),
           const SizedBox(height: 8),
-          Text('${a['description'] ?? ''}', style: const TextStyle(color: kText, fontSize: 13)),
-          const SizedBox(height: 4),
-          const Text('Sei NO GO finché non ne prendi visione.',
-              style: TextStyle(color: kError, fontSize: 12)),
+          Text(body, style: const TextStyle(color: kText, fontSize: 13)),
+          if (warn != null) ...[
+            const SizedBox(height: 4),
+            Text(warn, style: const TextStyle(color: kError, fontSize: 12)),
+          ],
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: ElevatedButton.icon(
               onPressed: () async {
                 try {
-                  await _userService.ackMtoeAmendment(widget.userId, n);
+                  await onAck();
                 } catch (_) {
                   showAppError('Presa visione non salvata. Riprova.');
                 }

@@ -1029,7 +1029,14 @@ class PdfExportService {
           ['N.', 'Materie assegnate', 'Decorrenza'],
           _orEmpty([
             if (conferimento != null)
-              ['1', _materie(conferimento), _day(conferimento['decorrenza'])],
+              [
+                '1',
+                _materie(conferimento),
+                [
+                  _day(conferimento['decorrenza']),
+                  if (u.confAcks['${conferimento['decorrenza']}'] case final v?) 'visto ${_day(v)}',
+                ].join('\n'),
+              ],
           ], 3),
           colWidths: [24, 411, 80],
         ),

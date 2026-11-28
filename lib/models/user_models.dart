@@ -71,6 +71,8 @@ class AppUser {
   /// Presa visione degli emendamenti del MTOE: numero → data `YYYY-MM-DD`.
   /// Sola lettura come sopra: la scrive solo `UserService.ackMtoeAmendment`.
   final Map<String, String> mtoeAcks;
+  /// Presa visione del conferimento (MTOE-F-3-4): decorrenza → data. Come sopra.
+  final Map<String, String> confAcks;
   /// Affiancamento in corso: tutor, periodi convalidati
   /// `{id, fase: teoria|pratica, argomento, n, data, by}` e affiancamenti
   /// precedenti archiviati. Sola lettura: li scrive solo `UserService`.
@@ -105,6 +107,7 @@ class AppUser {
     this.passwordResetRequested = false,
     this.mustChangePassword = false,
     this.mtoeAcks = const {},
+    this.confAcks = const {},
     this.ojtTutorId,
     this.ojtPeriods = const [],
     this.ojtHistory = const [],
@@ -175,6 +178,10 @@ class AppUser {
     mustChangePassword: j['must_change_password'] == true,
     mtoeAcks: {
       for (final e in ((j['mtoe_acks'] as Map?) ?? const {}).entries)
+        '${e.key}': '${e.value}',
+    },
+    confAcks: {
+      for (final e in ((j['conf_acks'] as Map?) ?? const {}).entries)
         '${e.key}': '${e.value}',
     },
     ojtTutorId: j['ojt_tutor_id'] as String?,
@@ -272,6 +279,7 @@ class AppUser {
     passwordResetRequested: passwordResetRequested,
     mustChangePassword: mustChangePassword,
     mtoeAcks: mtoeAcks,
+    confAcks: confAcks,
     ojtTutorId: ojtTutorId,
     ojtPeriods: ojtPeriods,
     ojtHistory: ojtHistory,

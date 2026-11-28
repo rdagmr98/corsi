@@ -1088,6 +1088,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     final macchine = quals.where((q) => !lauree.contains(q)).toList();
     final users = {for (final u in _userService.getAllUsers()) u.id: u};
     final conf = (_db.amcData['conferimenti'] as Map?)?[instr.id] as Map?;
+    final confAck = instr.confAcks['${conf?['decorrenza']}'];
 
     // Desktop (>= 1000 px): due colonne affiancate; mobile: una colonna.
     final screenSize = MediaQuery.of(context).size;
@@ -1124,6 +1125,13 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                       _kvRow('Affiancamento', instr.ojtSummary ?? '—'),
                       if (instr.ojtNote?.trim().isNotEmpty == true)
                         _kvRow('Note affiancamento', instr.ojtNote!),
+                      if (conf?['decorrenza'] != null)
+                        _kvRow(
+                          'Conferimento F-3-4',
+                          confAck != null
+                              ? 'preso visione il ${DateFormat('dd/MM/yyyy').format(DateTime.parse(confAck))}'
+                              : 'non preso visione',
+                        ),
                       if (instr.ojtTutorId != null)
                         _kvRow('Tutor', users[instr.ojtTutorId]?.fullName ?? '—'),
                       if (instr.ojtAt != null) ...[

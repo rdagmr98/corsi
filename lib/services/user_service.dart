@@ -104,6 +104,19 @@ class UserService {
     await _db.saveUsers(users);
   }
 
+  /// Presa visione del conferimento con decorrenza [decorrenza] (yyyy-MM-dd).
+  Future<void> ackConferimento(String userId, String decorrenza) async {
+    await _db.refresh();
+    final users = _db.users.toList();
+    final idx = users.indexWhere((u) => u['id'] == userId);
+    if (idx < 0) return;
+    users[idx] = {
+      ...users[idx],
+      'conf_acks': {...?(users[idx]['conf_acks'] as Map?), decorrenza: _ymd(DateTime.now())},
+    };
+    await _db.saveUsers(users);
+  }
+
   Future<void> updatePassword(String userId, String newPassword, {bool mustChange = false}) =>
       _db.updateUserPassword(userId, GhDbService.hashPassword(newPassword), mustChange: mustChange);
 
