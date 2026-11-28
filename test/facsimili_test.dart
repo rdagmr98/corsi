@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:corsi/models/user_models.dart';
+import 'package:corsi/services/conferimento.dart';
 import 'package:corsi/services/pdf_export_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -11,8 +12,10 @@ void main() {
   final now = DateTime(2026);
   final vuoto = AppUser(id: '', nome: '', cognome: '', role: 'instructor', createdAt: now, updatedAt: now);
 
-  test('facsimili MTOE-IS-01, IS-02, IS-04 vuoti', () async {
+  test('facsimili MTOE-IS-01..04 vuoti', () async {
     final pdf = {
+      'MTOE-IS-03': await PdfExportService.conferimentoPdf(
+          const [ConferimentoData(nome: '', cognome: '', theoryCodes: [], practiceCodes: [])]),
       'MTOE-IS-04': await PdfExportService.serviceRecordPdf(u: vuoto, quals: const [], users: const {}),
       'MTOE-IS-01': await PdfExportService.ojtRecordPdf(u: vuoto, rec: const {'kind': 'integrale'}, users: const {}),
       'MTOE-IS-02': await PdfExportService.ojtRecordPdf(u: vuoto, rec: const {'kind': 'ripristino'}, users: const {}),

@@ -73,7 +73,15 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-28 (sessione 57)
+## STATO SESSIONE — aggiornato 2026-11-28 (sessione 58)
+
+### Sessione 58 (2026-11-28) — moduli IS come moduli, codici Ed4, niente gradi (commit `32d63e7` + seguente)
+- Codici moduli unici con MTOE ed Exam 147: IS-01 affiancamento integrale, IS-02 ad hoc, IS-03 conferimento, IS-04 stato di servizio (ES-01..05 esami).
+- Stampe IS in `pdf_export_service.dart` con testata a tabella (stemma `assets/images/caae_stemma.png`), helper `_formPage/_bar/_fields/_formTable`. IS-03 ora PDF (`conferimentoPdf`/`downloadConferimenti`, dati in `lib/services/conferimento.dart`): rimossi export Word, template docx, `tools/build_conferimento_template.py`, `tools/img`.
+- Niente `grado`/`forza` nell'app (decisione utente): il grado esiste solo come testo libero nei gruppi firma TM/AM. «Licenza MAML» unica (numero + categorie).
+- Facsimili vuoti: `FACSIMILI_DIR=<cartella> flutter test test/facsimili_test.dart`. Analyze pulito, test 44/44, deploy.
+
+## STATO SESSIONE — 2026-11-28 (sessione 57)
 
 ### Sessione 57 (2026-11-28) — fascicolo digitale istruttore (commit `140fab6`, `8ab1382`)
 - Riga utente (fuori da `toJson`, scritti solo da `UserService`): `ojt_tutor_id`, `ojt_periods` {id, fase, argomento, n, data, by}, `ojt_history` (archiviato da `setOjt(fresh: true)`), `conf_acks` {decorrenza: data}.

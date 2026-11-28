@@ -10,6 +10,7 @@ import '../models/reference_models.dart';
 import '../models/schedule_models.dart';
 import '../models/user_models.dart';
 import 'attendance_service.dart';
+import 'conferimento.dart';
 import 'currency_loss_service.dart' show daaOn, goOn;
 import 'grade_service.dart';
 
@@ -1187,6 +1188,65 @@ class PdfExportService {
   }) async =>
       downloadPdf(await ojtRecordPdf(u: u, rec: rec, users: users, conferimento: conferimento),
           _file('${rec['kind'] == 'ripristino' ? 'MTOE-IS-02' : 'MTOE-IS-01'}_${u.cognome}_${rec['at'] ?? ''}.pdf'));
+
+  /// MTOE-IS-03 conferimento: una pagina per istruttore. [firmaTm]/[firmaAm]
+  /// sono testo libero (qui sì il grado), vuoti = qualifica generica.
+  static Future<Uint8List> conferimentoPdf(List<ConferimentoData> items,
+      {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) async {
+    final stemma = await _stemma();
+    pw.Widget firma(String t) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [pw.Text(_pdfSafe(t), style: const pw.TextStyle(fontSize: 9)), _firma]);
+    final doc = pw.Document(title: 'MTOE-IS-03');
+    for (final d in items) {
+      final who = Conferimento.formatName(d);
+      final teoria = Conferimento.byModule(d.theoryCodes);
+      final pratica = Conferimento.byModule(d.practiceCodes);
+      final mods = {...teoria.keys, ...pratica.keys}.toList()..sort(Conferimento.compareCode);
+      final nT = d.theoryCodes.length, nP = d.practiceCodes.length;
+      doc.addPage(_formPage('MTOE-IS-03', stemma, "Conferimento dell'abilitazione all'insegnamento", who, [
+        _bar('Istruttore'),
+        _fields([
+          ('Cognome e nome', who),
+          ('Licenza MAML n.', who.isEmpty ? '' : d.mamlNumber ?? '-'),
+          ('Qualifica', who.isEmpty ? '' : Conferimento.formatQualifica(d.qualifications)),
+        ], [2, 1.6, 3.4]),
+        _bar(nT + nP == 0 ? 'Sottomoduli assegnati' : 'Sottomoduli assegnati - teoria $nT, pratica $nP'),
+        _formTable(['Modulo', 'Teoria', 'Pratica'], [
+          for (final m in mods)
+            [
+              '$m ${Conferimento.moduleNames[m] ?? ''}'.trim(),
+              (teoria[m] ?? const []).join(', '),
+              (pratica[m] ?? const []).join(', '),
+            ],
+        ], [
+          3.2,
+          4.4,
+          2.4
+        ]),
+        _bar('Validità'),
+        _fields([
+          ('Decorrenza', decorrenza),
+          ('Condizioni', 'Currency e aggiornamento in corso; decade con revoca o nuovo conferimento'),
+        ], [1, 5]),
+        _bar('Firme'),
+        _fields([
+          ('Propone', firma(firmaTm.isEmpty ? Conferimento.defaultTm : firmaTm)),
+          ('Conferisce', firma(firmaAm.isEmpty ? Conferimento.defaultAm : firmaAm)),
+          ("Presa visione dell'istruttore", 'in app Corsi SMAM'),
+        ]),
+      ]));
+    }
+    return doc.save();
+  }
+
+  static Future<void> downloadConferimenti(List<ConferimentoData> items,
+          {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) async =>
+      downloadPdf(
+          await conferimentoPdf(items, decorrenza: decorrenza, firmaTm: firmaTm, firmaAm: firmaAm),
+          _file(items.length == 1
+              ? 'MTOE-IS-03_${items.first.cognome}_${items.first.nome}.pdf'
+              : 'MTOE-IS-03_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf'));
 
 
   // ── Helpers ────────────────────────────────────────────────────────────────

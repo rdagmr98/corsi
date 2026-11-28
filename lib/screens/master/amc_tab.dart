@@ -5,9 +5,10 @@ import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/amc_docx_export.dart';
 import '../../services/amc_service.dart';
-import '../../services/conferimento_docx_export.dart';
+import '../../services/conferimento.dart';
 import '../../services/gh_db_service.dart';
 import '../../services/grade_service.dart';
+import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
@@ -76,7 +77,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
       {for (final u in _userService.getAllUsers()) u.id: u};
 
   List<String> _sortedCodes(Map<String, List<String>> grid) {
-    return grid.keys.toList()..sort(ConferimentoDocxExport.compareCode);
+    return grid.keys.toList()..sort(Conferimento.compareCode);
   }
 
   @override
@@ -145,7 +146,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
                   'mostrati (${_onlyGo ? 'solo GO' : 'tutti'})',
               () => _printPersonnel(uidToUser, goUids, goUidsM10)),
           _action(Icons.workspace_premium_outlined, 'Stampa conferimenti',
-              'Word, conferimento dell\'abilitazione all\'insegnamento: uno o più istruttori in un file',
+              'PDF, modulo MTOE-IS-03: una pagina per istruttore',
               _printConferimenti),
         ]),
       ),
@@ -765,7 +766,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
     if (chosen == null || chosen.isEmpty) return;
 
     List<String> sorted(Set<String> s) =>
-        s.toList()..sort(ConferimentoDocxExport.compareCode);
+        s.toList()..sort(Conferimento.compareCode);
     final chosenSet = chosen.toSet();
     final items = [
       for (final u in instructors)
@@ -775,7 +776,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
               practiceCodes: sorted(assP[u.id]!)),
     ];
     try {
-      await ConferimentoDocxExport.download(items,
+      await PdfExportService.downloadConferimenti(items,
           decorrenza: DateFormat('dd/MM/yyyy').format(decorrenza),
           firmaTm: firmaTm,
           firmaAm: firmaAm);

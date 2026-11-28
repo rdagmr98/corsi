@@ -1093,13 +1093,16 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     // Desktop (>= 1000 px): due colonne affiancate; mobile: una colonna.
     final screenSize = MediaQuery.of(context).size;
     final wide = screenSize.width >= 1000;
+    final maml = [instr.mamlNumber, instr.licenza]
+        .whereType<String>()
+        .where((s) => s.trim().isNotEmpty)
+        .join(' - ');
     final sAnag = <Widget>[
                       // ── Anagrafica ───────────────────────────────────────
                       _sectionTitle('Anagrafica / stato di servizio'),
                       const SizedBox(height: 8),
                       _kvRow('Nome', instr.fullName),
-                      _kvRow('Licenza Part-66', instr.licenza?.trim().isNotEmpty == true
-                          ? instr.licenza! : '—'),
+                      _kvRow('Licenza MAML', maml.isEmpty ? '—' : maml),
                       _kvRow('Email', instr.email ?? '—'),
                       _kvRow('Username', instr.username ?? '—'),
                       _kvRow('Attivo', instr.isActive ? 'Sì' : 'No'),
