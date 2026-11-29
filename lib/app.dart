@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'package:corsi/widgets/caae_title.dart';
+import 'package:corsi/widgets/pinch_zoom.dart';
 import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -105,6 +106,8 @@ class CorsiApp extends ConsumerStatefulWidget {
 }
 
 class _CorsiAppState extends ConsumerState<CorsiApp> {
+  // Tiene lo stato delle pagine quando la finestra passa sopra/sotto 600 px.
+  final _routerKey = GlobalKey();
   late final StreamSubscription<html.Event> _unloadSub;
 
   @override
@@ -140,15 +143,18 @@ class _CorsiAppState extends ConsumerState<CorsiApp> {
       theme: buildTheme(),
       scaffoldMessengerKey: scaffoldMessengerKey,
       routerConfig: _router,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          // Testo grande solo su mobile (istruttori e frequentatori):
-          // su desktop (admin e direttore) entra più contenuto nella finestra.
-          textScaler: TextScaler.linear(
-              MediaQuery.sizeOf(context).width < 600 ? 1.35 : 1.0),
-        ),
-        child: child!,
-      ),
+      builder: (context, child) {
+        final mobile = MediaQuery.sizeOf(context).width < 600;
+        final app = KeyedSubtree(key: _routerKey, child: child!);
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            // Mobile (istruttori e frequentatori) più grande; desktop (admin e
+            // direttore) poco sopra 1 per far entrare il contenuto nella finestra.
+            textScaler: TextScaler.linear(mobile ? 1.35 : 1.15),
+          ),
+          child: mobile ? PinchZoom(child: app) : app,
+        );
+      },
     );
   }
 }
