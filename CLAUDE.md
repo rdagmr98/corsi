@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 66)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 67)
+
+### Sessione 67 (2026-11-29) — latenza scheda Presenze TM/DIR (`72fb4e4`)
+- Causa: `AttendanceService.getRecordsForAttendee`/`getAllRecords` riconvertivano tutti i record di `records.json` (~4400) a ogni chiamata, chiamati per frequentatore x modulo: 3° BTC ~14 s.
+- Fix: indice statico (tutti, per `courseId|attendeeId`, per `scheduleId`) ricostruito solo quando cambia l'identità di `_db.rawData('records.json')`, stesso pattern di `GradeService`. 3° BTC ~0,5 s. Vista per lezione del direttore con `ListView.builder` + `getRecordsForLesson`.
+- Fake di test: chi estende `AttendanceService` deve ridefinire anche `getRecordsForAttendee`/`getRecordsForLesson` (non passano più da `getAllRecords`).
+- Bench locale `test/bench_attendance_test.dart` (dati veri da `../corsi-data/db/`): mai committarlo. Test 78 + 1 saltato.
 
 ### Sessione 66 (2026-11-29) — indice cliccabile nei PDF d’archivio, lettore con indice e ricerca, riepilogo direttore
 - PDF d’archivio (`ffa4042`): segnalibri `pw.Outline` a inizio sezione e indice cliccabile in copertina. La copertina si aggiunge per ultima con `doc.addPage(..., index: 0)` e legge `doc.document.outline.outlines`; numeri di pagina con `pw.DelayedWidget`. `pw.TableOfContent` non va con `MultiPage`.
