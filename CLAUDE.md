@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 59)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 60)
+
+### Sessione 60 (2026-11-29) — certificati MTOE-ES-04/05 (commit `1f05bae`)
+- Admin, dettaglio corso, 5ª scheda «Certificati» (`lib/screens/master/certificates_tab.dart`): ES-04 solo con tutti gli esami di modulo superati, ES-05 con esami scelti; date dall'ultimo esame sufficiente (`CertificateService.passedExams`).
+- Registro `db/certificates.json` (`GhDbService.editCertificates`, merge): numero `NNN/AAAA` progressivo per anno, revocati compresi (mai riuso); errato = revoca + nuovo con `replaces`. Nome e nascita copiati cifrati nel record (gli account si eliminano all'archiviazione); `certificates` entra nell'archivio del corso.
+- Dati MTO (indirizzo, approvazione) in `reference.json` `certificate`, pulsante «Dati MTO»: mai nel repo. Data di nascita: `nascita` cifrata sulla riga utente.
+- Facsimili: `FACSIMILI_DIR=<cartella> CERT_ADDRESS=... CERT_APPROVAL=... flutter test test/certificate_test.dart`. Test 50/50, deploy. Non provato nel browser.
 
 ### Sessione 59 (2026-11-29) — MTOE-AL-04 stile CSL
 - Elenco personale (tab AMC, icona stampa) ora PDF `MTOE-AL-04` (`PdfExportService.al04Pdf`), A4 orizzontale come la Certifying Staff List di AVES Tecnici: quadro d'insieme persone x moduli (pieno = tutti i sottomoduli, altrimenti n/N), una matrice per modulo, criteri AMC con intestazioni ruotate. Colonna Titolo solo se compilata. Rimosso l'export Word del personale (`amc_personnel_blank.docx`); i criteri restano in Word.
