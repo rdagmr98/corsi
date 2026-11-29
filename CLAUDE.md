@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 61)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 62)
+
+### Sessione 62 (2026-11-29) — vista admin riorganizzata (stesso stile, niente restyling)
+- Corsi (`courses_tab.dart`): sezioni IN CORSO / CONCLUSI (ordinate per inizio), card con badge tipo/+MIL/stato, «N frequentatori · N istruttori impiegati», barra avanzamento `done/planned h · %` sui corsi in corso. Azioni: «Planner», modifica, menu ⋮ (stato, +MIL, archivio, elimina). Larghezza max 1200 (anche Utenti).
+- `courseHours` e `instructorsIn` in `course_detail_screen.dart`: ore confermate cappate per modulo e istruttori distinti delle lezioni confermate (prima il dettaglio mostrava tutti gli istruttori dell'app).
+- Shell admin: rail `scrollable`, backup/ripristino/password/esci in un menu account (a 1366x768 la rail era tagliata).
+- Utenti: righe dense, niente chip del ruolo (c'è già l'intestazione di gruppo).
+- Verificato con screenshot su build demo a 1366x768 e 1920x1080. Test 54/54, deploy.
 
 ### Sessione 61 (2026-11-29) — materiale didattico per tutti i ruoli
 - PDF in corsi-data `materiale/<courseTypeId>/<sottomodulo>.pdf` (non cifrati, `*.pdf binary` in `.gitattributes`); elenco con `GhDbService.listDir` (contents API), file con `getBinary`. Per ora solo 6 PDF di prova b1mil.

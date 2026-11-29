@@ -430,7 +430,11 @@ class _UsersTabState extends ConsumerState<UsersTab> {
         coursesOf.putIfAbsent(id, () => []).add(c.title);
       }
     }
-    return Column(
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1200),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -528,6 +532,8 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                 ),
         ),
       ],
+      ),
+      ),
     );
   }
 
@@ -537,8 +543,11 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     return Card(
       margin: const EdgeInsets.only(bottom: 6),
       child: ListTile(
+        dense: true,
+        visualDensity: VisualDensity.compact,
         onTap: () => _showUserDialog(user: u),
         leading: CircleAvatar(
+          radius: 16,
           backgroundColor: color.withOpacity(0.15),
           child: Text(
             u.cognome.isNotEmpty ? u.cognome[0].toUpperCase() : '?',
@@ -550,16 +559,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
             style: const TextStyle(color: kText, fontWeight: FontWeight.w500)),
         subtitle: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: color.withOpacity(0.15),
-                borderRadius: BorderRadius.circular(3),
-              ),
-              child: Text(u.userRole.label, style: TextStyle(color: color, fontSize: 10)),
-            ),
             if (u.username != null) ...[
-              const SizedBox(width: 8),
               Flexible(
                   child: Text('@${u.username}',
                       overflow: TextOverflow.ellipsis, style: dim)),

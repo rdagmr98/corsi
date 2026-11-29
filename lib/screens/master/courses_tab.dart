@@ -519,10 +519,191 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
     }
   }
 
+  /// Corsi in corso (pianificazione e attivi) e conclusi, i più recenti prima.
+  List<(String, List<Course>)> _sections() {
+    final sorted = [..._courses]..sort((a, b) =>
+        (b.startDate ?? DateTime(2100)).compareTo(a.startDate ?? DateTime(2100)));
+    bool current(Course c) =>
+        c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
+    return [
+      ('IN CORSO', sorted.where(current).toList()),
+      ('CONCLUSI', sorted.where((c) => !current(c)).toList()),
+    ].where((s) => s.$2.isNotEmpty).toList();
+  }
+
+  Widget _badge(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: Text(text, style: TextStyle(color: color, fontSize: 11)),
+      );
+
+  Widget _courseCard(Course c) {
+    final typeInfo = _refService.getEffectiveCourseType(c.courseTypeId, c.extensionTypeId, c.mamlCombinationId);
+    final color = _statusColor(c.courseStatus);
+    final confirmed = _scheduleService
+        .getLessonsForCourse(c.id)
+        .where((l) => l.confirmed && l.timeSlot > 0)
+        .toList();
+    final (done, planned) = courseHours(typeInfo?.modules ?? const [], confirmed);
+    final pct = planned > 0 ? done / planned : 0.0;
+    final current = c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
+    final canExtend = c.extensionTypeId == null && (c.courseTypeId == 'b1' || c.courseTypeId == 'b2');
+    const dim = TextStyle(color: kTextDim, fontSize: 12);
+    return Card(
+      color: kCard,
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: color.withValues(alpha: 0.3)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => showDialog(
+          context: context,
+          barrierDismissible: true,
+          builder: (_) => MasterCourseDetailScreen(course: c),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          child: Row(children: [
+            Container(
+              width: 4,
+              height: current ? 64 : 40,
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(c.title,
+                        style: const TextStyle(color: kText, fontWeight: FontWeight.w600, fontSize: 16),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: 8),
+                  if (typeInfo != null) _badge(typeInfo.code, kPrimary),
+                  if (c.extensionTypeId != null) ...[
+                    const SizedBox(width: 4),
+                    _badge('+MIL', kWarning),
+                  ],
+                  const SizedBox(width: 4),
+                  _badge(c.courseStatus.label, color),
+                ]),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    c.startDate != null
+                        ? 'Inizio ${DateFormat('dd/MM/yyyy').format(c.startDate!)}'
+                        : 'Data da definire',
+                    c.attendeeIds.length == 1 ? '1 frequentatore' : '${c.attendeeIds.length} frequentatori',
+                    if (confirmed.isEmpty)
+                      'nessuna lezione svolta'
+                    else ...[
+                      '${instructorsIn(confirmed)} istruttori impiegati',
+                      if (!current) '$done/$planned h',
+                    ],
+                  ].join(' · '),
+                  style: dim,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (current && planned > 0) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: pct.clamp(0.0, 1.0),
+                          minHeight: 6,
+                          color: kPrimary,
+                          backgroundColor: kBorder,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text('$done/$planned h · ${(pct * 100).toStringAsFixed(0)}%', style: dim),
+                  ]),
+                ],
+              ]),
+            ),
+            const SizedBox(width: 12),
+            TextButton.icon(
+              onPressed: () => _openPlanner(c),
+              icon: const Icon(Icons.calendar_month, size: 18),
+              label: const Text('Planner'),
+            ),
+            IconButton(
+              icon: const Icon(Icons.edit_outlined, color: kTextDim, size: 20),
+              tooltip: 'Modifica corso',
+              onPressed: () => _showCourseDialog(course: c),
+            ),
+            PopupMenuButton<String>(
+              color: kSurface,
+              tooltip: 'Altre azioni',
+              icon: const Icon(Icons.more_vert, color: kTextDim, size: 20),
+              onSelected: (v) => switch (v) {
+                'extend' => _extendCourse(c),
+                'archive' => _downloadArchive(c),
+                'delete' => _deleteCourse(c),
+                _ => _changeStatus(c, v),
+              },
+              itemBuilder: (_) => [
+                for (final s in CourseStatus.values)
+                  PopupMenuItem(
+                    value: s.value,
+                    enabled: s != c.courseStatus,
+                    child: Row(children: [
+                      Icon(s == c.courseStatus ? Icons.radio_button_checked : Icons.radio_button_off,
+                          size: 18, color: _statusColor(s)),
+                      const SizedBox(width: 10),
+                      Text(s.label, style: const TextStyle(color: kText)),
+                    ]),
+                  ),
+                const PopupMenuDivider(),
+                if (canExtend)
+                  const PopupMenuItem(
+                    value: 'extend',
+                    child: ListTile(
+                      dense: true,
+                      leading: Icon(Icons.military_tech_outlined, color: kWarning),
+                      title: Text('Estendi con moduli MIL', style: TextStyle(color: kText)),
+                    ),
+                  ),
+                const PopupMenuItem(
+                  value: 'archive',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.archive_outlined, color: kTextDim),
+                    title: Text('Scarica archivio (PDF e dati)', style: TextStyle(color: kText)),
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    dense: true,
+                    leading: Icon(Icons.delete_outline, color: kError),
+                    title: Text('Elimina corso', style: TextStyle(color: kError)),
+                  ),
+                ),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: kPrimary));
-    return Column(
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 1200),
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -554,136 +735,24 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
         Expanded(
           child: _courses.isEmpty
               ? const Center(child: Text('Nessun corso', style: TextStyle(color: kTextDim)))
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  itemCount: _courses.length,
-                  itemBuilder: (_, i) {
-                    final c = _courses[i];
-                    final typeInfo = _refService.getEffectiveCourseType(c.courseTypeId, c.extensionTypeId, c.mamlCombinationId);
-                    final color = _statusColor(c.courseStatus);
-                    return Card(
-                      color: kCard,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: color.withOpacity(0.3)),
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                  children: [
+                    for (final (title, list) in _sections()) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 14, bottom: 6),
+                        child: Text(title,
+                            style: const TextStyle(
+                                color: kTextDim, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
                       ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () => showDialog(
-                          context: context,
-                          barrierDismissible: true,
-                          builder: (_) => MasterCourseDetailScreen(course: c),
-                        ),
-                        child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                        leading: Container(
-                          width: 4,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        title: Row(
-                          children: [
-                            Flexible(child: Text(c.title, style: const TextStyle(color: kText, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
-                            const SizedBox(width: 8),
-                            if (typeInfo != null)
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: kPrimary.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(typeInfo.code, style: const TextStyle(color: kPrimary, fontSize: 10)),
-                              ),
-                            if (c.extensionTypeId != null) ...[
-                              const SizedBox(width: 4),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: kWarning.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: const Text('+MIL', style: TextStyle(color: kWarning, fontSize: 10, fontWeight: FontWeight.bold)),
-                              ),
-                            ],
-                          ],
-                        ),
-                        subtitle: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: color.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(c.courseStatus.label, style: TextStyle(color: color, fontSize: 11)),
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(child: Text(
-                              c.startDate != null
-                                  ? 'Inizio: ${DateFormat('dd/MM/yyyy').format(c.startDate!)}'
-                                  : 'Data da definire',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kTextDim, fontSize: 12),
-                            )),
-                            const SizedBox(width: 8),
-                            Text(
-                              '${c.attendeeIds.length} freq. · ${_userService.getInstructors().length} istr.',
-                              style: const TextStyle(color: kTextDim, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            PopupMenuButton<String>(
-                              color: kSurface,
-                              tooltip: 'Cambia stato',
-                              icon: const Icon(Icons.swap_horiz, color: kTextDim, size: 20),
-                              onSelected: (s) => _changeStatus(c, s),
-                              itemBuilder: (_) => [
-                                const PopupMenuItem(value: 'planning', child: Text('Pianificazione', style: TextStyle(color: kText))),
-                                const PopupMenuItem(value: 'active', child: Text('Attiva', style: TextStyle(color: kText))),
-                                const PopupMenuItem(value: 'completed', child: Text('Completato', style: TextStyle(color: kText))),
-                                const PopupMenuItem(value: 'archived', child: Text('Archiviato', style: TextStyle(color: kText))),
-                              ],
-                            ),
-                            if (c.extensionTypeId == null && (c.courseTypeId == 'b1' || c.courseTypeId == 'b2'))
-                              IconButton(
-                                icon: const Icon(Icons.military_tech_outlined, color: kWarning, size: 20),
-                                tooltip: 'Estendi con moduli MIL',
-                                onPressed: () => _extendCourse(c),
-                              ),
-                            IconButton(
-                              icon: const Icon(Icons.archive_outlined, color: kTextDim, size: 20),
-                              tooltip: 'Scarica PDF e file dati del corso (archivio)',
-                              onPressed: () => _downloadArchive(c),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.calendar_month, color: kPrimary, size: 20),
-                              tooltip: 'Planner settimanale',
-                              onPressed: () => _openPlanner(c),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.edit_outlined, color: kTextDim, size: 20),
-                              onPressed: () => _showCourseDialog(course: c),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, color: kError, size: 20),
-                              onPressed: () => _deleteCourse(c),
-                            ),
-                          ],
-                        ),
-                      ), // ListTile
-                      ), // InkWell
-                    );
-                  },
+                      for (final c in list) _courseCard(c),
+                    ],
+                  ],
                 ),
         ),
       ],
+      ),
+      ),
     );
   }
 }

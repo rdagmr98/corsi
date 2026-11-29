@@ -17,6 +17,28 @@ import '../../widgets/grade_filters_bar.dart';
 import '../director/lessons_log_tab.dart';
 import 'certificates_tab.dart';
 
+/// Ore confermate e ore del programma. Le confermate sono cappate al monte ore
+/// di ogni modulo: le eccedenze sono recuperi.
+(int done, int planned) courseHours(
+    List<ModuleInfo> modules, Iterable<ScheduledLesson> confirmed) {
+  final byMod = <int, int>{};
+  for (final l in confirmed) {
+    byMod[l.moduleNumber] = (byMod[l.moduleNumber] ?? 0) + 1;
+  }
+  var done = 0, planned = 0;
+  for (final m in modules) {
+    final t = m.totalHours, raw = byMod[m.number] ?? 0;
+    planned += t;
+    done += t > 0 && raw > t ? t : raw;
+  }
+  return (done, planned);
+}
+
+/// Istruttori che hanno tenuto almeno una lezione fra [lessons].
+int instructorsIn(Iterable<ScheduledLesson> lessons) => {
+      for (final l in lessons) ...[l.instructorId, l.instructorId2]
+    }.where((id) => id != null && id.isNotEmpty).length;
+
 class MasterCourseDetailScreen extends ConsumerStatefulWidget {
   final Course course;
   const MasterCourseDetailScreen({super.key, required this.course});
@@ -39,7 +61,6 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
   late Course _course;
   late List<ScheduledLesson> _lessons;
   late List<AppUser> _attendees;
-  late List<AppUser> _instructors;
 
   @override
   void initState() {
@@ -60,8 +81,6 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
     _lessons = _scheduleService.getLessonsForCourse(_course.id);
     final allUsers = _userService.getAllUsers();
     _attendees = allUsers.where((u) => _course.attendeeIds.contains(u.id)).toList()
-      ..sort((a, b) => a.cognome.compareTo(b.cognome));
-    _instructors = _userService.getInstructors()
       ..sort((a, b) => a.cognome.compareTo(b.cognome));
   }
 
@@ -96,7 +115,7 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
                   Text(_course.title,
                       style: const TextStyle(color: kText, fontSize: 18, fontWeight: FontWeight.bold)),
                   Text(
-                    '${typeInfo?.name ?? ''} · ${_attendees.length} freq. · ${_instructors.length} istr. · ${confirmedLessons.length} lezioni svolte',
+                    '${typeInfo?.name ?? ''} · ${_attendees.length} freq. · ${instructorsIn(confirmedLessons)} istr. ·${confirmedLessons.length} lezioni svolte',
                     style: const TextStyle(color: kTextDim, fontSize: 12),
                   ),
                 ],
@@ -166,16 +185,8 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
       }
     }
 
-    // Completamento complessivo: ore confermate (cappate al monte ore di
-    // ogni modulo, le eccedenze sono recuperi) su ore totali del programma.
-    int totalPlanned = 0;
-    int totalDone = 0;
-    for (final m in modules) {
-      final int t = m.totalHours;
-      final raw = confirmedByMod[m.number] ?? 0;
-      totalPlanned += t;
-      totalDone += t > 0 && raw > t ? t : raw;
-    }
+    final (totalDone, totalPlanned) =
+        courseHours(List<ModuleInfo>.from(modules), confirmed);
     final overallPct = totalPlanned > 0 ? totalDone / totalPlanned : 0.0;
 
     return ListView(padding: const EdgeInsets.all(20), children: [

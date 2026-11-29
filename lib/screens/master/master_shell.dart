@@ -148,6 +148,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             labelType: NavigationRailLabelType.all,
+            scrollable: true,
             selectedIconTheme: const IconThemeData(color: kPrimary),
             selectedLabelTextStyle: const TextStyle(color: kPrimary, fontSize: 11),
             unselectedIconTheme: const IconThemeData(color: kTextDim),
@@ -195,31 +196,40 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                         ),
                     ],
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.backup_outlined, color: kTextDim),
-                    tooltip: 'Scarica backup (dati e registri)',
-                    onPressed: _backingUp ? null : () => _downloadBackup(user?.fullName ?? ''),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.settings_backup_restore, color: kTextDim),
-                    tooltip: 'Ripristina da backup',
-                    onPressed: _restoreBackup,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.lock_reset, color: kTextDim),
-                    tooltip: 'Cambia password',
-                    onPressed: () => showDialog(
-                      context: context,
-                      builder: (_) => const ChangePasswordDialog(),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.logout, color: kTextDim),
-                    tooltip: 'Esci',
-                    onPressed: () async {
-                      await ref.read(authProvider).signOut();
-                      if (mounted) context.go('/login');
+                  PopupMenuButton<String>(
+                    color: kSurface,
+                    tooltip: 'Account e backup',
+                    icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
+                    onSelected: (v) async {
+                      switch (v) {
+                        case 'backup':
+                          _downloadBackup(user?.fullName ?? '');
+                        case 'restore':
+                          _restoreBackup();
+                        case 'password':
+                          showDialog(context: context, builder: (_) => const ChangePasswordDialog());
+                        case 'logout':
+                          await ref.read(authProvider).signOut();
+                          if (mounted) context.go('/login');
+                      }
                     },
+                    itemBuilder: (_) => [
+                      for (final (v, icon, label) in [
+                        ('backup', Icons.backup_outlined, 'Scarica backup (dati e registri)'),
+                        ('restore', Icons.settings_backup_restore, 'Ripristina da backup'),
+                        ('password', Icons.lock_reset, 'Cambia password'),
+                        ('logout', Icons.logout, 'Esci'),
+                      ])
+                        PopupMenuItem(
+                          value: v,
+                          enabled: v != 'backup' || !_backingUp,
+                          child: ListTile(
+                            dense: true,
+                            leading: Icon(icon, color: kTextDim),
+                            title: Text(label, style: const TextStyle(color: kText)),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
