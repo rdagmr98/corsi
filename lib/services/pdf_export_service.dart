@@ -28,6 +28,31 @@ class PdfExportService {
     required AttendanceService attendanceService,
     List<AppUser> directors = const [],
     String? filename,
+  }) async =>
+      downloadPdf(
+          await courseReportPdf(
+            course: course,
+            typeInfo: typeInfo,
+            lessons: lessons,
+            attendees: attendees,
+            instructors: instructors,
+            gradeService: gradeService,
+            attendanceService: attendanceService,
+            directors: directors,
+          ),
+          filename ?? '${course.title.replaceAll(' ', '_')}_report.pdf');
+
+  /// Registro del corso (lezioni, istruttori, voti, presenze): archivio alla
+  /// chiusura e PDF del backup settimanale.
+  static Future<Uint8List> courseReportPdf({
+    required Course course,
+    required CourseTypeInfo? typeInfo,
+    required List<ScheduledLesson> lessons,
+    required List<AppUser> attendees,
+    required List<AppUser> instructors,
+    required GradeService gradeService,
+    required AttendanceService attendanceService,
+    List<AppUser> directors = const [],
   }) async {
     final doc = pw.Document(title: _pdfSafe('Archivio ${course.title}'));
     final confirmedLessons = lessons
@@ -70,9 +95,7 @@ class PdfExportService {
     _addGradeDetailPages(doc, course, roster, modMap, gradeService, footer);
     _addAttendancePage(doc, course, roster, modules, lessons, attendanceService, footer);
 
-    final bytes = await doc.save();
-    await downloadPdf(
-        bytes, filename ?? '${course.title.replaceAll(' ', '_')}_report.pdf');
+    return doc.save();
   }
 
   /// Programma settimanale A4 portrait (1 pagina): DATA (2 righe) / ORARIO /

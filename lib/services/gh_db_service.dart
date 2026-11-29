@@ -423,6 +423,66 @@ class GhDbService {
     }
   }
 
+  // ── Backup settimanale (MTOE §2.7) ─────────────────────────────────────────
+  /// Le scansioni MAML sono binari in `maml/`, fuori dal backup: un indice
+  /// ripristinato punterebbe a file assenti.
+  static const _notBackedUp = {'maml_scans.json'};
+
+  /// I file dati come stanno su GitHub, nomi cifrati con la chiave dell'app.
+  Map<String, dynamic> backupFiles() => {
+        for (final f in _files)
+          if (!_notBackedUp.contains(f))
+            f: f == 'users.json' ? users.map(_encryptUser).toList() : _getData(f),
+      };
+
+  /// Ricrea dal backup ciò che manca senza toccare né cancellare i dati
+  /// presenti. Restituisce le righe ricreate per file.
+  Future<Map<String, int>> restoreBackup(Map<String, dynamic> files) async {
+    if (pendingSaves.value > 0) {
+      throw StateError('salvataggi in corso, riprova tra qualche secondo');
+    }
+    await refresh();
+    final plan = mergeBackup({for (final f in _files) f: _getData(f)}, {
+      for (final e in files.entries)
+        if (_files.contains(e.key) && !_notBackedUp.contains(e.key))
+          e.key: e.key == 'users.json'
+              ? [for (final u in e.value as List) _decryptUser(Map<String, dynamic>.from(u as Map))]
+              : e.value,
+    });
+    for (final e in plan.entries) {
+      final users = e.key == 'users.json';
+      await _writeFile(
+          e.key,
+          users
+              ? [for (final u in e.value.data as List) _encryptUser(u as Map<String, dynamic>)]
+              : e.value.data,
+          'ripristino da backup');
+      if (users) _cache[e.key] = {'data': e.value.data, 'sha': _getSha(e.key)};
+    }
+    ReferenceService.invalidateLabelCache();
+    changes.value++;
+    return {for (final e in plan.entries) e.key: e.value.added};
+  }
+
+  /// Per ogni file del backup: le righe con id assente (liste) o il file
+  /// intero se quello attuale è vuoto (reference/amc). Solo i file da scrivere.
+  static Map<String, ({Object data, int added})> mergeBackup(
+      Map<String, dynamic> current, Map<String, dynamic> backup) {
+    final out = <String, ({Object data, int added})>{};
+    for (final e in backup.entries) {
+      final cur = current[e.key];
+      final b = e.value;
+      if (b is List) {
+        final ids = {for (final m in cur as List? ?? const []) (m as Map)['id']};
+        final add = [for (final m in b) if (!ids.contains((m as Map)['id'])) m];
+        if (add.isNotEmpty) out[e.key] = (data: [...?cur, ...add], added: add.length);
+      } else if (b is Map && b.isNotEmpty && ((cur as Map?)?.isEmpty ?? true)) {
+        out[e.key] = (data: b, added: 1);
+      }
+    }
+    return out;
+  }
+
   int nextId(Iterable<Map<String, dynamic>> existing) {
     final ids = existing.map((e) => e['id']).whereType<int>().toSet();
     var candidate = DateTime.now().microsecondsSinceEpoch;

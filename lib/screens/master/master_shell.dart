@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../providers/auth_provider.dart';
 import '../../theme.dart';
 import '../../widgets/change_password_dialog.dart';
@@ -12,7 +13,10 @@ import 'amc_tab.dart';
 import 'course_types_tab.dart';
 import '../director/lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
+import '../../services/backup_service.dart';
 import '../../services/course_service.dart';
+import '../../utils/file_download.dart';
+import '../../utils/snackbar.dart';
 
 class MasterShell extends ConsumerStatefulWidget {
   const MasterShell({super.key});
@@ -24,6 +28,82 @@ class MasterShell extends ConsumerStatefulWidget {
 class _MasterShellState extends ConsumerState<MasterShell> {
   int _tab = 0;
   final _courseService = CourseService();
+  final _backup = BackupService();
+  bool _backingUp = false;
+
+  Future<void> _downloadBackup(String by) async {
+    setState(() => _backingUp = true);
+    try {
+      final b = await _backup.build(by);
+      await downloadBytes(b.bytes, b.name, mimeType: 'application/zip');
+      await _backup.markDone(by);
+      showAppInfo('Backup scaricato: salvalo nella cartella corsi del file server');
+    } catch (e) {
+      showAppError('Backup non riuscito: $e');
+    }
+    if (mounted) setState(() => _backingUp = false);
+  }
+
+  Future<void> _restoreBackup() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text('Ripristina da backup', style: TextStyle(color: kText)),
+        content: const Text(
+            'Ricrea dal file di backup i dati mancanti: corsi, utenti, lezioni, '
+            'presenze, voti, certificati. I dati presenti non vengono modificati né cancellati.',
+            style: TextStyle(color: kTextDim)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Scegli il file'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final bytes = await pickBytesFile();
+    if (bytes == null) return;
+    try {
+      showAppInfo(await _backup.restore(bytes));
+    } catch (e) {
+      showAppError('Ripristino non riuscito: $e');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Widget _backupBanner(String by) {
+    final last = _backup.lastAt;
+    return Container(
+      width: double.infinity,
+      color: kWarning.withValues(alpha: 0.15),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Row(
+        children: [
+          const Icon(Icons.backup_outlined, color: kWarning, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              last == null
+                  ? 'Nessun backup scaricato. Scaricalo e salvalo nella cartella corsi del file server.'
+                  : 'Ultimo backup il ${DateFormat('dd/MM/yyyy').format(last)}'
+                      '${_backup.lastBy.isEmpty ? '' : ' (${_backup.lastBy})'}: '
+                      'scarica quello della settimana e salvalo nella cartella corsi del file server.',
+              style: const TextStyle(color: kText, fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 10),
+          TextButton.icon(
+            onPressed: _backingUp ? null : () => _downloadBackup(by),
+            icon: const Icon(Icons.download, size: 18),
+            label: Text(_backingUp ? 'Preparazione…' : 'Scarica backup'),
+          ),
+        ],
+      ),
+    );
+  }
 
   static const _tabs = [
     (Icons.school, 'Corsi'),
@@ -114,6 +194,16 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                     ],
                   ),
                   IconButton(
+                    icon: const Icon(Icons.backup_outlined, color: kTextDim),
+                    tooltip: 'Scarica backup (dati e registri)',
+                    onPressed: _backingUp ? null : () => _downloadBackup(user?.fullName ?? ''),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.settings_backup_restore, color: kTextDim),
+                    tooltip: 'Ripristina da backup',
+                    onPressed: _restoreBackup,
+                  ),
+                  IconButton(
                     icon: const Icon(Icons.lock_reset, color: kTextDim),
                     tooltip: 'Cambia password',
                     onPressed: () => showDialog(
@@ -141,19 +231,26 @@ class _MasterShellState extends ConsumerState<MasterShell> {
           ),
           const VerticalDivider(width: 1, color: kBorder),
           Expanded(
-            child: switch (_tab) {
-              0 => const CoursesTab(),
-              1 => DirectorLessonsLogTab(
-                  userId: user?.id ?? '',
-                  coursesOverride: _courseService.getAllCourses(),
+            child: Column(
+              children: [
+                if (_backup.due) _backupBanner(user?.fullName ?? ''),
+                Expanded(
+                  child: switch (_tab) {
+                    0 => const CoursesTab(),
+                    1 => DirectorLessonsLogTab(
+                        userId: user?.id ?? '',
+                        coursesOverride: _courseService.getAllCourses(),
+                      ),
+                    2 => const UsersTab(),
+                    3 => const CurrencyTab(),
+                    4 => const KpiCourseTab(showAllCourses: true),
+                    5 => const AmcTab(),
+                    6 => const CourseTypesTab(),
+                    _ => const SizedBox(),
+                  },
                 ),
-              2 => const UsersTab(),
-              3 => const CurrencyTab(),
-              4 => const KpiCourseTab(showAllCourses: true),
-              5 => const AmcTab(),
-              6 => const CourseTypesTab(),
-              _ => const SizedBox(),
-            },
+              ],
+            ),
           ),
         ],
       ),

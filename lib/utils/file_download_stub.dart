@@ -10,3 +10,5 @@ Future<void> downloadBytes(
 }
 
 Future<String?> pickTextFile({String accept = '.json'}) async => null;
+
+Future<Uint8List?> pickBytesFile({String accept = '.zip'}) async => null;

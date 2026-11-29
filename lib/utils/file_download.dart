@@ -17,3 +17,7 @@ Future<void> downloadPdf(Uint8List bytes, String filename) =>
 /// Testo di un file scelto dall'utente (web); null se non disponibile.
 Future<String?> pickTextFile({String accept = '.json'}) =>
     impl.pickTextFile(accept: accept);
+
+/// Contenuto binario di un file scelto dall'utente (web); null se non disponibile.
+Future<Uint8List?> pickBytesFile({String accept = '.zip'}) =>
+    impl.pickBytesFile(accept: accept);
