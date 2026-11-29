@@ -15,6 +15,7 @@ import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../utils/pdf_download.dart';
 import '../../utils/snackbar.dart';
+import 'amc_widgets.dart';
 
 class AmcTab extends ConsumerStatefulWidget {
   const AmcTab({super.key});
@@ -33,19 +34,45 @@ class _AmcTabState extends ConsumerState<AmcTab>
   final _searchCtrl = TextEditingController();
   String _search = '';
   bool _onlyGo = true; // false = tutti gli istruttori, true = solo i GO
+  String? _selectedModule;
+  bool _onlyAtRisk = false;
+  int _tabIndex = 0;
 
   @override
   void initState() {
     super.initState();
-    _searchCtrl.addListener(
-        () => setState(() => _search = _searchCtrl.text.trim().toLowerCase()));
+    _tabs.addListener(_onTabChanged);
+    _searchCtrl.addListener(() => setState(() => _search = _searchCtrl.text));
+  }
+
+  void _onTabChanged() {
+    if (_tabIndex == _tabs.index) return;
+    setState(() {
+      _tabIndex = _tabs.index;
+      if (_selectedModule != null) {
+        final nextGrid = _grid(_tabIndex == 0);
+        final hasMod =
+            nextGrid.keys.any((c) => amcModuleKey(c) == _selectedModule);
+        if (!hasMod) _selectedModule = null;
+      }
+    });
   }
 
   @override
   void dispose() {
+    _tabs.removeListener(_onTabChanged);
     _tabs.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _clearFilters() {
+    _searchCtrl.clear();
+    setState(() {
+      _search = '';
+      _selectedModule = null;
+      _onlyAtRisk = false;
+    });
   }
 
   Future<void> _reload() async {
@@ -75,6 +102,16 @@ class _AmcTabState extends ConsumerState<AmcTab>
     return result;
   }
 
+  Map<String, String> _moduleNames() {
+    final result = <String, String>{};
+    for (final ct in _referenceService.getCourseTypes()) {
+      for (final m in ct.modules) {
+        result.putIfAbsent(m.displayCode.toUpperCase(), () => m.name);
+      }
+    }
+    return result;
+  }
+
   Map<String, AppUser> _uidToUser() =>
       {for (final u in _userService.getAllUsers()) u.id: u};
 
@@ -82,10 +119,30 @@ class _AmcTabState extends ConsumerState<AmcTab>
     return grid.keys.toList()..sort(Conferimento.compareCode);
   }
 
+  void _handlePrintAction(
+    AmcPrintAction action,
+    Map<String, AppUser> uidToUser,
+    Set<String> goUids,
+    Set<String> goUidsM10,
+  ) {
+    switch (action) {
+      case AmcPrintAction.al04:
+        _printPersonnel(uidToUser, goUids, goUidsM10);
+      case AmcPrintAction.conferimenti:
+        _printConferimenti();
+      case AmcPrintAction.criteriaDocx:
+        AmcDocxExport.download(
+          _referenceService.amcRuleMap(true),
+          _referenceService.amcRuleMap(false),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final uidToUser  = _uidToUser();
     final subNames   = _submoduleNames();
+    final modNames   = _moduleNames();
     final now        = DateTime.now();
     final goUids     = <String>{
       for (final u in uidToUser.values) if (_gradeService.isGo(u, now: now)) u.id
@@ -95,218 +152,85 @@ class _AmcTabState extends ConsumerState<AmcTab>
         if (_gradeService.isGo(u, now: now, moduleNumber: 10)) u.id
     };
 
-    return Column(children: [
-      // ── Toolbar: titolo, ricerca, filtri ─────────────────────────────────
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
-        child: Row(children: [
-          Text('Tabella AMC', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(width: 24),
-          Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              style: const TextStyle(color: kText, fontSize: 12),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: 'Cerca sottomodulo (codice o nome)…',
-                prefixIcon: const Icon(Icons.search, size: 18, color: kTextDim),
-                suffixIcon: _search.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.clear, size: 16, color: kTextDim),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          setState(() => _search = '');
-                        },
-                      )
-                    : null,
+    final theoryVm = computeAmcView(
+      grid: _grid(true),
+      uidToUser: uidToUser,
+      subNames: subNames,
+      moduleNames: modNames,
+      goUids: goUids,
+      goUidsM10: goUidsM10,
+      onlyGo: _onlyGo,
+      search: _search,
+      selectedModule: _selectedModule,
+      onlyAtRisk: _onlyAtRisk,
+    );
+    final practiceVm = computeAmcView(
+      grid: _grid(false),
+      uidToUser: uidToUser,
+      subNames: subNames,
+      moduleNames: modNames,
+      goUids: goUids,
+      goUidsM10: goUidsM10,
+      onlyGo: _onlyGo,
+      search: _search,
+      selectedModule: _selectedModule,
+      onlyAtRisk: _onlyAtRisk,
+    );
+    final activeVm = _tabIndex == 0 ? theoryVm : practiceVm;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── Intestazione unica: titolo, TabBar, Stampe ▾, Criteri, Ricarica ──
+        AmcHeaderBar(
+          tabs: _tabs,
+          onlyGo: _onlyGo,
+          onPrintAction: (a) => _handlePrintAction(a, uidToUser, goUids, goUidsM10),
+          onEditRules: _editRules,
+          onReload: _reload,
+        ),
+        // ── Ricerca unificata, alert scoperture, toggle GO e pillole modulo ──
+        AmcFilterStrip(
+          vm: activeVm,
+          searchCtrl: _searchCtrl,
+          onlyGo: _onlyGo,
+          onlyAtRisk: _onlyAtRisk,
+          onToggleOnlyGo: () => setState(() => _onlyGo = !_onlyGo),
+          onToggleOnlyAtRisk: () => setState(() => _onlyAtRisk = !_onlyAtRisk),
+          onSelectModule: (m) => setState(() => _selectedModule = m),
+          onClearSearch: () {
+            _searchCtrl.clear();
+            setState(() => _search = '');
+          },
+          onClearAll: _clearFilters,
+        ),
+        const Divider(height: 1, color: kBorder),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              AmcMatrixView(
+                vm: theoryVm,
+                uidToUser: uidToUser,
+                moduleNames: modNames,
+                onlyGo: _onlyGo,
+                onlyAtRisk: _onlyAtRisk,
+                onShowAllInstructors: () => setState(() => _onlyGo = false),
+                onClearFilters: _clearFilters,
               ),
-            ),
+              AmcMatrixView(
+                vm: practiceVm,
+                uidToUser: uidToUser,
+                moduleNames: modNames,
+                onlyGo: _onlyGo,
+                onlyAtRisk: _onlyAtRisk,
+                onShowAllInstructors: () => setState(() => _onlyGo = false),
+                onClearFilters: _clearFilters,
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          _goToggle(),
-          const SizedBox(width: 12),
-          IconButton(
-              tooltip: 'Ricarica',
-              icon: const Icon(Icons.refresh, color: kTextDim),
-              onPressed: _reload),
-        ]),
-      ),
-      // ── Azioni (pulsanti con etichetta: restano leggibili anche se il
-      // glifo dell'icona manca dalla cache) ──────────────────────────────
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 4),
-        child: Row(children: [
-          const Spacer(),
-          _action(Icons.rule, 'Criteri', 'Titoli e licenze richiesti per sottomodulo',
-              _editRules),
-          _action(Icons.description_outlined, 'Stampa criteri',
-              'Word, tabelle criteri dell\'Annesso al paragrafo 3.6 dell\'MTOE',
-              () => AmcDocxExport.download(_referenceService.amcRuleMap(true),
-                  _referenceService.amcRuleMap(false))),
-          _action(Icons.groups_outlined, 'Stampa elenco personale',
-              'PDF, modulo MTOE-AL-04: istruttori per sottomodulo e criteri, '
-                  'istruttori mostrati (${_onlyGo ? 'solo GO' : 'tutti'})',
-              () => _printPersonnel(uidToUser, goUids, goUidsM10)),
-          _action(Icons.workspace_premium_outlined, 'Stampa conferimenti',
-              'PDF, modulo MTOE-IS-03: una pagina per istruttore',
-              _printConferimenti),
-        ]),
-      ),
-      TabBar(
-        controller: _tabs,
-        labelColor: kPrimary,
-        unselectedLabelColor: kTextDim,
-        indicatorColor: kPrimary,
-        tabs: const [
-          Tab(text: 'TEORIA'),
-          Tab(text: 'PRATICA'),
-        ],
-      ),
-      Expanded(
-        child: TabBarView(
-          controller: _tabs,
-          children: [
-            _buildGrid(theory: true,  uidToUser: uidToUser,
-                subNames: subNames,
-                goUids: goUids, goUidsM10: goUidsM10),
-            _buildGrid(theory: false, uidToUser: uidToUser,
-                subNames: subNames,
-                goUids: goUids, goUidsM10: goUidsM10),
-          ],
         ),
-      ),
-    ]);
-  }
-
-  Widget _buildGrid({
-    required bool theory,
-    required Map<String, AppUser> uidToUser,
-    required Map<String, String> subNames,
-    required Set<String> goUids,
-    required Set<String> goUidsM10,
-  }) {
-    final grid = _grid(theory);
-    var codes = _sortedCodes(grid);
-
-    if (_search.isNotEmpty) {
-      codes = codes.where((c) {
-        final name = subNames[c]?.toLowerCase() ?? '';
-        return c.toLowerCase().contains(_search) || name.contains(_search);
-      }).toList();
-    }
-
-    if (codes.isEmpty) {
-      return Center(
-        child: Text(
-          _search.isNotEmpty
-              ? 'Nessun sottomodulo per "$_search"'
-              : 'Nessun dato AMC',
-          style: const TextStyle(color: kTextDim),
-        ),
-      );
-    }
-
-    // Pre-computa coppie (code, showHeader) prima del ListView per evitare
-    // bug di ordinamento dovuti al rendering lazy di ListView.builder.
-    String moduleKey(String code) {
-      final m = RegExp(r'^(\d+[A-Za-z]?)').firstMatch(code);
-      return m?.group(1) ?? code;
-    }
-
-    final items = <({String code, bool showHeader, String modKey})>[];
-    {
-      String? lastMod;
-      for (final c in codes) {
-        final mk = moduleKey(c);
-        items.add((code: c, showHeader: mk != lastMod, modKey: mk));
-        lastMod = mk;
-      }
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-      itemCount: items.length,
-      itemBuilder: (_, i) {
-        final item    = items[i];
-        final code    = item.code;
-        final allUids = grid[code] ?? [];
-        final uids    = _shown(code, allUids, goUids, goUidsM10);
-        final subName = subNames[code] ?? '';
-
-        final showHeader = item.showHeader;
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (showHeader)
-              Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 4),
-                child: Text(
-                  'Modulo ${item.modKey}',
-                  style: const TextStyle(color: kTextDim, fontSize: 11,
-                      fontWeight: FontWeight.bold, letterSpacing: 0.5),
-                ),
-              ),
-            Container(
-              margin: const EdgeInsets.only(bottom: 3),
-              decoration: BoxDecoration(
-                color: kCard,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: kBorder),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                  // Codice
-                  SizedBox(
-                    width: 54,
-                    child: Text(code,
-                        style: const TextStyle(color: kText, fontSize: 12,
-                            fontWeight: FontWeight.bold)),
-                  ),
-                  // Nome sottomodulo (una riga, intero nel tooltip)
-                  SizedBox(
-                    width: 300,
-                    child: Tooltip(
-                      message: subName,
-                      child: Text(
-                        subName.isNotEmpty ? subName : '—',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            color: subName.isNotEmpty ? kTextDim : kBorder,
-                            fontSize: 11),
-                      ),
-                    ),
-                  ),
-                  // Totale, accanto al nome invece che isolato sul bordo
-                  SizedBox(
-                    width: 32,
-                    child: Text('${uids.length}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: uids.isEmpty ? kBorder : kTextDim,
-                            fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
-                  const SizedBox(width: 8),
-                  // Istruttori
-                  Expanded(
-                    child: Wrap(
-                      spacing: 4, runSpacing: 4,
-                      children: [
-                        for (final uid in uids)
-                          _chip(uidToUser[uid]?.cognome ?? uid),
-                      ],
-                    ),
-                  ),
-                ]),
-              ),
-            ),
-          ],
-        );
-      },
+      ],
     );
   }
 
@@ -314,7 +238,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
   List<String> _shown(String code, List<String> uids, Set<String> goUids,
       Set<String> goUidsM10) {
     if (!_onlyGo) return uids;
-    final go = code.startsWith('10.') ? goUidsM10 : goUids;
+    final go = isAmcModule10(code) ? goUidsM10 : goUids;
     return uids.where(go.contains).toList();
   }
 
@@ -808,28 +732,6 @@ class _AmcTabState extends ConsumerState<AmcTab>
     }
   }
 
-  Widget _action(IconData icon, String label, String tip, VoidCallback onTap) =>
-      Tooltip(
-        message: tip,
-        child: TextButton.icon(
-          onPressed: onTap,
-          icon: Icon(icon, size: 16),
-          label: Text(label, style: const TextStyle(fontSize: 12)),
-        ),
-      );
-
-  Widget _chip(String name) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    decoration: BoxDecoration(
-      color: kAccent.withOpacity(0.2),
-      borderRadius: BorderRadius.circular(4),
-      border: Border.all(color: kAccent.withOpacity(0.5)),
-    ),
-    child: Text(name,
-        style: const TextStyle(color: kAccent, fontSize: 10,
-            fontWeight: FontWeight.bold)),
-  );
-
   // ── Editor criteri (reference.amcRules): sottomodulo × titolo/licenza ──
   Future<void> _editRules() async {
     final quals = _referenceService.amcQualifications();
@@ -852,6 +754,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
     final names = _submoduleNames();
     var theory = true;
     const cw = 26.0, rh = 22.0;
+    final hScrollCtrl = ScrollController();
 
     final ok = await showDialog<bool>(
       context: context,
@@ -873,8 +776,8 @@ class _AmcTabState extends ConsumerState<AmcTab>
             groups.add((g, 1));
           }
         }
-        const lead = 56.0 + 220.0;
         return AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
           title: Row(children: [
             const Flexible(
               child: Text('Criteri AMC: titoli e licenze per sottomodulo',
@@ -885,91 +788,31 @@ class _AmcTabState extends ConsumerState<AmcTab>
               ChoiceChip(
                 label: Text(t ? 'Teoria' : 'Pratica'),
                 selected: theory == t,
-                onSelected: (_) => setD(() => theory = t),
+                onSelected: (_) {
+                  if (hScrollCtrl.hasClients) hScrollCtrl.jumpTo(0);
+                  setD(() => theory = t);
+                },
               ),
               const SizedBox(width: 6),
             ],
           ]),
           content: SizedBox(
-            width: lead + quals.length * cw + 24,
+            width: AmcRulesTable.leadWidth + quals.length * cw + 24,
             height: MediaQuery.of(ctx).size.height * 0.75,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const SizedBox(width: lead),
-                for (final g in groups)
-                  Container(
-                    width: g.$2 * cw,
-                    alignment: Alignment.center,
-                    decoration: const BoxDecoration(
-                        border: Border(
-                            left: BorderSide(color: kBorder),
-                            bottom: BorderSide(color: kBorder))),
-                    child: Text(g.$1,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: kTextDim, fontSize: 10)),
-                  ),
-              ]),
-              Row(children: [
-                const SizedBox(width: lead),
-                for (final q in cols)
-                  SizedBox(
-                    width: cw,
-                    height: 92,
-                    child: RotatedBox(
-                      quarterTurns: 3,
-                      child: Tooltip(
-                        message: '${q.group} · ${q.label}',
-                        child: Text(q.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kText, fontSize: 10)),
-                      ),
-                    ),
-                  ),
-              ]),
-              const Divider(height: 1, color: kBorder),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: codes.length,
-                  itemExtent: rh,
-                  itemBuilder: (_, i) {
-                    final code = codes[i];
-                    final set = r[code]!;
-                    return Row(children: [
-                      SizedBox(
-                        width: 56,
-                        child: Text(code,
-                            style: const TextStyle(
-                                color: kText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold)),
-                      ),
-                      SizedBox(
-                        width: 220,
-                        child: Text(names[code] ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kTextDim, fontSize: 10)),
-                      ),
-                      for (final q in cols)
-                        InkWell(
-                          onTap: () => setD(() =>
-                              set.contains(q.id) ? set.remove(q.id) : set.add(q.id)),
-                          child: Container(
-                            width: cw,
-                            height: rh,
-                            decoration: BoxDecoration(
-                              color: set.contains(q.id) ? kPrimary : null,
-                              border: Border.all(color: kBorder, width: 0.5),
-                            ),
-                          ),
-                        ),
-                    ]);
-                  },
-                ),
-              ),
-            ]),
+            child: AmcRulesTable(
+              codes: codes,
+              cols: cols,
+              groups: groups,
+              rules: r,
+              names: names,
+              horizontalController: hScrollCtrl,
+              cellWidth: cw,
+              rowHeight: rh,
+              onToggleCell: (code, qId) => setD(() {
+                final set = r[code]!;
+                set.contains(qId) ? set.remove(qId) : set.add(qId);
+              }),
+            ),
           ),
           actions: [
             TextButton(
@@ -982,6 +825,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
         );
       }),
     );
+    hScrollCtrl.dispose();
     if (ok != true) return;
 
     // righe lasciate vuote non diventano criteri (svuoterebbero la griglia)
@@ -999,27 +843,4 @@ class _AmcTabState extends ConsumerState<AmcTab>
     }
     if (mounted) setState(() {});
   }
-
-  Widget _goToggle() => InkWell(
-    borderRadius: BorderRadius.circular(6),
-    onTap: () => setState(() => _onlyGo = !_onlyGo),
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: _onlyGo ? kAccent.withOpacity(0.18) : Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: _onlyGo ? kAccent : kBorder),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(_onlyGo ? Icons.check_circle : Icons.filter_alt_outlined,
-            size: 14, color: _onlyGo ? kAccent : kTextDim),
-        const SizedBox(width: 5),
-        Text(_onlyGo ? 'Solo GO' : 'Tutti',
-            style: TextStyle(
-                fontSize: 11,
-                color: _onlyGo ? kAccent : kTextDim,
-                fontWeight: _onlyGo ? FontWeight.bold : FontWeight.normal)),
-      ]),
-    ),
-  );
 }
