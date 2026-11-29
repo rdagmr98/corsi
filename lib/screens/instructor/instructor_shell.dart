@@ -119,6 +119,8 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
                   ],
                 ),
               ),
+              PopupMenuDivider(),
+              PopupMenuItem(enabled: false, child: SmamCredit(row: true)),
             ],
           ),
         ],

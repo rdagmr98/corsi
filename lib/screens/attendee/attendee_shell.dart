@@ -166,6 +166,8 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
                   ],
                 ),
               ),
+              PopupMenuDivider(),
+              PopupMenuItem(enabled: false, child: SmamCredit(row: true)),
             ],
           ),
         ],

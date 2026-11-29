@@ -108,6 +108,8 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
                       if (mounted) context.go('/login');
                     },
                   ),
+                  const SizedBox(height: 16),
+                  const SmamCredit(),
                 ],
               ),
             ),

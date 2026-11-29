@@ -235,6 +235,8 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  const SmamCredit(),
                 ],
               ),
             ),

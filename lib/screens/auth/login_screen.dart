@@ -7,6 +7,7 @@ import '../../services/course_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
+import '../../widgets/caae_title.dart' show devCredit;
 import '../../widgets/change_password_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -548,6 +549,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: TextStyle(color: kTextDim, fontSize: 13),
                       ),
                     ),
+                    const SizedBox(height: 20),
+                    const Text(devCredit,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: kTextDim, fontSize: 12)),
                   ],
                 ),
               ),
