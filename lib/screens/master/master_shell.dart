@@ -13,6 +13,7 @@ import 'amc_tab.dart';
 import 'course_types_tab.dart';
 import '../director/lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
+import '../shared/material_tab.dart';
 import '../../services/backup_service.dart';
 import '../../services/course_service.dart';
 import '../../utils/file_download.dart';
@@ -113,6 +114,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
     (Icons.insights, 'KPI'),
     (Icons.table_chart, 'Tabella AMC'),
     (Icons.tune, 'Tipi Corso'),
+    (Icons.menu_book, 'Materiale'),
   ];
 
   void _openNotifications(BuildContext context, String userId) {
@@ -246,6 +248,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                     4 => const KpiCourseTab(showAllCourses: true),
                     5 => const AmcTab(),
                     6 => const CourseTypesTab(),
+                    7 => const MaterialTab(),
                     _ => const SizedBox(),
                   },
                 ),

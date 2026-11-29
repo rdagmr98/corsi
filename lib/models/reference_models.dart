@@ -356,3 +356,31 @@ class InstructorCurrencyRules {
             j['professionalUpdateHoursPer2Years'] as int? ?? 35,
       );
 }
+
+/// Sottomoduli di [modules] con un file in [files] (nome = codice + `.pdf`),
+/// raggruppati per modulo, più i file che non corrispondono a nessun codice.
+(List<(ModuleInfo, List<SubmoduleInfo>)>, List<String>) groupMaterial(
+  List<ModuleInfo> modules,
+  List<String> files,
+) {
+  final codes = {
+    for (final f in files)
+      if (f.toLowerCase().endsWith('.pdf')) f.substring(0, f.length - 4),
+  };
+  final found = <(ModuleInfo, List<SubmoduleInfo>)>[];
+  for (final m in modules) {
+    final subs = m.submodules.where((s) => codes.contains(s.code)).toList();
+    if (subs.isNotEmpty) found.add((m, subs));
+  }
+  final seen = {
+    for (final (_, subs) in found)
+      for (final s in subs) s.code,
+  };
+  return (
+    found,
+    [
+      for (final c in codes)
+        if (!seen.contains(c)) c,
+    ]..sort(),
+  );
+}

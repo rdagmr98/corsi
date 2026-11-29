@@ -11,6 +11,7 @@ import 'attendance_tab.dart';
 import 'overview_tab.dart';
 import 'lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
+import '../shared/material_tab.dart';
 
 class DirectorShell extends ConsumerStatefulWidget {
   const DirectorShell({super.key});
@@ -29,6 +30,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
     (Icons.grade, 'Voti'),
     (Icons.history, 'Storico'),
     (Icons.insights, 'KPI'),
+    (Icons.menu_book, 'Materiale'),
   ];
 
   void _openNotifications(BuildContext context, String userId) {
@@ -141,6 +143,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
               3 => DirectorGradesTab(userId: user?.id ?? ''),
               4 => DirectorLessonsLogTab(userId: user?.id ?? ''),
               5 => KpiCourseTab(directorUserId: user?.id ?? ''),
+              6 => const MaterialTab(),
               _ => const SizedBox(),
             },
           ),

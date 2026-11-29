@@ -681,9 +681,31 @@ class GhDbService {
         )
         .timeout(const Duration(seconds: 120));
     if (res.statusCode != 200) {
-      throw Exception('Scansione non disponibile (${res.statusCode})');
+      throw Exception('File non disponibile (${res.statusCode})');
     }
     return res.bodyBytes;
+  }
+
+  /// Nomi di file e sottocartelle in [path] del repo dati; vuoto se non esiste.
+  Future<List<String>> listDir(String path) async {
+    final res = await http
+        .get(
+          _fresh('$_root/$path'),
+          headers: {
+            ...GhConfig.authHeaders(),
+            'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+          },
+        )
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode == 404) return [];
+    if (res.statusCode != 200) {
+      throw Exception('Elenco non disponibile (${res.statusCode})');
+    }
+    return [
+      for (final e in (jsonDecode(res.body) as List).cast<Map>())
+        e['name'] as String,
+    ];
   }
 
   /// Best effort: un file orfano non fa danni, un errore qui non blocca nulla.

@@ -104,6 +104,11 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.menu_book_outlined, color: kTextDim),
+            tooltip: 'Materiale didattico',
+            onPressed: () => context.go('/attendee/materiale'),
+          ),
           Stack(
             clipBehavior: Clip.none,
             children: [

@@ -16,6 +16,7 @@ import 'screens/attendee/attendee_attendance_screen.dart';
 import 'screens/attendee/attendee_grades_screen.dart';
 import 'screens/attendee/attendee_shell.dart';
 import 'screens/attendee/questionnaire_screen.dart';
+import 'screens/shared/material_tab.dart';
 import 'services/course_service.dart';
 import 'services/gh_db_service.dart';
 import 'utils/snackbar.dart';
@@ -60,12 +61,17 @@ final _router = GoRouter(
       routes: [
         GoRoute(path: 'insegnamento', builder: (c, _) => TeachingHistoryScreen(userId: _uid(c))),
         GoRoute(path: 'aggiornamenti', builder: (c, _) => UpdatesHistoryScreen(userId: _uid(c))),
+        GoRoute(path: 'materiale', builder: (_, __) => _detail('Materiale didattico', const MaterialTab())),
       ],
     ),
     GoRoute(
       path: '/attendee',
       builder: (_, __) => const AttendeeShell(),
       routes: [
+        GoRoute(
+          path: 'materiale',
+          builder: (c, _) => _detail('Materiale didattico', MaterialTab(attendeeId: _uid(c))),
+        ),
         GoRoute(
           path: 'presenze/:course',
           builder: (c, s) => _detail(

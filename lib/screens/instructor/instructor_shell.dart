@@ -56,6 +56,11 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
           ],
         ),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.menu_book_outlined, color: kTextDim),
+            tooltip: 'Materiale didattico',
+            onPressed: () => context.go('/instructor/materiale'),
+          ),
           Stack(
             clipBehavior: Clip.none,
             children: [

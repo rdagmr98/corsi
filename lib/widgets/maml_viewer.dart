@@ -1,9 +1,6 @@
 // ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
 
-import 'dart:convert';
 import 'dart:html' as html;
-import 'dart:js_interop';
-import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -13,83 +10,16 @@ import 'package:flutter/material.dart';
 import '../services/gh_db_service.dart';
 import '../services/maml_scan_service.dart';
 import '../theme.dart';
-
-Future<void>? _pdfJs;
-
-/// pdf.js (web/pdfjs/, v3.11.174) caricato alla prima apertura. `define`
-/// nascosto durante il caricamento: con un loader AMD (build di debug)
-/// pdf.js non esporrebbe `window.pdfjsLib`.
-Future<void> _loadPdfJs() => _pdfJs ??= () async {
-  final define = globalContext['define'];
-  globalContext['define'] = null;
-  final script = html.ScriptElement()..src = 'pdfjs/pdf.min.js';
-  html.document.head!.append(script);
-  try {
-    await Future.any([
-      script.onLoad.first,
-      script.onError.first.then((_) => throw Exception('pdf.js non caricato')),
-    ]);
-  } catch (_) {
-    _pdfJs = null;
-    rethrow;
-  } finally {
-    globalContext['define'] = define;
-  }
-  final lib = globalContext['pdfjsLib'] as JSObject;
-  (lib['GlobalWorkerOptions'] as JSObject)['workerSrc'] =
-      'pdfjs/pdf.worker.min.js'.toJS;
-}();
-
-JSObject _obj(Map<String, JSAny?> m) {
-  final o = JSObject();
-  m.forEach((k, v) => o[k] = v);
-  return o;
-}
-
-double _num(JSObject o, String k) => (o[k] as JSNumber).toDartDouble;
+import '../utils/pdfjs.dart';
 
 /// Pagine del PDF come JPEG larghe ~1800 px (circa 220 dpi su A4).
 Future<List<Uint8List>> _pdfPages(Uint8List pdf) async {
-  await _loadPdfJs();
-  final lib = globalContext['pdfjsLib'] as JSObject;
-  // Copia: pdf.js trasferisce il buffer al worker e lo svuota.
-  final task = lib.callMethod<JSObject>(
-    'getDocument'.toJS,
-    _obj({'data': Uint8List.fromList(pdf).toJS}),
-  );
-  final doc = await (task['promise'] as JSPromise<JSObject>).toDart;
-  final document = globalContext['document'] as JSObject;
-  final pages = <Uint8List>[];
-  for (var i = 1; i <= _num(doc, 'numPages'); i++) {
-    final page = await doc
-        .callMethod<JSPromise<JSObject>>('getPage'.toJS, i.toJS)
-        .toDart;
-    final base = page.callMethod<JSObject>(
-      'getViewport'.toJS,
-      _obj({'scale': 1.toJS}),
-    );
-    final vp = page.callMethod<JSObject>(
-      'getViewport'.toJS,
-      _obj({'scale': (1800 / _num(base, 'width')).toJS}),
-    );
-    final canvas = document.callMethod<JSObject>(
-      'createElement'.toJS,
-      'canvas'.toJS,
-    );
-    canvas['width'] = _num(vp, 'width').ceil().toJS;
-    canvas['height'] = _num(vp, 'height').ceil().toJS;
-    final ctx = canvas.callMethod<JSObject>('getContext'.toJS, '2d'.toJS);
-    final render = page.callMethod<JSObject>(
-      'render'.toJS,
-      _obj({'canvasContext': ctx, 'viewport': vp}),
-    );
-    await (render['promise'] as JSPromise).toDart;
-    final url = canvas
-        .callMethod<JSString>('toDataURL'.toJS, 'image/jpeg'.toJS, 0.92.toJS)
-        .toDart;
-    pages.add(base64Decode(url.split(',').last));
+  final doc = await PdfDoc.open(pdf);
+  try {
+    return [for (var i = 1; i <= doc.pages; i++) await doc.jpeg(i)];
+  } finally {
+    doc.close();
   }
-  return pages;
 }
 
 /// Riquadri della pagina (alto sx, alto dx, basso sx, basso dx) ritagliati

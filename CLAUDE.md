@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 60)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 61)
+
+### Sessione 61 (2026-11-29) — materiale didattico per tutti i ruoli
+- PDF in corsi-data `materiale/<courseTypeId>/<sottomodulo>.pdf` (non cifrati, `*.pdf binary` in `.gitattributes`); elenco con `GhDbService.listDir` (contents API), file con `getBinary`. Per ora solo 6 PDF di prova b1mil.
+- `lib/screens/shared/material_tab.dart` (`MaterialTab`, raggruppa con `groupMaterial` in `reference_models.dart`, test `test/material_group_test.dart`): tab «Materiale» admin e direttore, rotte `/instructor/materiale` e `/attendee/materiale` (icona libro nell'AppBar). Il frequentatore vede solo i tipi dei suoi corsi (base + estensione).
+- Viewer `lib/widgets/pdf_viewer.dart` (`showPdfViewer`, pagine JPEG disegnate man mano, zoom a pulsanti) su `lib/utils/pdfjs.dart` (`PdfDoc`, pdf.js 3.11 in `web/pdfjs/`, condiviso con `maml_viewer.dart`). Font standard non incorporati: resi coi font di sistema, verificato in Edge headless.
+- Niente download/stampa/upload dall'app. Test 54/54, deploy. Non provato con login reale.
 
 ### Sessione 60 (2026-11-29) — certificati MTOE-ES-04/05 (commit `1f05bae`)
 - Admin, dettaglio corso, 5ª scheda «Certificati» (`lib/screens/master/certificates_tab.dart`): ES-04 solo con tutti gli esami di modulo superati, ES-05 con esami scelti; date dall'ultimo esame sufficiente (`CertificateService.passedExams`).
