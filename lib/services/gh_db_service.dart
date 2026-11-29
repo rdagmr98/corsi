@@ -644,10 +644,11 @@ class GhDbService {
   static String get _root =>
       '${GhConfig.apiRoot}/repos/${GhConfig.owner}/${GhConfig.dataRepo}/contents';
 
-  /// Crea [path] (nome sempre nuovo, quindi niente sha) e ne restituisce lo
-  /// sha, che serve poi per cancellarlo.
-  Future<String> putBinary(String path, Uint8List bytes, String msg) async {
-    final body = jsonEncode({'message': msg, 'content': base64.encode(bytes)});
+  /// Crea [path] e ne restituisce lo sha, che serve poi per cancellarlo.
+  /// Per sovrascrivere un file esistente passare il suo [sha] (da [fileShas]).
+  Future<String> putBinary(String path, Uint8List bytes, String msg, {String? sha}) async {
+    final body = jsonEncode(
+        {'message': msg, 'content': base64.encode(bytes), if (sha != null) 'sha': sha});
     for (var attempt = 1;; attempt++) {
       final res = await http
           .put(
@@ -690,7 +691,10 @@ class GhDbService {
   }
 
   /// Nomi di file e sottocartelle in [path] del repo dati; vuoto se non esiste.
-  Future<List<String>> listDir(String path) async {
+  Future<List<String>> listDir(String path) async => (await fileShas(path)).keys.toList();
+
+  /// nome → sha di file e sottocartelle in [path]; vuoto se non esiste.
+  Future<Map<String, String>> fileShas(String path) async {
     final res = await http
         .get(
           _fresh('$_root/$path'),
@@ -701,14 +705,14 @@ class GhDbService {
           },
         )
         .timeout(const Duration(seconds: 30));
-    if (res.statusCode == 404) return [];
+    if (res.statusCode == 404) return {};
     if (res.statusCode != 200) {
       throw Exception('Elenco non disponibile (${res.statusCode})');
     }
-    return [
+    return {
       for (final e in (jsonDecode(res.body) as List).cast<Map>())
-        e['name'] as String,
-    ];
+        e['name'] as String: e['sha'] as String,
+    };
   }
 
   /// Best effort: un file orfano non fa danni, un errore qui non blocca nulla.

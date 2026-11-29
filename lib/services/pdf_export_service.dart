@@ -1296,6 +1296,40 @@ class PdfExportService {
               ? 'MTOE-IS-03_${items.first.cognome}_${items.first.nome}.pdf'
               : 'MTOE-IS-03_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf'));
 
+  /// MTOE-QU-02 registro del materiale didattico: righe [corso, sottomodulo,
+  /// rev., data, SHA-256], una per PDF pubblicato. Senza righe = facsimile.
+  static Future<Uint8List> materialRegisterPdf(List<List<String>> rows, {String who = ''}) async {
+    final stemma = await _stemma();
+    final doc = pw.Document(title: 'MTOE-QU-02');
+    doc.addPage(_formPage('MTOE-QU-02', stemma, 'Registro del materiale didattico', who, [
+      _bar('Materiale pubblicato su Corsi SMAM'),
+      _formTable(['Corso', 'Sottomodulo', 'Rev.', 'Data', 'Impronta SHA-256'], [
+        for (final r in rows)
+          [...r.take(4), r[4].replaceAllMapped(RegExp(r'.{32}'), (m) => '${m[0]} ').trim()],
+      ], [
+        0.8,
+        3.6,
+        0.55,
+        1,
+        3.4
+      ]),
+      pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 3),
+        child: pw.Text(
+            _pdfSafe("L'impronta identifica il file: ricalcolata sul PDF scaricato da Corsi SMAM "
+                'deve coincidere con quella registrata.'),
+            style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+      ),
+      _bar('Approvazione'),
+      _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)]),
+    ]));
+    return doc.save();
+  }
+
+  static Future<void> downloadMaterialRegister(List<List<String>> rows, {String who = ''}) async =>
+      downloadPdf(await materialRegisterPdf(rows, who: who),
+          'MTOE-QU-02_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf');
+
   static const _bandFill = {
     KpiBand.nonAccettabile: PdfColor.fromInt(0xFFF8D7D3),
     KpiBand.buono: PdfColor.fromInt(0xFFFBEAC4),

@@ -259,7 +259,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                     4 => const KpiCourseTab(showAllCourses: true),
                     5 => const AmcTab(),
                     6 => const CourseTypesTab(),
-                    7 => const MaterialTab(),
+                    7 => MaterialTab(tm: user?.isAdminMaster == true ? user : null),
                     _ => const SizedBox(),
                   },
                 ),

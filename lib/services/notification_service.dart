@@ -251,6 +251,21 @@ class NotificationService {
     );
   }
 
+  /// Materiale didattico caricato o sostituito: il TM deve ristampare e
+  /// firmare il registro MTOE-QU-02. Un solo avviso non letto alla volta.
+  Future<void> notifyMaterialRegister() async {
+    await createNotifications(
+      _adminIds().map((id) => (
+            userId: id,
+            type: 'MATERIAL_REGISTER',
+            message: 'Materiale didattico aggiornato: scarica il registro MTOE-QU-02 '
+                '(Materiale, Stampa registro) e firmalo.',
+            metadata: null,
+          )),
+      dedupeUnread: true,
+    );
+  }
+
   /// Utente ha chiesto il reset della password dal login: notifica gli admin.
   Future<void> notifyPasswordResetRequested(String userName) async {
     await createNotifications(

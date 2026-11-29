@@ -1,3 +1,5 @@
+import 'package:crypto/crypto.dart';
+
 import '../models/reference_models.dart';
 import 'gh_db_service.dart';
 
@@ -222,6 +224,32 @@ class ReferenceService {
   Future<void> saveCertificateOrg(Map<String, String> org) async {
     await _db.refresh();
     await _db.saveReference({..._ref, 'certificate': org});
+  }
+
+  // ── Registro del materiale didattico (MTOE 2.2, MTOE-QU-02) ──
+  /// `<tipo corso>/<sottomodulo>` → {rev, date, sha256, by (id utente)}.
+  Map<String, Map<String, dynamic>> materialRegister() => {
+        for (final e in ((_ref['materialRegister'] as Map?) ?? const {}).entries)
+          '${e.key}': Map<String, dynamic>.from(e.value as Map),
+      };
+
+  /// Voce del registro per un PDF caricato. [rev] null = revisione successiva
+  /// alla precedente (0 se è il primo caricamento).
+  static Map<String, dynamic> materialEntry(
+          Map? prev, List<int> bytes, DateTime date, String by, {int? rev}) =>
+      {
+        'rev': rev ?? ((prev?['rev'] as num?)?.toInt() ?? -1) + 1,
+        'date': date.toIso8601String().substring(0, 10),
+        'sha256': sha256.convert(bytes).toString(),
+        'by': by,
+      };
+
+  Future<void> saveMaterialEntry(String key, Map<String, dynamic> entry) async {
+    await _db.refresh();
+    await _db.saveReference({
+      ..._ref,
+      'materialRegister': {...materialRegister(), key: entry},
+    });
   }
 
   /// Salva i criteri modificati dall'admin (ordine dei codici conservato).
