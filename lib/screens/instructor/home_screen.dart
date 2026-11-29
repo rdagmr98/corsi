@@ -19,6 +19,7 @@ import '../../widgets/collapsible_day.dart';
 import '../../widgets/lesson_tile.dart';
 import '../../widgets/ojt_periods_panel.dart';
 import '../../widgets/status_card.dart';
+import '../master/currency_dashboard_widgets.dart' show initialsOf;
 
 /// Home istruttore: le due currency in alto (al tocco lo storico), la giornata
 /// con la registrazione presenze, poi le prossime lezioni a giorni collassati.
@@ -213,15 +214,43 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     final teachH = _gradeService.getConfirmedLessonHoursRollingYear(uid) +
         _gradeService.getManualTeachingHoursRollingYear(uid);
     final profH = _gradeService.getProfessionalUpdateHoursLast2Years(uid);
-    final me = _userService.findById(uid);
+    final me = _userService.findById(uid) ?? ref.watch(authProvider).currentUser;
     final daaExpiry = me?.daaExpiry;
     final grace = me == null ? (teach: false, prof: false) : _gradeService.ojtGrace(me);
+    final teachOk = teachH >= 6 || grace.teach;
+    final profOk = profH >= 35 || grace.prof;
     final daaOk = daaExpiry == null || (me?.goOverride ?? false) || daaExpiry.isAfter(DateTime.now());
     final amend = _refService.latestMtoeAmendment();
     final ackDue = me != null && !GradeService.mtoeAcked(me, amend);
+    final overallGo = !ackDue && teachOk && profOk;
+    final ringColor = !overallGo ? kError : (daaOk ? kAccent : kWarning);
     final conf = (GhDbService().amcData['conferimenti'] as Map?)?[uid] as Map?;
     final confDec = '${conf?['decorrenza'] ?? ''}';
     final confDue = me != null && confDec.isNotEmpty && !me.confAcks.containsKey(confDec);
+
+    String statusCaption() {
+      if (!overallGo) {
+        final reasons = <String>[
+          if (ackDue) 'emendamento MTOE da visionare',
+          if (!teachOk) 'insegnamento < 6 h',
+          if (!profOk) 'aggiornamento < 35 h',
+        ];
+        final detail = reasons.join(' · ');
+        return detail.isEmpty
+            ? 'Currency non regolare'
+            : '${detail[0].toUpperCase()}${detail.substring(1)}';
+      }
+      if (!daaOk) {
+        return 'DAAA (M10) scaduta il ${DateFormat('dd/MM/yyyy').format(daaExpiry)}';
+      }
+      if (daaExpiry != null) {
+        return 'Currency regolare · DAAA ${DateFormat('dd/MM/yyyy').format(daaExpiry)}';
+      }
+      if ((grace.teach && teachH < 6) || (grace.prof && profH < 35)) {
+        return 'Currency regolare · deroga affiancamento';
+      }
+      return 'Currency regolare';
+    }
 
     final describer = LessonDescriber([..._today, ..._upcoming], showCourse: true);
     final dayKey = DateFormat('yyyy-MM-dd');
@@ -267,6 +296,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
+          _CompactHeader(
+            name: (me?.fullName.isNotEmpty ?? false) ? me!.fullName : 'Istruttore',
+            initials: me == null ? 'IS' : initialsOf(me.nome, me.cognome),
+            go: overallGo,
+            ringColor: ringColor,
+            caption: statusCaption(),
+            captionWarning: !overallGo || !daaOk,
+          ),
+          const SizedBox(height: 16),
           if (ackDue) ...[
             _amendmentCard(amend!),
             const SizedBox(height: 16),
@@ -297,12 +335,12 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
               children: [
                 Expanded(
                   child: currency('Insegnamento', 'Ultimi 365 giorni', teachH, 6,
-                      teachH >= 6 || grace.teach, '/instructor/insegnamento'),
+                      teachOk, '/instructor/insegnamento'),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: currency('Aggiornamento', 'Ultimi 2 anni', profH, 35,
-                      profH >= 35 || grace.prof, '/instructor/aggiornamenti'),
+                      profOk, '/instructor/aggiornamenti'),
                 ),
               ],
             ),
@@ -574,6 +612,137 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             ),
           ),
         ]),
+      ),
+    );
+  }
+}
+
+/// Testata compatta stile AVES Tecnici: avatar con anello GO/NO GO, nome e stato.
+class _CompactHeader extends StatelessWidget {
+  const _CompactHeader({
+    required this.name,
+    required this.initials,
+    required this.go,
+    required this.ringColor,
+    required this.caption,
+    required this.captionWarning,
+  });
+
+  final String name;
+  final String initials;
+  final bool go;
+  final Color ringColor;
+  final String caption;
+  final bool captionWarning;
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeColor = go ? kAccent : kError;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [kCard, kSurface],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: ringColor.withValues(alpha: 0.45)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: ringColor, width: 2.5),
+            ),
+            child: CircleAvatar(
+              radius: 26,
+              backgroundColor: kPrimary.withValues(alpha: 0.22),
+              child: Text(
+                initials,
+                style: const TextStyle(
+                  color: kText,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kText,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          height: 1.15,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        go ? 'GO' : 'NO GO',
+                        style: TextStyle(
+                          color: badgeColor,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 5),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        captionWarning
+                            ? Icons.warning_amber_rounded
+                            : Icons.verified_outlined,
+                        size: 14,
+                        color: ringColor,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        caption,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: captionWarning ? ringColor : kTextDim,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

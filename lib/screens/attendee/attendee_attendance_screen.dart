@@ -159,8 +159,15 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
       return r != null && !r.present;
     }
 
-    final visibleLessons = lessons.where((l) {
-      if (l.timeSlot == 0) return false;
+    final validLessons = lessons.where((l) => l.timeSlot != 0).toList();
+    final toRecoverCount =
+        validLessons.where((l) => needsRecoveryNow.contains(l.id)).length;
+    final allCount = validLessons.length;
+    final presentCount = validLessons.where(isPresent).length;
+    final absentCount = validLessons.where(isAbsent).length;
+    final recoveryCount = recoveryRecords.length;
+
+    final visibleLessons = validLessons.where((l) {
       if (_filterMode == 'present')    return isPresent(l);
       if (_filterMode == 'absent')     return isAbsent(l);
       if (_filterMode == 'to_recover') return needsRecoveryNow.contains(l.id);
@@ -254,6 +261,8 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
                                 'Ore da recuperare: ${totalToRecover}h'
                                 '${totalToRecoverP > 0 ? ' · ${totalToRecoverP}h pratica' : ''}'
                                 '${totalToRecoverT > 0 ? ' · ${totalToRecoverT}h teoria' : ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(color: kError, fontSize: 12, fontWeight: FontWeight.w600)),
                           ),
                         ]),
@@ -299,11 +308,12 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _filterChip('Da recuperare', 'to_recover'),
-                      _filterChip('Tutte', null),
-                      _filterChip('Presenze', 'present'),
-                      _filterChip('Assenze', 'absent'),
-                      if (totalRecovered > 0) _filterChip('Recuperi', 'recovery'),
+                      _filterChip('Da recuperare', 'to_recover', toRecoverCount),
+                      _filterChip('Tutte', null, allCount),
+                      _filterChip('Presenze', 'present', presentCount),
+                      _filterChip('Assenze', 'absent', absentCount),
+                      if (recoveryCount > 0)
+                        _filterChip('Recuperi', 'recovery', recoveryCount),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -315,11 +325,15 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
           // Lesson / recovery list
           if (_filterMode == 'recovery')
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               sliver: recoveryRecords.isEmpty
-                  ? const SliverToBoxAdapter(
-                      child: Center(child: Text('Nessun recupero registrato',
-                          style: TextStyle(color: kTextDim, fontSize: 13))))
+                  ? SliverToBoxAdapter(
+                      child: _emptyStateCard(
+                        icon: Icons.replay,
+                        color: kTextDim,
+                        title: 'Nessun recupero registrato',
+                      ),
+                    )
                   : SliverList(
                       delegate: SliverChildBuilderDelegate(
                         (_, i) {
@@ -365,9 +379,16 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
                       ),
                     ),
             )
+          else if (visibleLessons.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              sliver: SliverToBoxAdapter(
+                child: _emptyLessonsState(totalAbsent: totalAbsent),
+              ),
+            )
           else
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (_, i) {
@@ -475,10 +496,10 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
     );
   }
 
-  Widget _filterChip(String label, String? mode) {
+  Widget _filterChip(String label, String? mode, int count) {
     final active = _filterMode == mode;
     return FilterChip(
-      label: Text(label),
+      label: Text('$label ($count)'),
       selected: active,
       onSelected: (_) => setState(() => _filterMode = mode),
       selectedColor: kPrimary.withValues(alpha: 0.25),
@@ -491,6 +512,84 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
       backgroundColor: kSurface,
       side: BorderSide(color: active ? kPrimary : kBorder),
       padding: const EdgeInsets.symmetric(horizontal: 4),
+    );
+  }
+
+  Widget _emptyLessonsState({required int totalAbsent}) {
+    if (_filterMode == 'to_recover') {
+      return _emptyStateCard(
+        icon: Icons.check_circle_outline,
+        color: kAccent,
+        positive: true,
+        title: 'Nessuna ora da recuperare — sei in regola',
+        subtitle: totalAbsent == 0
+            ? 'Tutte le lezioni risultano frequentate regolarmente.'
+            : 'Le assenze rientrano nei limiti o risultano già recuperate.',
+      );
+    }
+    if (_filterMode == 'absent') {
+      return _emptyStateCard(
+        icon: Icons.check_circle_outline,
+        color: kAccent,
+        positive: true,
+        title: 'Nessuna assenza registrata',
+      );
+    }
+    if (_filterMode == 'present') {
+      return _emptyStateCard(
+        icon: Icons.event_note_outlined,
+        color: kTextDim,
+        title: 'Nessuna presenza registrata',
+      );
+    }
+    return _emptyStateCard(
+      icon: Icons.calendar_today_outlined,
+      color: kTextDim,
+      title: 'Nessuna lezione in programma',
+    );
+  }
+
+  Widget _emptyStateCard({
+    required IconData icon,
+    required Color color,
+    required String title,
+    String? subtitle,
+    bool positive = false,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+      decoration: BoxDecoration(
+        color: positive ? color.withValues(alpha: 0.08) : kSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: positive ? color.withValues(alpha: 0.35) : kBorder,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: color, size: 30),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: positive ? color : kText,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: kTextDim, fontSize: 11),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -570,6 +669,8 @@ class _AttendeeAttendanceScreenState extends ConsumerState<AttendeeAttendanceScr
               const SizedBox(width: 10),
               Expanded(
                 child: Text(modNames[mod] ?? '',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: kText, fontSize: 11)),
               ),
               const SizedBox(width: 8),

@@ -97,58 +97,93 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
         backgroundColor: kSurface,
         title: CaaeTitle(Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             const Text('Frequentatore',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: kWarning, fontSize: 11)),
             Text(user?.fullName ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: kText, fontSize: 15)),
           ],
         )),
         actions: [
           IconButton(
-            icon: const Icon(Icons.menu_book_outlined, color: kTextDim),
-            tooltip: 'Materiale didattico',
-            onPressed: () => context.go('/attendee/materiale'),
-          ),
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.notifications_outlined, color: kTextDim),
-                tooltip: 'Notifiche',
-                onPressed: () => _openNotifications(context, userId),
-              ),
-              if (unreadCount > 0)
-                Positioned(
-                  top: 6,
-                  right: 6,
-                  child: Container(
-                    width: 16,
-                    height: 16,
-                    decoration: const BoxDecoration(
-                        color: kError, shape: BoxShape.circle),
-                    child: Center(
-                        child: Text('$unreadCount',
-                            style: const TextStyle(
-                                color: Colors.white, fontSize: 9))),
-                  ),
-                ),
-            ],
-          ),
-          IconButton(
-            icon: const Icon(Icons.lock_reset, color: kTextDim),
-            tooltip: 'Cambia password',
-            onPressed: () => showDialog(
-              context: context,
-              builder: (_) => const ChangePasswordDialog(),
+            tooltip: 'Notifiche',
+            onPressed: () => _openNotifications(context, userId),
+            icon: Badge.count(
+              isLabelVisible: unreadCount > 0,
+              count: unreadCount,
+              backgroundColor: kError,
+              textColor: Colors.white,
+              child: const Icon(Icons.notifications_outlined, color: kTextDim),
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.logout, color: kTextDim),
-            onPressed: () async {
-              await ref.read(authProvider).signOut();
-              if (mounted) context.go('/login');
+          PopupMenuButton<String>(
+            tooltip: 'Menu account',
+            icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
+            onSelected: (v) async {
+              switch (v) {
+                case 'materiale':
+                  context.go('/attendee/materiale');
+                case 'password':
+                  showDialog(
+                    context: context,
+                    builder: (_) => const ChangePasswordDialog(),
+                  );
+                case 'logout':
+                  await ref.read(authProvider).signOut();
+                  if (!context.mounted) return;
+                  context.go('/login');
+              }
             },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'materiale',
+                child: Row(
+                  children: [
+                    Icon(Icons.menu_book_outlined, color: kTextDim, size: 20),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text('Materiale didattico',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: kText, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'password',
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_reset, color: kTextDim, size: 20),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text('Cambia password',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: kText, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'logout',
+                child: Row(
+                  children: [
+                    Icon(Icons.logout, color: kError, size: 20),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text('Esci',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: kText, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
