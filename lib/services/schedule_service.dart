@@ -16,6 +16,11 @@ class ScheduleService {
     return c;
   }
 
+  /// Codice dei criteri AMC: i sottomoduli divisi nei programmi (6.3a, 4.1.2.a)
+  /// seguono il criterio del sottomodulo intero (6.3, 4.1).
+  static String amcCode(String code) =>
+      normalizeSubCode(code).replaceFirst(RegExp(r'(?<=\d)[a-z]$'), '');
+
   /// Numero progressivo di ogni lezione (id → n) tra quelle con la stessa [key],
   /// in ordine di data e ora: la riga di una lezione mostra "n/tot", non il totale.
   static Map<String, int> ordinals(
@@ -91,7 +96,7 @@ class ScheduleService {
 
     bool isAmcAuthorized(ScheduledLesson l) {
       final grid = l.isTheory ? theoryGrid : practiceGrid;
-      return grid[normalizeSubCode(l.submoduleCode)]?.contains(instructorId) ?? false;
+      return grid[amcCode(l.submoduleCode)]?.contains(instructorId) ?? false;
     }
 
     return getAllLessons().where((l) {
@@ -110,10 +115,10 @@ class ScheduleService {
   Set<String> qualifiedInstructorIds(String submoduleCode, String type) {
     final grid = (_db.amcData[type == 'teoria' ? 'theoryGrid' : 'practiceGrid']
         as Map? ?? {});
-    final target = normalizeSubCode(submoduleCode);
+    final target = amcCode(submoduleCode);
     final ids = <String>{};
     grid.forEach((k, v) {
-      if (normalizeSubCode(k as String) == target) {
+      if (amcCode(k as String) == target) {
         ids.addAll(List<String>.from(v as List));
       }
     });
@@ -143,7 +148,7 @@ class ScheduleService {
 
     bool isAmcAuthorized(ScheduledLesson l) {
       final grid = l.isTheory ? theoryGrid : practiceGrid;
-      return grid[normalizeSubCode(l.submoduleCode)]?.contains(instructorId) ?? false;
+      return grid[amcCode(l.submoduleCode)]?.contains(instructorId) ?? false;
     }
 
     return getAllLessons().where((l) {

@@ -10,6 +10,7 @@ import '../../services/gh_db_service.dart';
 import '../../services/grade_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
+import '../../services/schedule_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../utils/pdf_download.dart';
@@ -838,6 +839,16 @@ class _AmcTabState extends ConsumerState<AmcTab>
             .amcRuleMap(t)
             .map((k, v) => MapEntry(k, v.toSet())),
     };
+    // sottomoduli dei programmi ancora senza criteri: righe vuote da compilare
+    for (final ct in _referenceService.getCourseTypes()) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          final c = ScheduleService.amcCode(s.code);
+          if (s.theoryHours > 0) rules[true]!.putIfAbsent(c, () => {});
+          if (s.practicalHours > 0) rules[false]!.putIfAbsent(c, () => {});
+        }
+      }
+    }
     final names = _submoduleNames();
     var theory = true;
     const cw = 26.0, rh = 22.0;
@@ -846,7 +857,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final r = rules[theory]!;
-        final codes = r.keys.toList();
+        final codes = r.keys.toList()..sort(Conferimento.compareCode);
         final cols = theory
             ? quals
             : quals
@@ -973,13 +984,14 @@ class _AmcTabState extends ConsumerState<AmcTab>
     );
     if (ok != true) return;
 
-    List<String> ordered(Set<String> s) =>
-        [for (final q in quals) if (s.contains(q.id)) q.id];
+    // righe lasciate vuote non diventano criteri (svuoterebbero la griglia)
+    Map<String, List<String>> out(Map<String, Set<String>> m) => {
+          for (final e in m.entries)
+            if (e.value.isNotEmpty)
+              e.key: [for (final q in quals) if (e.value.contains(q.id)) q.id],
+        };
     try {
-      await _referenceService.saveAmcRules(
-        rules[true]!.map((k, v) => MapEntry(k, ordered(v))),
-        rules[false]!.map((k, v) => MapEntry(k, ordered(v))),
-      );
+      await _referenceService.saveAmcRules(out(rules[true]!), out(rules[false]!));
       await AmcService().reapplyAll();
       showAppInfo('Criteri salvati, griglie AMC ricalcolate');
     } catch (e) {
