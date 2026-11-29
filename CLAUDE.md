@@ -81,6 +81,8 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 - `qu01Pdf`: cella della fascia raggiunta colorata, valore + nota, dettaglio per corso e modulo. Firme EM/QM salvate in `amc.json` `qu01_firme` (mai nel codice).
 - Trappola: `package:intl/intl.dart` esporta una `TextDirection` che nasconde quella di Flutter: importare `show DateFormat`.
 - Stati di servizio a cruscotto (idea di Neon): tile KPI cliccabili come filtri, ricerca, griglia istruttori e da 1080 px pannello «Richiedono attenzione» raggruppato per motivo con Valida/Rifiuta; widget in `lib/screens/master/currency_dashboard_widgets.dart`, test `test/currency_dashboard_test.dart`.
+- IS-04 compilato: solo le sezioni con un dato (`filled` = go/teach/upd presenti), stato GO/NO GO in cella colorata; il facsimile resta completo. AL-04 specchio: codice intero `modulo.sottomodulo`.
+- Stemma CAAE in testa a rail (master/direttore) e a ogni AppBar: `lib/widgets/caae_title.dart` (`CaaeTitle`, `caaeStemma`).
 - Test `test/kpi_qu01_test.dart`, analyze senza errori, test 55/55. Verificato con screenshot su build demo a 1366x768.
 
 ### Sessione 62 (2026-11-29) — vista admin riorganizzata (stesso stile, niente restyling)

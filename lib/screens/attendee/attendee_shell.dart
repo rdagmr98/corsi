@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/auth_provider.dart';
@@ -94,7 +95,7 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
       backgroundColor: kBg,
       appBar: AppBar(
         backgroundColor: kSurface,
-        title: Column(
+        title: CaaeTitle(Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('Frequentatore',
@@ -102,7 +103,7 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
             Text(user?.fullName ?? '',
                 style: const TextStyle(color: kText, fontSize: 15)),
           ],
-        ),
+        )),
         actions: [
           IconButton(
             icon: const Icon(Icons.menu_book_outlined, color: kTextDim),

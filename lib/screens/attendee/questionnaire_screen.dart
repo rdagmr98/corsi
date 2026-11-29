@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import '../../models/course_models.dart';
 import '../../services/questionnaire_service.dart';
 import '../../theme.dart';
@@ -111,8 +112,8 @@ class _QuestionnaireScreenState extends State<QuestionnaireScreen> {
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: BackButton(onPressed: widget.onClose),
-        title: const Text('Qualità percepita',
-            style: TextStyle(color: kText, fontSize: 16)),
+        title: const CaaeTitle(Text('Qualità percepita',
+            style: TextStyle(color: kText, fontSize: 16))),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/course_models.dart';
@@ -51,7 +52,7 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
   /// L'admin apre il planner del direttore su un corso (stesso schermo, stessi permessi di modifica).
   Future<void> _openPlanner(Course c) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(
-      appBar: AppBar(title: Text(c.title)),
+      appBar: AppBar(title: CaaeTitle(Text(c.title))),
       body: DirectorScheduleTab(userId: ref.read(authProvider).currentUser?.id ?? '', course: c),
     )));
     if (mounted) _reload();

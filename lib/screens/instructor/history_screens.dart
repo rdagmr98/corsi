@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/grade_models.dart';
@@ -33,7 +34,7 @@ class _TeachingHistoryScreenState extends ConsumerState<TeachingHistoryScreen> {
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: const BackButton(onPressed: webBack),
-        title: const Text('Ore di insegnamento'),
+        title: const CaaeTitle(Text('Ore di insegnamento')),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -92,7 +93,7 @@ class _UpdatesHistoryScreenState extends ConsumerState<UpdatesHistoryScreen> {
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: const BackButton(onPressed: webBack),
-        title: const Text('Aggiornamenti'),
+        title: const CaaeTitle(Text('Aggiornamenti')),
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _showAddUpdateDialog,

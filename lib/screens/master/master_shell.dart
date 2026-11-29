@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -156,7 +157,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
             leading: Column(
               children: [
                 const SizedBox(height: 16),
-                const Icon(Icons.school_outlined, color: kPrimary, size: 28),
+                Image.asset(caaeStemma, height: 44),
                 const SizedBox(height: 4),
                 Text(
                   'Admin',

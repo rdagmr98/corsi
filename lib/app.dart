@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use, avoid_web_libraries_in_flutter
 
 import 'dart:async';
+import 'package:corsi/widgets/caae_title.dart';
 import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,7 @@ Widget _detail(String title, Widget body) => Scaffold(
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: const BackButton(onPressed: webBack),
-        title: Text(title),
+        title: CaaeTitle(Text(title)),
       ),
       body: body,
     );

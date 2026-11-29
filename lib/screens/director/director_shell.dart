@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/auth_provider.dart';
@@ -71,7 +72,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
             leading: Column(
               children: [
                 const SizedBox(height: 16),
-                const Icon(Icons.manage_accounts, color: kAccent, size: 28),
+                Image.asset(caaeStemma, height: 44),
                 const SizedBox(height: 4),
                 Text('Direttore', style: const TextStyle(color: kAccent, fontSize: 10, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 4),

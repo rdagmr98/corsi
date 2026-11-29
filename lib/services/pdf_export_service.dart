@@ -1068,6 +1068,15 @@ class PdfExportService {
     final titoli = quals.where((q) => !isLic(q) && q.id != 'nam').map((q) => q.label).toList();
     final ojts = [...u.ojtHistory, if (u.ojtAt != null) currentOjt(u)];
     final dec = conferimento?['decorrenza'];
+    // Compilato: solo le voci con un dato (si tiene in digitale, si stampa su
+    // richiesta). Facsimile del MTOE: tutte le voci, vuote.
+    final filled = go != null || teach != null || upd != null;
+    List<pw.Widget> section(String title, List<(String, String, double)> f) {
+      final k = filled ? f.where((e) => e.$2.isNotEmpty).toList() : f;
+      if (k.isEmpty) return const [];
+      return [_bar(title), _fields([for (final e in k) (e.$1, e.$2)], [for (final e in k) e.$3])];
+    }
+
     final doc = pw.Document(title: _pdfSafe('MTOE-IS-04 ${u.fullName}'));
     doc.addPage(_formPage('MTOE-IS-04', stemma, "Stato di servizio dell'istruttore", _who(u), [
       _bar('Istruttore'),
@@ -1081,32 +1090,33 @@ class PdfExportService {
           ].join(', ')
         ),
       ], [2, 3]),
-      _bar('Licenza MAML'),
-      _fields([
-        ('Numero', u.mamlNumber ?? ''),
-        ('Categorie', lic.keys.join(', ')),
+      ...section('Licenza MAML', [
+        ('Numero', u.mamlNumber ?? '', 1.3),
+        ('Categorie', lic.keys.join(', '), 1.2),
         (
           'Abilitazioni per tipo',
           [for (final e in lic.entries) if (e.value.isNotEmpty) '${e.key}: ${e.value.join(', ')}']
-              .join('; ')
+              .join('; '),
+          4
         ),
-      ], [1.3, 1.2, 4]),
-      _bar('Titoli di studio e corsi di formazione'),
-      _formTable(['N.', 'Titolo o corso'], [
-        for (var k = 0; k < titoli.length; k++) ['${k + 1}', titoli[k]],
-      ], [
-        0.4,
-        9.6
       ]),
-      _bar("Abilitazione all'insegnamento (MTOE-IS-03)"),
-      _fields([
-        ('Decorrenza', _day(dec)),
-        ('Presa visione', _day(u.confAcks['$dec'])),
-        ('Teoria', _materie(conferimento, 'teoria')),
-        ('Pratica', _materie(conferimento, 'pratica')),
-      ], [1, 1, 4, 2.5]),
-      _bar('Affiancamenti (MTOE-IS-01, MTOE-IS-02)'),
-      _formTable(['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'], [
+      if (!filled || titoli.isNotEmpty) ...[
+        _bar('Titoli di studio e corsi di formazione'),
+        _formTable(['N.', 'Titolo o corso'], [
+          for (var k = 0; k < titoli.length; k++) ['${k + 1}', titoli[k]],
+        ], [
+          0.4,
+          9.6
+        ]),
+      ],
+      ...section("Abilitazione all'insegnamento (MTOE-IS-03)", [
+        ('Decorrenza', _day(dec), 1),
+        ('Presa visione', _day(u.confAcks['$dec']), 1),
+        ('Teoria', _materie(conferimento, 'teoria'), 4),
+        ('Pratica', _materie(conferimento, 'pratica'), 2.5),
+      ]),
+      if (!filled || ojts.isNotEmpty) _bar('Affiancamenti (MTOE-IS-01, MTOE-IS-02)'),
+      if (!filled || ojts.isNotEmpty) _formTable(['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'], [
         for (var k = 0; k < ojts.length; k++)
           [
             '${k + 1}',
@@ -1126,7 +1136,17 @@ class PdfExportService {
       _fields([
         ('Ore di lezione, ultimi 12 mesi', _h(teach)),
         ('Ore di aggiornamento, ultimi 24 mesi', _h(upd)),
-        ('Stato', pw.Row(children: [_check(go == true, 'GO'), _check(go == false, 'NO GO')])),
+        (
+          'Stato',
+          go == null
+              ? pw.Row(children: [_check(false, 'GO'), _check(false, 'NO GO')])
+              : pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  color: _bandFill[go ? KpiBand.ottimo : KpiBand.nonAccettabile],
+                  child: pw.Text(go ? 'GO' : 'NO GO',
+                      style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                )
+        ),
       ]),
       _bar('Firma'),
       _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)], [1, 2]),
@@ -1563,7 +1583,7 @@ class PdfExportService {
     List<String> byName(Iterable<String> uids) => uids.where(people.containsKey).toList()
       ..sort((a, b) => people[a]!.compareTo(people[b]!));
 
-    // specchio: per ogni sottomodulo gli istruttori qualificati; «nessuno» in rosso
+    // specchio: per ogni sottomodulo (codice intero, 5.12) gli istruttori qualificati; «nessuno» in rosso
     pw.Widget mirror(String m, List<String> codes, Map<String, List<String>> grid) => _keep(
         codes.length * 20.0 + 24,
         pw.Padding(
@@ -1572,7 +1592,7 @@ class PdfExportService {
             border: _gridBorder,
             defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
             columnWidths: const {
-              0: pw.FixedColumnWidth(24),
+              0: pw.FixedColumnWidth(34),
               1: pw.FixedColumnWidth(200),
               2: pw.FlexColumnWidth(),
               3: pw.FixedColumnWidth(22),
@@ -1591,7 +1611,7 @@ class PdfExportService {
                       padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5), child: w);
                   const st = pw.TextStyle(fontSize: 7.5);
                   return pw.TableRow(decoration: r.isOdd ? _zebra : null, children: [
-                    pw.Center(child: pw.Text(sub(codes[r]), style: st)),
+                    pw.Center(child: pw.Text(codes[r], style: st)),
                     pad(pw.Text(_pdfSafe(names[codes[r]] ?? ''), style: st)),
                     pad(who.isEmpty
                         ? pw.Text('nessuno', style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.red700))
