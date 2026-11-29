@@ -73,7 +73,16 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 64)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 65)
+
+### Sessione 65 (2026-11-29) — PDF d'archivio leggibili, notifiche desktop laterali, testo desktop, zoom mobile, stemma SMAM
+- PDF d'archivio (`pdf_export_service.dart`, `cb4f1b8`): lezioni in orizzontale, nomi su una riga (colonne intrinseche in `_dataTable`, -1), intestazioni ripetute, ore previste delle assenze in testata, `maxPages` 1000 (prima `TooManyPagesException` sui corsi lunghi).
+- Notifiche (`notification_panel_widget.dart` `showNotifications`, `0450814`): da 600 px pannello laterale a destra largo 440 (`showGeneralDialog` + `SlideTransition`), sotto foglio dal basso.
+- `lib/app.dart` (`e7d7521`): textScaler 1.15 su desktop (1.35 mobile invariato); su mobile `PinchZoom` (`lib/widgets/pinch_zoom.dart`: `InteractiveViewer` + `Listener` passivo per il doppio tocco 2x/1x), router in `KeyedSubtree` con `GlobalKey` per non perdere lo stato.
+- `SmamCredit`/`devCredit` in `lib/widgets/caae_title.dart` (`809db40`): stemma SMAM + «Corsi SMAM» + credito sviluppatore in fondo alla rail admin/direttore (a 1366x768 si raggiunge scorrendo la rail), riga nel menu account istruttore/frequentatore, credito sotto il login. Stemma CAAE in alto invariato.
+- Analyze senza errori, test 78 + 1 saltato. Verificato con screenshot sulla demo a 1366x768, 1920x1040 e 390x844.
+
+## STATO SESSIONE — sessione 64
 
 ### Sessione 64 (2026-11-29) — registro materiale MTOE-QU-02, QU-01 compilabile, latenza, idee di Neon, desktop a tutta larghezza
 - Registro materiale (supera «niente upload/stampa» della s61): in Materiale, solo il TM (`isAdminMaster`), «Carica PDF» sostituisce il file (`GhDbService.fileShas` + `putBinary(..., sha:)`), alza la revisione e salva SHA-256 in `reference.json` `materialRegister` (`ReferenceService.materialEntry`/`saveMaterialEntry`), notifica `MATERIAL_REGISTER` agli admin; «Stampa registro MTOE-QU-02» = `PdfExportService.downloadMaterialRegister`. I PDF caricati prima del registro non hanno voce finché non vengono ricaricati.
