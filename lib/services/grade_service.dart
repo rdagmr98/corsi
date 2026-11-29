@@ -5,6 +5,8 @@ import '../models/user_models.dart';
 import 'gh_db_service.dart';
 import 'reference_service.dart';
 
+typedef ConfirmedLesson = ({DateTime date, int module, String code, String topic, String type});
+
 class GradeService {
   final _db = GhDbService();
   final _refService = ReferenceService();
@@ -199,13 +201,31 @@ class GradeService {
       raw['type'] == 'currency_loss' && (raw['status'] ?? 'approved') != 'approved';
 
   // Instructor updates
-  List<InstructorUpdate> getUpdatesForInstructor(String instructorId) =>
-      _db.updates
-          .where((raw) => !isBulkImportArtifact(raw) && !_isUnvalidatedLoss(raw))
-          .map(InstructorUpdate.fromJson)
-          .where((u) => u.instructorId == instructorId)
-          .toList()
-        ..sort((a, b) => a.date.compareTo(b.date));
+  // ponytail: indici per istruttore rifatti solo quando cambia il file
+  // (GhDbService ne sostituisce il contenuto a ogni scrittura o refresh).
+  // Senza, il cruscotto Stati di servizio riconvertiva tutti gli aggiornamenti
+  // e riscandiva tutte le lezioni 7 volte per istruttore: ~8 s a ogni apertura.
+  static Object? _updSrc, _lesSrc;
+  static var _updIdx = <String, List<InstructorUpdate>>{};
+  static var _lesIdx = <String, Map<String, List<ConfirmedLesson>>>{};
+
+  List<InstructorUpdate> getUpdatesForInstructor(String instructorId) {
+    final src = _db.rawData('updates.json');
+    if (!identical(src, _updSrc)) {
+      final idx = <String, List<InstructorUpdate>>{};
+      for (final raw in _db.updates) {
+        if (isBulkImportArtifact(raw) || _isUnvalidatedLoss(raw)) continue;
+        final u = InstructorUpdate.fromJson(raw);
+        (idx[u.instructorId] ??= []).add(u);
+      }
+      for (final l in idx.values) {
+        l.sort((a, b) => a.date.compareTo(b.date));
+      }
+      _updIdx = idx;
+      _updSrc = src;
+    }
+    return List.of(_updIdx[instructorId] ?? const <InstructorUpdate>[]);
+  }
 
   List<InstructorUpdate> getPendingUpdates() =>
       _db.updates.map(InstructorUpdate.fromJson).where((u) => u.isPending).toList()
@@ -236,15 +256,24 @@ class GradeService {
   /// Tutte le lezioni confermate (1h ciascuna) dell'istruttore, per corso,
   /// dalla più recente. Stessi criteri di [getConfirmedLessonHoursByCourse]
   /// ma senza limite di 365 giorni: la UI separa quelle dentro/fuori finestra.
-  Map<String, List<({DateTime date, int module, String code, String topic, String type})>>
-      getConfirmedLessonsByCourse(String instructorId) {
-    final map = <String, List<({DateTime date, int module, String code, String topic, String type})>>{};
+  /// Sola lettura: è l'indice condiviso.
+  Map<String, List<ConfirmedLesson>> getConfirmedLessonsByCourse(String instructorId) {
+    final src = _db.rawData('schedules.json');
+    if (!identical(src, _lesSrc)) {
+      _lesIdx = _indexLessons();
+      _lesSrc = src;
+    }
+    return _lesIdx[instructorId] ?? const <String, List<ConfirmedLesson>>{};
+  }
+
+  Map<String, Map<String, List<ConfirmedLesson>>> _indexLessons() {
+    final idx = <String, Map<String, List<ConfirmedLesson>>>{};
     for (final raw in _db.schedules) {
-      if (raw['instructor_id'] != instructorId) continue;
       if (raw['confirmed'] != true) continue;
       if (((raw['time_slot'] as num?)?.toInt() ?? 0) <= 0) continue;
       final d = DateTime.tryParse(raw['date'] as String? ?? '');
       if (d == null) continue;
+      final map = idx[raw['instructor_id'] as String? ?? ''] ??= {};
       (map[raw['course_id'] as String? ?? ''] ??= []).add((
         date: d,
         module: (raw['module_number'] as num?)?.toInt() ?? 0,
@@ -253,10 +282,12 @@ class GradeService {
         type: raw['type'] as String? ?? '',
       ));
     }
-    for (final l in map.values) {
-      l.sort((a, b) => b.date.compareTo(a.date));
+    for (final map in idx.values) {
+      for (final l in map.values) {
+        l.sort((a, b) => b.date.compareTo(a.date));
+      }
     }
-    return map;
+    return idx;
   }
 
   double getConfirmedLessonHoursRollingYear(String instructorId) =>

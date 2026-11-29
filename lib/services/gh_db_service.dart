@@ -223,6 +223,9 @@ class GhDbService {
   }
 
   dynamic _getData(String f) => _cache[f]?['data'];
+  /// Contenuto in cache del file: cambia identità a ogni scrittura o refresh,
+  /// serve come chiave per gli indici derivati (GradeService).
+  Object? rawData(String f) => _getData(f);
   String _getSha(String f) => _cache[f]?['sha'] as String? ?? '';
 
   // ── Coda di scrittura ottimistica (file ad alta frequenza) ─────────────────
