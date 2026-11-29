@@ -413,25 +413,27 @@ class _DirectorAttendanceTabState extends ConsumerState<DirectorAttendanceTab>
         a.id: _attendanceService.pairAbsenceRecoveries(course.id, a.id, allLessons),
     };
 
-    final items = <Widget>[
-      ...confirmedLessons.map((l) {
-        final absentRecords = allRecords
-            .where((r) => r.scheduleId == l.id && !r.present)
-            .toList();
-        return _buildLessonCard(l, absentRecords, attendeeMap, pairingByAttendee, typeInfo);
-      }),
-        if (recoveryByDate.isNotEmpty)
-        _buildRecoverySection(course, recoveryByDate, attendeeMap, allLessons, typeInfo),
-    ];
-
-    if (items.isEmpty) {
+    final count = confirmedLessons.length + (recoveryByDate.isNotEmpty ? 1 : 0);
+    if (count == 0) {
       return const Center(
           child: Text('Nessuna lezione confermata', style: TextStyle(color: kTextDim)));
     }
 
-    return ListView(
+    // ponytail: card costruite solo quando entrano a schermo (centinaia di ore per corso).
+    return ListView.builder(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      children: items,
+      itemCount: count,
+      itemBuilder: (_, i) {
+        if (i == confirmedLessons.length) {
+          return _buildRecoverySection(course, recoveryByDate, attendeeMap, allLessons, typeInfo);
+        }
+        final l = confirmedLessons[i];
+        final absentRecords = _attendanceService
+            .getRecordsForLesson(l.id)
+            .where((r) => !r.present)
+            .toList();
+        return _buildLessonCard(l, absentRecords, attendeeMap, pairingByAttendee, typeInfo);
+      },
     );
   }
 

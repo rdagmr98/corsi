@@ -33,10 +33,38 @@ class AttendanceService {
 
   /// Solo record validati: i recuperi "da validare" non contano in statistiche,
   /// frequenze o ore istruttore (vedi [getPlannerRecoveries] per il planner).
-  List<AttendanceRecord> getAllRecords() => _db.records
-      .map(AttendanceRecord.fromJson)
-      .where((r) => r.validated)
-      .toList();
+  List<AttendanceRecord> getAllRecords() {
+    _index();
+    return List.of(_all);
+  }
+
+  // ponytail: record validati convertiti e indicizzati una volta per versione
+  // di records.json (GhDbService ne cambia l'identità a ogni scrittura o
+  // refresh), come gli indici di GradeService. Senza, ogni chiamata
+  // riconvertiva tutti i record: la scheda Presenze del 3° BTC ~14 s.
+  static Object? _src;
+  static var _all = <AttendanceRecord>[];
+  static var _byAttendee = <String, List<AttendanceRecord>>{};
+  static var _byLesson = <String, List<AttendanceRecord>>{};
+
+  void _index() {
+    final src = _db.rawData('records.json');
+    if (identical(src, _src)) return;
+    final all = <AttendanceRecord>[];
+    final byAttendee = <String, List<AttendanceRecord>>{};
+    final byLesson = <String, List<AttendanceRecord>>{};
+    for (final raw in _db.records) {
+      final r = AttendanceRecord.fromJson(raw);
+      if (!r.validated) continue;
+      all.add(r);
+      (byAttendee['${r.courseId}|${r.attendeeId}'] ??= []).add(r);
+      (byLesson[r.scheduleId] ??= []).add(r);
+    }
+    _all = all;
+    _byAttendee = byAttendee;
+    _byLesson = byLesson;
+    _src = src;
+  }
 
   /// Tutti i recuperi del corso, validati e non, per il planner.
   List<AttendanceRecord> getPlannerRecoveries(String courseId) => _db.records
@@ -44,25 +72,25 @@ class AttendanceService {
       .where((r) => r.courseId == courseId && r.justification == 'recupero')
       .toList();
 
-  List<AttendanceRecord> getRecordsForLesson(String scheduleId) =>
-      getAllRecords().where((r) => r.scheduleId == scheduleId).toList();
+  List<AttendanceRecord> getRecordsForLesson(String scheduleId) {
+    _index();
+    return List.of(_byLesson[scheduleId] ?? const <AttendanceRecord>[]);
+  }
 
-  List<AttendanceRecord> getRecordsForAttendee(String courseId, String attendeeId) =>
-      getAllRecords()
-          .where((r) => r.courseId == courseId && r.attendeeId == attendeeId)
-          .toList();
+  List<AttendanceRecord> getRecordsForAttendee(String courseId, String attendeeId) {
+    _index();
+    return List.of(_byAttendee['$courseId|$attendeeId'] ?? const <AttendanceRecord>[]);
+  }
 
   List<AttendanceRecord> getRecoveriesForCourse(String courseId) => getAllRecords()
       .where((r) => r.courseId == courseId && r.justification == 'recupero')
       .toList();
 
   AttendanceRecord? getRecord(String scheduleId, String attendeeId) {
-    try {
-      return getAllRecords()
-          .firstWhere((r) => r.scheduleId == scheduleId && r.attendeeId == attendeeId);
-    } catch (_) {
-      return null;
+    for (final r in getRecordsForLesson(scheduleId)) {
+      if (r.attendeeId == attendeeId) return r;
     }
+    return null;
   }
 
   Future<void> saveAttendance({

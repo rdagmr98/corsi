@@ -19,6 +19,16 @@ class _FakeAttendanceService extends AttendanceService {
   @override
   List<AttendanceRecord> getAllRecords() =>
       _records.where((r) => r.validated).toList();
+
+  @override
+  List<AttendanceRecord> getRecordsForAttendee(String courseId, String attendeeId) =>
+      getAllRecords()
+          .where((r) => r.courseId == courseId && r.attendeeId == attendeeId)
+          .toList();
+
+  @override
+  List<AttendanceRecord> getRecordsForLesson(String scheduleId) =>
+      getAllRecords().where((r) => r.scheduleId == scheduleId).toList();
 }
 
 class _FakeReferenceService extends ReferenceService {
