@@ -73,7 +73,15 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 65)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 66)
+
+### Sessione 66 (2026-11-29) — indice cliccabile nei PDF d’archivio, lettore con indice e ricerca, riepilogo direttore
+- PDF d’archivio (`ffa4042`): segnalibri `pw.Outline` a inizio sezione e indice cliccabile in copertina. La copertina si aggiunge per ultima con `doc.addPage(..., index: 0)` e legge `doc.document.outline.outlines`; numeri di pagina con `pw.DelayedWidget`. `pw.TableOfContent` non va con `MultiPage`.
+- Lettore PDF (`c02e8c5`): `lib/utils/pdfjs.dart` `outline()`/`textItems()`; `lib/widgets/pdf_viewer.dart` schede Indice/Cerca, pannello a sinistra su desktop, drawer su mobile. Risultato di ricerca = riga intera. Limite: termine spezzato su due blocchi di testo non trovato.
+- Riepilogo direttore (`overview_tab.dart`, `86d1261`): dati PS compatti nella card del corso, istruttori impiegati (`instructorsIn` delle lezioni confermate, prima contava tutti gli istruttori dell’app), ore teoria/pratica/totali svolte su previste, moduli su due colonne da 1000 px.
+- Analyze senza errori, test 78 + 1 saltato. Verificato con screenshot sulla demo a 1366x768 e 390x844.
+
+## STATO SESSIONE — sessione 65
 
 ### Sessione 65 (2026-11-29) — PDF d'archivio leggibili, notifiche desktop laterali, testo desktop, zoom mobile, stemma SMAM
 - PDF d'archivio (`pdf_export_service.dart`, `cb4f1b8`): lezioni in orizzontale, nomi su una riga (colonne intrinseche in `_dataTable`, -1), intestazioni ripetute, ore previste delle assenze in testata, `maxPages` 1000 (prima `TooManyPagesException` sui corsi lunghi).
