@@ -615,7 +615,7 @@ class PdfExportService {
   ) {
     if (lessons.isEmpty) return;
 
-    const headers = ['Data', 'Ora', 'T/P', 'Modulo', 'Sottomodulo / Argomento', 'Istruttore'];
+    const headers = ['Data', 'Ora', 'T/P', 'Mod.', 'Sottomodulo / Argomento', 'Istruttore'];
     final rows = lessons.map((l) {
       final mod = modMap[l.moduleNumber];
       final names = [
@@ -628,18 +628,19 @@ class PdfExportService {
         _dateFmt.format(l.date),
         '${l.timeSlot}',
         l.isTheory ? 'T' : 'P',
-        'M${mod?.displayCode ?? l.moduleNumber}${mod != null ? ' – ${mod.name}' : ''}',
+        'M${mod?.displayCode ?? l.moduleNumber}',
         '${l.submoduleCode}: ${l.topic}',
-        names.isEmpty ? '—' : names.join(' / '),
+        names.isEmpty ? '-' : names.join('\n'),
       ];
     }).toList();
 
     doc.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
+      pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(32),
+      maxPages: _maxPages,
       header: (_) => _sectionHeader('LEZIONI SVOLTE (${lessons.length})'),
       footer: footer,
-      build: (ctx) => [_dataTable(headers, rows, colWidths: [55, 22, 22, 88, 196, 105])],
+      build: (ctx) => [_dataTable(headers, rows, colWidths: [58, 26, 26, 34, 0, -1])],
     ));
   }
 
@@ -684,6 +685,7 @@ class PdfExportService {
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(32),
+      maxPages: _maxPages,
       header: (_) => _sectionHeader('VALUTAZIONI PER FREQUENTATORE (media per modulo)'),
       footer: footer,
       build: (ctx) => [_dataTable(headers, rows)],
@@ -704,44 +706,44 @@ class PdfExportService {
     if (attendees.isEmpty) return;
 
     final modsWithData = modules.where((m) => m.totalHours > 0).toList();
+    // Ore previste nell'intestazione, nelle celle solo ore non recuperate e %:
+    // con 20 moduli "16/160 (10%)" andava a capo a ogni cifra.
+    final coursePlanned = modsWithData.fold(0, (s, m) => s + m.totalHours);
     final headers = [
       'Frequentatore',
-      ...modsWithData.map((m) => 'M${m.displayCode}'),
-      'Totale',
+      ...modsWithData.map((m) => 'M${m.displayCode}\n${m.totalHours} h'),
+      'Totale\n$coursePlanned h',
     ];
+    String pct(int h, int of) => '${of > 0 ? (h * 100 / of).round() : 0}%';
 
     final rows = attendees.map((a) {
       final stats = attendanceService.computePerModuleStats(
           course.id, a.id, allLessons, modules: modules);
       int totalAbsent = 0;
       int totalUnrec = 0;
-      int totalPlanned = 0;
       final modCols = modsWithData.map((m) {
         final s = stats[m.number];
         if (s == null || s['absent'] == 0) return '0';
         final unrec = s['unrecovered'] ?? 0;
-        final total = s['total'] ?? m.totalHours;
         totalAbsent += s['absent'] ?? 0;
         totalUnrec += unrec;
-        totalPlanned += total;
-        final pct = total > 0 ? (unrec * 100 / total).round() : 0;
-        return unrec > 0 ? '$unrec/$total ($pct%)' : '${s['absent']}r';
+        return unrec > 0
+            ? '$unrec\n${pct(unrec, s['total'] ?? m.totalHours)}'
+            : '${s['absent']}r';
       }).toList();
-      final totPct = totalPlanned > 0
-          ? (totalUnrec * 100 / totalPlanned).round()
-          : 0;
       return [
         a.fullName,
         ...modCols,
-        totalAbsent > 0 ? '$totalUnrec/$totalPlanned ($totPct%)' : '0',
+        totalAbsent > 0 ? '$totalUnrec\n${pct(totalUnrec, coursePlanned)}' : '0',
       ];
     }).toList();
 
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4.landscape,
       margin: const pw.EdgeInsets.all(32),
+      maxPages: _maxPages,
       header: (_) => _sectionHeader(
-          'ASSENZE PER FREQUENTATORE (ore non recuperate / ore previste; "r" = tutte recuperate)'),
+          'ASSENZE PER FREQUENTATORE (ore non recuperate e % sulle ore previste; "r" = tutte recuperate)'),
       footer: footer,
       build: (ctx) => [_dataTable(headers, rows)],
     ));
@@ -821,6 +823,7 @@ class PdfExportService {
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(32),
+      maxPages: _maxPages,
       header: (_) => _sectionHeader('ISTRUTTORI IMPIEGATI NEL CORSO'),
       footer: footer,
       build: (ctx) => [
@@ -828,7 +831,7 @@ class PdfExportService {
           ['Istruttore', 'Ore teoria', 'Ore pratica', 'Ore totali',
             'Currency nel periodo del corso (6 h insegnamento in 12 mesi, 35 h aggiornamento in 24 mesi)'],
           rows,
-          colWidths: [150, 50, 50, 50, 230],
+          colWidths: [-1, 44, 44, 44, 0],
         ),
       ],
     ));
@@ -873,11 +876,12 @@ class PdfExportService {
     doc.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
       margin: const pw.EdgeInsets.all(32),
+      maxPages: _maxPages,
       header: (_) => _sectionHeader('DETTAGLIO PROVE (tutti i tentativi, recuperi compresi)'),
       footer: footer,
       build: (ctx) => [
-        _dataTable(['Frequentatore', 'Modulo', 'Prova', 'Data', 'Voto', 'Note'], rows,
-            colWidths: [120, 40, 75, 55, 32, 209]),
+        _dataTable(['Frequentatore', 'Mod.', 'Prova', 'Data', 'Voto', 'Note'], rows,
+            colWidths: [-1, 38, 78, 54, 30, 0]),
       ],
     ));
   }
@@ -1788,17 +1792,29 @@ class PdfExportService {
         ]),
       );
 
+  /// Tabelle lunghe dell'archivio: un corso intero supera le 20 pagine di default.
+  static const _maxPages = 1000;
+
+  /// Tabella dell'archivio. [colWidths]: punti fissi, 0 = lo spazio che resta,
+  /// -1 = larga quanto il testo più lungo (nomi su una riga). Senza
+  /// [colWidths]: nomi nella prima colonna, totale nell'ultima, numeri centrati.
   static pw.Widget _dataTable(
     List<String> headers,
     List<List<String>> rows, {
     List<double>? colWidths,
   }) {
     pw.TableColumnWidth colWidth(int i) {
-      if (colWidths != null && i < colWidths.length) {
-        return pw.FixedColumnWidth(colWidths[i]);
-      }
-      return const pw.FlexColumnWidth();
+      final w = colWidths == null
+          ? (i == 0 || i == headers.length - 1 ? -1.0 : 0.0)
+          : i < colWidths.length
+              ? colWidths[i]
+              : 0.0;
+      if (w < 0) return const pw.IntrinsicColumnWidth();
+      if (w == 0) return const pw.FlexColumnWidth();
+      return pw.FixedColumnWidth(w);
     }
+
+    final center = colWidths == null;
 
     final colWidthMap = {
       for (var i = 0; i < headers.length; i++) i: colWidth(i),
@@ -1809,17 +1825,22 @@ class PdfExportService {
       border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.3),
       children: [
         pw.TableRow(
+          repeat: true,
           decoration: const pw.BoxDecoration(color: PdfColors.grey200),
-          children: headers
-              .map((h) => _cell(h, bold: true, size: 8))
-              .toList(),
+          children: [
+            for (var i = 0; i < headers.length; i++)
+              _cell(headers[i], bold: true, size: 8.5, center: center && i > 0),
+          ],
         ),
         ...rows.asMap().entries.map((entry) {
           final even = entry.key.isEven;
           return pw.TableRow(
             decoration: pw.BoxDecoration(
                 color: even ? PdfColors.white : PdfColors.grey50),
-            children: entry.value.map((v) => _cell(v, size: 8)).toList(),
+            children: [
+              for (var i = 0; i < entry.value.length; i++)
+                _cell(entry.value[i], size: 8.5, center: center && i > 0),
+            ],
           );
         }),
       ],
@@ -1827,12 +1848,13 @@ class PdfExportService {
   }
 
   static pw.Widget _cell(String text,
-          {bool bold = false, double size = 9, PdfColor? fill}) =>
+          {bool bold = false, double size = 9, PdfColor? fill, bool center = false}) =>
       pw.Container(
         color: fill,
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         child: pw.Text(
           _pdfSafe(text),
+          textAlign: center ? pw.TextAlign.center : null,
           style: pw.TextStyle(
             fontSize: size,
             fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
