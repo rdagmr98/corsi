@@ -19,6 +19,7 @@ import '../../widgets/maml_scan_panel.dart';
 import '../../widgets/maml_viewer.dart';
 import '../../widgets/ojt_periods_panel.dart';
 import '../../services/pdf_export_service.dart';
+import 'currency_dashboard_widgets.dart';
 
 class CurrencyTab extends ConsumerStatefulWidget {
   const CurrencyTab({super.key});
@@ -32,10 +33,14 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
   final _notifService  = NotificationService();
   final _refService    = ReferenceService();
   final _db            = GhDbService();
+  final _searchCtrl    = TextEditingController();
   List<AppUser> _instructors = [];
-  bool? _filterGo; // null=tutti, true=GO, false=NO-GO
+  _CurrencyFilter _filter = _CurrencyFilter.all;
+  String _search = '';
   _SortMode _sortMode = _SortMode.priority;
   bool _gridView = true; // quadrati di default, elenco con il toggle
+  bool _showAttentionPanel = true;
+  bool _narrowAttentionTab = false;
   final _lossService = CurrencyLossService();
 
   @override
@@ -43,6 +48,12 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     super.initState();
     _load();
     _autoDecayOjt().then((_) => _autoSync());
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   void _load() {
@@ -1783,233 +1794,951 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: GhDbService().changes,
+      builder: (context, _, __) => _buildDashboard(context),
+    );
+  }
+
+  Widget _buildDashboard(BuildContext context) {
     final now = DateTime.now();
     final amend = _refService.latestMtoeAmendment();
-    // Compute GO for each instructor
-    final rows = _instructors.map<_Row>((instr) {
-      final teachH = _gradeService.getTeachingHoursRollingYear(instr.id);
-      final profH  = _gradeService.getProfessionalUpdateHoursLast2Years(instr.id);
-      final grace = _gradeService.ojtGrace(instr, now: now);
-      final goT  = grace.teach || teachH >= 6;
-      final goP  = grace.prof || profH >= 35;
-      final goDaa = instr.daaExpiry == null || instr.goOverride || instr.daaExpiry!.isAfter(now);
-      final go  = _gradeService.isGo(instr, now: now);
-      // "In scadenza": oggi GO ma NO-GO tra expiringSoonDays giorni (senza
-      // contare ore future non ancora registrate).
-      final ev = _gradeService.currencyEvents(instr.id);
-      final expiring = go &&
-          !goOn(DateTime(now.year, now.month, now.day + expiringSoonDays),
-              teach: ev.teach,
-              prof: ev.prof,
-              user: instr,
-              lastOjt: _gradeService.lastOjtDate(instr.id));
-      final bucket = priorityBucket(
-          go: go, lossValidated: instr.currencyLostAt != null, expiringSoon: expiring);
-      return (instr: instr, teachH: teachH, profH: profH, goT: goT, goP: goP,
-          goDaa: goDaa, go: go, bucket: bucket);
-    }).toList();
-    final pendingLossIds = _gradeService
-        .getPendingUpdates()
+    final amendNum = (amend?['n'] as num?)?.toInt();
+    final pendingUpdates = _gradeService.getPendingUpdates();
+    final pendingLossIds = pendingUpdates
         .where((u) => u.isCurrencyLoss)
         .map((u) => u.instructorId)
         .toSet();
+    final pendingMamlCount = MamlScanService().pendingRecords().length;
+    final pendingTotal = pendingUpdates.length + pendingMamlCount;
 
-    // Filter
-    final filtered = _filterGo == null
-        ? rows
-        : rows.where((r) => r.go == _filterGo).toList();
+    // Calcolo stato GO / scadenza / motivi per ciascun istruttore.
+    final rows = _instructors.map<CurrencyRowData>((instr) {
+      final teachH = _gradeService.getTeachingHoursRollingYear(instr.id);
+      final profH = _gradeService.getProfessionalUpdateHoursLast2Years(instr.id);
+      final grace = _gradeService.ojtGrace(instr, now: now);
+      final goT = grace.teach || teachH >= 6;
+      final goP = grace.prof || profH >= 35;
+      final goDaa = instr.daaExpiry == null ||
+          instr.goOverride ||
+          instr.daaExpiry!.isAfter(now);
+      final mtoeOk = GradeService.mtoeAcked(instr, amend);
+      final go = _gradeService.isGo(instr, now: now);
+      // "In scadenza": oggi GO ma NO-GO tra expiringSoonDays giorni.
+      final ev = _gradeService.currencyEvents(instr.id);
+      final expiring = go &&
+          !goOn(
+            DateTime(now.year, now.month, now.day + expiringSoonDays),
+            teach: ev.teach,
+            prof: ev.prof,
+            user: instr,
+            lastOjt: _gradeService.lastOjtDate(instr.id),
+          );
+      final bucket = priorityBucket(
+        go: go,
+        lossValidated: instr.currencyLostAt != null,
+        expiringSoon: expiring,
+      );
+      return CurrencyRowData(
+        instr: instr,
+        teachH: teachH,
+        profH: profH,
+        goT: goT,
+        goP: goP,
+        goDaa: goDaa,
+        mtoeAcked: mtoeOk,
+        go: go,
+        expiringSoon: expiring,
+        lossPending: pendingLossIds.contains(instr.id),
+        bucket: bucket,
+        amendmentNumber: amendNum,
+      );
+    }).toList();
 
-    // Sort
+    final goCount = rows.where((r) => r.go).length;
+    final noGoCount = rows.length - goCount;
+    final expiringCount = rows.where((r) => r.expiringSoon).length;
+    final ojtCount = rows.where((r) => r.instr.goOverride).length;
+    final daaExpiredCount = rows.where((r) => r.go && !r.goDaa).length;
+    final activeCount = rows.where((r) => r.instr.isActive).length;
+    final attentionAllCount = rows.where((r) => r.needsAttention).length;
+    final goPct = rows.isEmpty ? 0 : (goCount / rows.length * 100).round();
+
+    final q = _search.trim().toLowerCase();
+    bool matchesSearch(CurrencyRowData r) {
+      if (q.isEmpty) return true;
+      final u = r.instr;
+      return '${u.cognome} ${u.nome} ${u.mamlNumber ?? ''} ${u.username ?? ''}'
+          .toLowerCase()
+          .contains(q);
+    }
+
+    final searched = rows.where(matchesSearch).toList();
+    final filtered = searched.where((r) => switch (_filter) {
+      _CurrencyFilter.all => true,
+      _CurrencyFilter.go => r.go,
+      _CurrencyFilter.noGo => !r.go,
+      _CurrencyFilter.expiring => r.expiringSoon,
+      _CurrencyFilter.ojt => r.instr.goOverride,
+      _CurrencyFilter.daaM10 => r.go && !r.goDaa,
+      _CurrencyFilter.attention => r.needsAttention,
+    }).toList();
+
     filtered.sort((a, b) => switch (_sortMode) {
       _SortMode.priority => a.bucket != b.bucket
           ? a.bucket.compareTo(b.bucket)
           : a.instr.cognome.compareTo(b.instr.cognome),
-      _SortMode.name    => a.instr.cognome.compareTo(b.instr.cognome),
-      _SortMode.goFirst => b.go ? 1 : (a.go ? -1 : a.instr.cognome.compareTo(b.instr.cognome)),
-      _SortMode.noGoFirst => a.go ? 1 : (b.go ? -1 : a.instr.cognome.compareTo(b.instr.cognome)),
-      _SortMode.teachH  => b.teachH.compareTo(a.teachH),
-      _SortMode.profH   => b.profH.compareTo(a.profH),
+      _SortMode.name => a.instr.cognome.compareTo(b.instr.cognome),
+      _SortMode.goFirst => b.go
+          ? 1
+          : (a.go ? -1 : a.instr.cognome.compareTo(b.instr.cognome)),
+      _SortMode.noGoFirst => a.go
+          ? 1
+          : (b.go ? -1 : a.instr.cognome.compareTo(b.instr.cognome)),
+      _SortMode.teachH => b.teachH.compareTo(a.teachH),
+      _SortMode.profH => b.profH.compareTo(a.profH),
     });
 
-    final goCount   = rows.where((r) => r.go).length;
-    final noGoCount = rows.length - goCount;
+    final attentionGroups = groupAttentionRows(searched);
+    final attentionShownCount =
+        attentionGroups.fold<int>(0, (s, g) => s + g.items.length);
+    final attentionBadgeTotal = pendingTotal + attentionShownCount;
+    final hasActiveFilters = _filter != _CurrencyFilter.all || q.isNotEmpty;
 
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-        child: Row(children: [
-          Text('Stati di servizio (${_instructors.length})',
-              style: Theme.of(context).textTheme.titleLarge),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _publishAmendment,
-            icon: const Icon(Icons.menu_book, size: 16),
-            label: const Text('Emendamento MTOE', style: TextStyle(fontSize: 12)),
-            style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-          ),
-          const SizedBox(width: 8),
-          ElevatedButton.icon(
-            onPressed: _addGroupUpdate,
-            icon: const Icon(Icons.groups, size: 16),
-            label: const Text('Aggiornamento di gruppo', style: TextStyle(fontSize: 12)),
-            style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
-          ),
-          const SizedBox(width: 8),
-          IconButton(
-              icon: const Icon(Icons.refresh, color: kTextDim),
-              onPressed: _reload),
-        ]),
-      ),
-      // Filters + Sort bar
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-        child: Row(children: [
-          // GO filter chips
-          _filterChip('Tutti', _filterGo == null, kTextDim,
-              () => setState(() => _filterGo = null)),
-          const SizedBox(width: 6),
-          _filterChip('GO ($goCount)', _filterGo == true, kAccent,
-              () => setState(() => _filterGo = true)),
-          const SizedBox(width: 6),
-          _filterChip('NO-GO ($noGoCount)', _filterGo == false, kError,
-              () => setState(() => _filterGo = false)),
-          const Spacer(),
-          IconButton(
-            icon: Icon(_gridView ? Icons.view_list : Icons.grid_view,
-                color: kTextDim, size: 20),
-            tooltip: _gridView ? 'Vista elenco' : 'Vista a quadrati',
-            onPressed: () => setState(() => _gridView = !_gridView),
-          ),
-          // Sort menu
-          PopupMenuButton<_SortMode>(
-            color: kSurface,
-            tooltip: 'Ordina',
-            icon: const Icon(Icons.sort, color: kTextDim, size: 20),
-            onSelected: (m) => setState(() => _sortMode = m),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: _SortMode.priority, child: Text('Priorità', style: TextStyle(color: kText))),
-              PopupMenuItem(value: _SortMode.name,     child: Text('A-Z', style: TextStyle(color: kText))),
-              PopupMenuItem(value: _SortMode.goFirst,  child: Text('GO prima', style: TextStyle(color: kText))),
-              PopupMenuItem(value: _SortMode.noGoFirst,child: Text('NO-GO prima', style: TextStyle(color: kText))),
-              PopupMenuItem(value: _SortMode.teachH,   child: Text('Ore lezione ↓', style: TextStyle(color: kText))),
-              PopupMenuItem(value: _SortMode.profH,    child: Text('Ore aggiorn. ↓', style: TextStyle(color: kText))),
-            ],
-          ),
-        ]),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text(
-            "GO se: ≥6h insegnamento (365gg) E ≥35h aggiorn. prof. (2 anni). L'affiancamento bypassa entrambi e decade automaticamente al raggiungimento di entrambi i requisiti.",
-            style: TextStyle(color: kTextDim, fontSize: 11),
-          ),
-          const SizedBox(height: 6),
-          Wrap(spacing: 14, runSpacing: 4, children: [
-            _legendDot(kError, 'NO-GO, perdita da validare'),
-            _legendDot(kWarning, 'GO in scadenza (entro $expiringSoonDays gg)'),
-            _legendDot(kAccent, 'GO'),
-            _legendDot(kError.withOpacity(0.4), 'NO-GO, perdita validata'),
-          ]),
-        ]),
-      ),
-      _PendingUpdatesSection(
-        gradeService: _gradeService,
-        notifService: _notifService,
-        userService: _userService,
-        onChanged: _load, // cache già aggiornata: niente rete
-      ),
-      _PendingMamlSection(
-        userService: _userService,
-        adminId: ref.read(authProvider).currentUser?.id ?? '',
-      ),
-      Expanded(
-        child: Builder(builder: (context) {
-          final theoryH  = _confirmedHoursMap(true);
-          final practiceH = _confirmedHoursMap(false);
-          if (_gridView) {
-            return GridView.builder(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 130,
-                childAspectRatio: 1.0,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-              ),
-              itemCount: filtered.length,
-              itemBuilder: (_, i) =>
-                  _gridTile(filtered[i], pendingLossIds.contains(filtered[i].instr.id)),
-            );
+    final pendingSub = pendingTotal == 0
+        ? 'Tutto in ordine'
+        : [
+            if (pendingUpdates.isNotEmpty) '${pendingUpdates.length} agg.',
+            if (pendingMamlCount > 0) '$pendingMamlCount MAML',
+          ].join(' · ');
+
+    return LayoutBuilder(builder: (context, box) {
+      final wideDesktop = box.maxWidth >= 1080;
+      final wideKpi = box.maxWidth >= 780;
+
+      void focusAttention() {
+        setState(() {
+          if (wideDesktop) {
+            _showAttentionPanel = true;
+          } else {
+            _narrowAttentionTab = true;
           }
-          return ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          itemCount: filtered.length,
-          itemBuilder: (_, i) {
-            final r      = filtered[i];
-            final instr  = r.instr;
-            final teachH = r.teachH;
-            final profH  = r.profH;
-            final goT    = r.goT;
-            final goP    = r.goP;
-            final go     = r.go;
-            final goDaa  = r.goDaa;
+        });
+      }
 
-            return Card(
-              color: kCard,
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-                side: BorderSide(
-                    color: go
-                        ? kAccent.withOpacity(0.2)
-                        : kError.withOpacity(0.2)),
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _showDetail(instr),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  child: Row(children: [
-                    _goBadge(go),
-                    const SizedBox(width: 14),
-                    // Nome
-                    SizedBox(
-                      width: 200,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(instr.fullName,
-                              style: const TextStyle(color: kText,
-                                  fontSize: 13, fontWeight: FontWeight.w600)),
-                          if (instr.goOverride)
-                            Text(
-                              AppUser.ojtKindLabel(instr.ojtKind) ??
-                                  'GO (affiancamento)',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: kWarning, fontSize: 10),
-                            )
-                          else if (instr.currencyLostAt != null)
-                            Text(
-                              'Currency persa ${DateFormat('dd/MM/yy').format(instr.currencyLostAt!)}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: kError, fontSize: 10),
-                            ),
-                        ],
+      final kpiCards = [
+        CurrencyKpiCard(
+          title: 'Da validare',
+          subtitle: pendingSub,
+          value: '$pendingTotal',
+          icon: Icons.pending_actions,
+          accent: pendingTotal > 0 ? kWarning : kTextDim,
+          selected: (!wideDesktop && _narrowAttentionTab) ||
+              (wideDesktop && _showAttentionPanel && pendingTotal > 0),
+          onTap: focusAttention,
+        ),
+        CurrencyKpiCard(
+          title: 'Attenzione',
+          subtitle: '$noGoCount NO-GO · $expiringCount in scad.',
+          value: '$attentionAllCount',
+          icon: Icons.warning_amber_rounded,
+          accent: noGoCount > 0
+              ? kError
+              : (expiringCount > 0 || daaExpiredCount > 0 ? kWarning : kAccent),
+          selected: _filter == _CurrencyFilter.attention,
+          onTap: () => setState(() {
+            _filter = _filter == _CurrencyFilter.attention
+                ? _CurrencyFilter.all
+                : _CurrencyFilter.attention;
+            if (wideDesktop) {
+              _showAttentionPanel = true;
+            } else {
+              _narrowAttentionTab = _filter == _CurrencyFilter.attention;
+            }
+          }),
+        ),
+        CurrencyKpiCard(
+          title: 'GO operativi',
+          subtitle: ojtCount > 0 ? '$goPct% · $ojtCount aff.' : '$goPct% del totale',
+          value: '$goCount',
+          icon: Icons.check_circle_outline,
+          accent: kAccent,
+          selected: _filter == _CurrencyFilter.go,
+          onTap: () => setState(() {
+            _filter = _filter == _CurrencyFilter.go
+                ? _CurrencyFilter.all
+                : _CurrencyFilter.go;
+            _narrowAttentionTab = false;
+          }),
+        ),
+        CurrencyKpiCard(
+          title: 'Istruttori',
+          subtitle: '$activeCount attivi',
+          value: '${rows.length}',
+          icon: Icons.groups_outlined,
+          accent: kPrimary,
+          selected: _filter == _CurrencyFilter.all && q.isEmpty,
+          onTap: () => setState(() {
+            _filter = _CurrencyFilter.all;
+            _search = '';
+            _searchCtrl.clear();
+            _narrowAttentionTab = false;
+          }),
+        ),
+      ];
+
+      Widget kpiRow(List<Widget> cards) => IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < cards.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: cards[i]),
+                ],
+              ],
+            ),
+          );
+
+      final theoryH = _gridView ? const <String, int>{} : _confirmedHoursMap(true);
+      final practiceH = _gridView ? const <String, int>{} : _confirmedHoursMap(false);
+
+      final leftPanel = _buildInstructorsPanel(
+        filtered: filtered,
+        total: rows.length,
+        hasActiveFilters: hasActiveFilters,
+        wideDesktop: wideDesktop,
+        attentionBadgeTotal: attentionBadgeTotal,
+        theoryH: theoryH,
+        practiceH: practiceH,
+        amend: amend,
+      );
+
+      final rightPanel = _buildAttentionSidePanel(
+        groups: attentionGroups,
+        pendingTotal: pendingTotal,
+        attentionCount: attentionShownCount,
+        noGoCount: searched.where((r) => !r.go).length,
+        expiringCount: searched.where((r) => r.expiringSoon).length,
+        collapsible: wideDesktop,
+      );
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ── Testata pagina ───────────────────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 10),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Stati di servizio',
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    _miniStat('Lez. 365gg',
-                        goT && teachH < 6 ? 'AFF.' : '${teachH.toStringAsFixed(0)}h / 6h',
-                        goT),
-                    const SizedBox(width: 16),
-                    _miniStat('Aggiorn. 2 anni',
-                        goP && profH < 35 ? 'AFF.' : '${profH.toStringAsFixed(0)}h / 35h',
-                        goP),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Wrap(spacing: 4, runSpacing: 4, children: [
+                    const SizedBox(width: 6),
+                    const Tooltip(
+                      message:
+                          'GO se: ≥6 h insegnamento (ultimi 365 gg) e ≥35 h '
+                          'aggiornamento professionale (ultimi 2 anni), più presa '
+                          'visione dell\'ultimo emendamento MTOE.\n'
+                          'L\'affiancamento copre 1 anno per le 6 h e 2 anni per '
+                          'le 35 h. DAAA incide solo sul Modulo 10.',
+                      child: Icon(Icons.info_outline, size: 17, color: kTextDim),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _publishAmendment,
+                      icon: const Icon(Icons.menu_book, size: 15),
+                      label: const Text('Emendamento MTOE',
+                          style: TextStyle(fontSize: 12)),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kText,
+                        side: const BorderSide(color: kBorder),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: _addGroupUpdate,
+                      icon: const Icon(Icons.groups, size: 15),
+                      label: const Text('Aggiornamento di gruppo',
+                          style: TextStyle(fontSize: 12)),
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Ricarica',
+                      icon: const Icon(Icons.refresh, color: kTextDim),
+                      onPressed: _reload,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // ── Striscia KPI cliccabili (modello AVES Tecnici) ──────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+            child: wideKpi
+                ? kpiRow(kpiCards)
+                : Column(
+                    children: [
+                      kpiRow(kpiCards.sublist(0, 2)),
+                      const SizedBox(height: 8),
+                      kpiRow(kpiCards.sublist(2)),
+                    ],
+                  ),
+          ),
+
+          // ── Barra ricerca e filtri rapidi ────────────────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: wideDesktop ? 250 : 220,
+                  child: TextField(
+                    controller: _searchCtrl,
+                    onChanged: (v) => setState(() => _search = v),
+                    style: const TextStyle(color: kText, fontSize: 12),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 8),
+                      hintText: 'Cerca cognome, nome o MAML…',
+                      prefixIcon:
+                          const Icon(Icons.search, size: 17, color: kTextDim),
+                      prefixIconConstraints:
+                          const BoxConstraints(minWidth: 34, minHeight: 34),
+                      suffixIcon: _search.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear,
+                                  size: 15, color: kTextDim),
+                              onPressed: () {
+                                _searchCtrl.clear();
+                                setState(() => _search = '');
+                              },
+                            ),
+                    ),
+                  ),
+                ),
+                CurrencyFilterPill(
+                  label: 'Tutti (${rows.length})',
+                  selected: _filter == _CurrencyFilter.all,
+                  color: kPrimary,
+                  onTap: () => setState(() => _filter = _CurrencyFilter.all),
+                ),
+                CurrencyFilterPill(
+                  label: 'NO-GO ($noGoCount)',
+                  selected: _filter == _CurrencyFilter.noGo,
+                  color: kError,
+                  onTap: () => setState(() {
+                    _filter = _filter == _CurrencyFilter.noGo
+                        ? _CurrencyFilter.all
+                        : _CurrencyFilter.noGo;
+                  }),
+                ),
+                CurrencyFilterPill(
+                  label: 'In scadenza ($expiringCount)',
+                  selected: _filter == _CurrencyFilter.expiring,
+                  color: kWarning,
+                  onTap: () => setState(() {
+                    _filter = _filter == _CurrencyFilter.expiring
+                        ? _CurrencyFilter.all
+                        : _CurrencyFilter.expiring;
+                  }),
+                ),
+                CurrencyFilterPill(
+                  label: 'GO ($goCount)',
+                  selected: _filter == _CurrencyFilter.go,
+                  color: kAccent,
+                  onTap: () => setState(() {
+                    _filter = _filter == _CurrencyFilter.go
+                        ? _CurrencyFilter.all
+                        : _CurrencyFilter.go;
+                  }),
+                ),
+                if (ojtCount > 0)
+                  CurrencyFilterPill(
+                    label: 'Affiancamento ($ojtCount)',
+                    selected: _filter == _CurrencyFilter.ojt,
+                    color: kPrimary,
+                    onTap: () => setState(() {
+                      _filter = _filter == _CurrencyFilter.ojt
+                          ? _CurrencyFilter.all
+                          : _CurrencyFilter.ojt;
+                    }),
+                  ),
+                if (daaExpiredCount > 0)
+                  CurrencyFilterPill(
+                    label: 'DAAA M10 ($daaExpiredCount)',
+                    selected: _filter == _CurrencyFilter.daaM10,
+                    color: kWarning,
+                    onTap: () => setState(() {
+                      _filter = _filter == _CurrencyFilter.daaM10
+                          ? _CurrencyFilter.all
+                          : _CurrencyFilter.daaM10;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+
+          // ── Selettore pannelli su finestre strette (< 1080 px) ───────────
+          if (!wideDesktop)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _narrowSwitchPill(
+                      label: 'Istruttori (${filtered.length})',
+                      icon: _gridView ? Icons.grid_view : Icons.view_list,
+                      selected: !_narrowAttentionTab,
+                      color: kPrimary,
+                      onTap: () => setState(() => _narrowAttentionTab = false),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _narrowSwitchPill(
+                      label: 'Attenzione ($attentionBadgeTotal)',
+                      icon: Icons.warning_amber_rounded,
+                      selected: _narrowAttentionTab,
+                      color: attentionBadgeTotal > 0 ? kError : kAccent,
+                      onTap: () => setState(() => _narrowAttentionTab = true),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // ── Area principale: due pannelli affiancati su desktop ──────────
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+              child: wideDesktop
+                  ? Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: leftPanel),
+                        if (_showAttentionPanel) ...[
+                          const SizedBox(width: 14),
+                          SizedBox(
+                            width: (box.maxWidth * 0.36).clamp(360.0, 440.0),
+                            child: rightPanel,
+                          ),
+                        ],
+                      ],
+                    )
+                  : (_narrowAttentionTab ? rightPanel : leftPanel),
+            ),
+          ),
+        ],
+      );
+    });
+  }
+
+  Widget _narrowSwitchPill({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required Color color,
+    required VoidCallback onTap,
+  }) =>
+      Material(
+        color: selected ? color.withValues(alpha: 0.2) : kSurface,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? color : kBorder,
+                width: selected ? 1.4 : 1.0,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: selected ? color : kTextDim),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected ? Colors.white : kTextDim,
+                      fontSize: 12,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  /// Pannello sinistro: griglia ad alto contrasto o elenco compatto istruttori.
+  Widget _buildInstructorsPanel({
+    required List<CurrencyRowData> filtered,
+    required int total,
+    required bool hasActiveFilters,
+    required bool wideDesktop,
+    required int attentionBadgeTotal,
+    required Map<String, int> theoryH,
+    required Map<String, int> practiceH,
+    required Map<String, dynamic>? amend,
+  }) {
+    final filterTitle = switch (_filter) {
+      _CurrencyFilter.all => 'Istruttori (${filtered.length})',
+      _CurrencyFilter.go => 'Istruttori GO (${filtered.length})',
+      _CurrencyFilter.noGo => 'Istruttori NO-GO (${filtered.length})',
+      _CurrencyFilter.expiring => 'In scadenza entro $expiringSoonDays gg (${filtered.length})',
+      _CurrencyFilter.ojt => 'In affiancamento (${filtered.length})',
+      _CurrencyFilter.daaM10 => 'DAAA Modulo 10 scaduto (${filtered.length})',
+      _CurrencyFilter.attention => 'Richiedono attenzione (${filtered.length})',
+    };
+
+    return Container(
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        filterTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kText,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 2,
+                        children: [
+                          _legendDot(const Color(0xFF27AE60), 'GO'),
+                          _legendDot(const Color(0xFFE68A1E), 'In scadenza'),
+                          _legendDot(const Color(0xFFDF4040), 'NO-GO'),
+                          _legendDot(kLossMuted, 'Persa validata'),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (hasActiveFilters)
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _filter = _CurrencyFilter.all;
+                      _search = '';
+                      _searchCtrl.clear();
+                    }),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('Azzera', style: TextStyle(fontSize: 11)),
+                  ),
+                IconButton(
+                  icon: Icon(
+                    _gridView ? Icons.view_list : Icons.grid_view,
+                    color: kTextDim,
+                    size: 19,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  tooltip: _gridView ? 'Vista elenco' : 'Vista a quadrati',
+                  onPressed: () => setState(() => _gridView = !_gridView),
+                ),
+                PopupMenuButton<_SortMode>(
+                  color: kCard,
+                  tooltip: 'Ordina',
+                  icon: const Icon(Icons.sort, color: kTextDim, size: 19),
+                  onSelected: (m) => setState(() => _sortMode = m),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: _SortMode.priority,
+                      child: Text('Priorità', style: TextStyle(color: kText)),
+                    ),
+                    PopupMenuItem(
+                      value: _SortMode.name,
+                      child: Text('A–Z', style: TextStyle(color: kText)),
+                    ),
+                    PopupMenuItem(
+                      value: _SortMode.goFirst,
+                      child: Text('GO prima', style: TextStyle(color: kText)),
+                    ),
+                    PopupMenuItem(
+                      value: _SortMode.noGoFirst,
+                      child: Text('NO-GO prima', style: TextStyle(color: kText)),
+                    ),
+                    PopupMenuItem(
+                      value: _SortMode.teachH,
+                      child: Text('Ore lezione ↓', style: TextStyle(color: kText)),
+                    ),
+                    PopupMenuItem(
+                      value: _SortMode.profH,
+                      child: Text('Ore aggiorn. ↓', style: TextStyle(color: kText)),
+                    ),
+                  ],
+                ),
+                if (wideDesktop && !_showAttentionPanel) ...[
+                  const SizedBox(width: 4),
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() => _showAttentionPanel = true),
+                    icon: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 15,
+                      color: attentionBadgeTotal > 0 ? kError : kAccent,
+                    ),
+                    label: Text(
+                      'Attenzione ($attentionBadgeTotal)',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: kText,
+                      side: BorderSide(
+                        color: attentionBadgeTotal > 0
+                            ? kError.withValues(alpha: 0.6)
+                            : kBorder,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: kBorder),
+          Expanded(
+            child: filtered.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        total == 0
+                            ? 'Nessun istruttore presente'
+                            : 'Nessun istruttore corrisponde ai filtri selezionati',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: kTextDim, fontSize: 13),
+                      ),
+                    ),
+                  )
+                : _gridView
+                    ? GridView.builder(
+                        padding: const EdgeInsets.all(12),
+                        gridDelegate:
+                            const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 126,
+                          childAspectRatio: 0.94,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
+                        itemCount: filtered.length,
+                        itemBuilder: (_, i) => CurrencyStatusGridTile(
+                          row: filtered[i],
+                          onTap: () => _showDetail(filtered[i].instr),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.all(12),
+                        itemCount: filtered.length,
+                        itemBuilder: (_, i) => _instructorListRow(
+                          filtered[i],
+                          theoryH: theoryH,
+                          practiceH: practiceH,
+                          amend: amend,
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Pannello destro: code di validazione + NO-GO e in scadenza raggruppati per motivo.
+  Widget _buildAttentionSidePanel({
+    required List<AttentionGroup> groups,
+    required int pendingTotal,
+    required int attentionCount,
+    required int noGoCount,
+    required int expiringCount,
+    required bool collapsible,
+  }) {
+    final totalBadge = pendingTotal + attentionCount;
+    final hasUrgent = groups.any((g) => g.severity < 2);
+    final headerColor =
+        noGoCount > 0 || pendingTotal > 0 ? kError : (expiringCount > 0 ? kWarning : kAccent);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: totalBadge > 0
+              ? headerColor.withValues(alpha: 0.4)
+              : kBorder,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: headerColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    totalBadge > 0
+                        ? Icons.warning_amber_rounded
+                        : Icons.verified_outlined,
+                    size: 17,
+                    color: headerColor,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Richiedono attenzione',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: kText,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: headerColor,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '$totalBadge',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        totalBadge == 0
+                            ? 'Nessuna validazione pendente · tutti GO'
+                            : 'Raggruppati per motivo · più numerosi prima',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kTextDim, fontSize: 10.5),
+                      ),
+                    ],
+                  ),
+                ),
+                if (collapsible)
+                  IconButton(
+                    icon: const Icon(Icons.chevron_right,
+                        color: kTextDim, size: 19),
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Nascondi pannello attenzione',
+                    onPressed: () =>
+                        setState(() => _showAttentionPanel = false),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: kBorder),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(10),
+              children: [
+                _PendingUpdatesSection(
+                  gradeService: _gradeService,
+                  notifService: _notifService,
+                  userService: _userService,
+                  onChanged: _load,
+                ),
+                _PendingMamlSection(
+                  userService: _userService,
+                  adminId: ref.read(authProvider).currentUser?.id ?? '',
+                ),
+                if (groups.isEmpty && pendingTotal == 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.verified_outlined,
+                          size: 36,
+                          color: kAccent.withValues(alpha: 0.75),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Tutti gli istruttori sono operativi',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: kText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Nessuna scadenza imminente e nessuna validazione in attesa.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: kTextDim, fontSize: 11.5),
+                        ),
+                      ],
+                    ),
+                  )
+                else ...[
+                  for (var i = 0; i < groups.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 10),
+                    CurrencyAttentionGroupCard(
+                      key: ValueKey('att_${groups[i].key}'),
+                      group: groups[i],
+                      onSelect: _showDetail,
+                      // Gruppi urgenti e in scadenza sempre aperti; perdite già
+                      // validate collassate se ci sono priorità più alte sopra.
+                      initiallyExpanded: groups[i].severity < 2 || !hasUrgent,
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _instructorListRow(
+    CurrencyRowData r, {
+    required Map<String, int> theoryH,
+    required Map<String, int> practiceH,
+    required Map<String, dynamic>? amend,
+  }) {
+    final instr = r.instr;
+    final teachH = r.teachH;
+    final profH = r.profH;
+    final goT = r.goT;
+    final goP = r.goP;
+    final go = r.go;
+    final goDaa = r.goDaa;
+
+    return Card(
+      color: kCard,
+      margin: const EdgeInsets.only(bottom: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(
+          color: (go ? kAccent : kError).withValues(alpha: 0.25),
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => _showDetail(instr),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              _goBadge(go),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      instr.fullName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kText,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (instr.goOverride)
+                      Text(
+                        AppUser.ojtKindLabel(instr.ojtKind) ??
+                            'GO (affiancamento)',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kWarning, fontSize: 10),
+                      )
+                    else if (instr.currencyLostAt != null)
+                      Text(
+                        'Currency persa ${DateFormat('dd/MM/yy').format(instr.currencyLostAt!)}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kError, fontSize: 10),
+                      ),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
                         _chip('T: ${theoryH[instr.id] ?? 0}h', kPrimary),
                         _chip('P: ${practiceH[instr.id] ?? 0}h', kAccent),
                         if (instr.daaExpiry != null)
@@ -2017,97 +2746,39 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                             'DAAA ${DateFormat('MM/yy').format(instr.daaExpiry!)}',
                             goDaa ? kAccent : kError,
                           ),
-                        if (!GradeService.mtoeAcked(instr, amend))
-                          _chip('Emendamento ${amend!['n']} da vedere', kError),
-                      ]),
+                        if (!r.mtoeAcked && amend != null)
+                          _chip('Emendamento ${amend['n']} da vedere', kMtoePurple),
+                      ],
                     ),
-                    MamlButton(
-                      userId: instr.id,
-                      name: instr.fullName,
-                      canPrint: true,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add_circle_outline,
-                          color: kPrimary, size: 20),
-                      tooltip: 'Aggiungi ore',
-                      onPressed: () => _addUpdate(instr),
-                    ),
-                    const Icon(Icons.chevron_right, color: kTextDim, size: 18),
-                  ]),
+                  ],
                 ),
               ),
-            );
-          },
-        );
-        }),
-      ),
-    ]);
-  }
-
-  Widget _legendDot(Color c, String label) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)),
-      ),
-      const SizedBox(width: 6),
-      Text(label, style: const TextStyle(color: kTextDim, fontSize: 11)),
-    ],
-  );
-
-  /// Tile della vista a quadrati; colore per priorità (0 NO-GO da validare,
-  /// 1 GO in scadenza, 2 GO, 3 NO-GO con perdita validata).
-  Widget _gridTile(_Row r, bool lossPending) {
-    final instr = r.instr;
-    final c = switch (r.bucket) {
-      0 => kError,
-      1 => kWarning,
-      2 => kAccent,
-      _ => kError.withOpacity(0.45),
-    };
-    final sub = lossPending
-        ? 'perdita da validare'
-        : instr.goOverride
-            ? (AppUser.ojtKindLabel(instr.ojtKind) ?? 'Affiancamento')
-            : instr.currencyLostAt != null
-                ? 'persa ${DateFormat('dd/MM/yy').format(instr.currencyLostAt!)}'
-                : '${r.teachH.toStringAsFixed(0)}h · ${r.profH.toStringAsFixed(0)}h';
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => _showDetail(instr),
-      child: Card(
-        color: c.withOpacity(0.12),
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(color: c, width: 1.5),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(r.go ? Icons.check_circle : Icons.cancel, color: c, size: 20),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(instr.nome,
-                    maxLines: 1, style: const TextStyle(color: kText, fontSize: 13)),
+              const SizedBox(width: 10),
+              _miniStat(
+                'Lez. 365gg',
+                goT && teachH < 6 ? 'AFF.' : '${teachH.toStringAsFixed(0)}/6h',
+                goT,
               ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(instr.cognome,
-                    maxLines: 1,
-                    style: const TextStyle(
-                        color: kText, fontSize: 14, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 12),
+              _miniStat(
+                'Agg. 2 anni',
+                goP && profH < 35 ? 'AFF.' : '${profH.toStringAsFixed(0)}/35h',
+                goP,
               ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(sub, maxLines: 1, style: TextStyle(color: c, fontSize: 10)),
+              const SizedBox(width: 6),
+              MamlButton(
+                userId: instr.id,
+                name: instr.fullName,
+                canPrint: true,
               ),
+              IconButton(
+                icon: const Icon(Icons.add_circle_outline,
+                    color: kPrimary, size: 19),
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Aggiungi ore',
+                onPressed: () => _addUpdate(instr),
+              ),
+              const Icon(Icons.chevron_right, color: kTextDim, size: 18),
             ],
           ),
         ),
@@ -2115,49 +2786,47 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     );
   }
 
+  Widget _legendDot(Color c, String label) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration:
+                BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kTextDim, fontSize: 10),
+            ),
+          ),
+        ],
+      );
+
   Widget _miniStat(String label, String val, bool ok) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(label, style: const TextStyle(color: kTextDim, fontSize: 10)),
-      Text(val,
-          style: TextStyle(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(color: kTextDim, fontSize: 10)),
+          Text(
+            val,
+            style: TextStyle(
               color: ok ? kAccent : kError,
               fontSize: 12,
-              fontWeight: FontWeight.bold)),
-    ],
-  );
-
-  Widget _filterChip(String label, bool selected, Color color, VoidCallback onTap) =>
-      GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: selected ? color.withOpacity(0.15) : kSurface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: selected ? color : kBorder),
+              fontWeight: FontWeight.bold,
+            ),
           ),
-          child: Text(label,
-              style: TextStyle(
-                  color: selected ? color : kTextDim,
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.bold : FontWeight.normal)),
-        ),
+        ],
       );
 }
 
-enum _SortMode { priority, name, goFirst, noGoFirst, teachH, profH }
+enum _CurrencyFilter { all, noGo, expiring, go, ojt, daaM10, attention }
 
-typedef _Row = ({
-  AppUser instr,
-  double teachH,
-  double profH,
-  bool goT,
-  bool goP,
-  bool goDaa,
-  bool go,
-  int bucket,
-});
+enum _SortMode { priority, name, goFirst, noGoFirst, teachH, profH }
 
 class _PendingUpdatesSection extends StatefulWidget {
   final GradeService gradeService;
@@ -2207,6 +2876,110 @@ class _PendingUpdatesSectionState extends State<_PendingUpdatesSection> {
     if (mounted) setState(() => _cooldown = false);
   }
 
+  Widget _pendingRow(InstructorUpdate u, bool locked) {
+    final instr = userService.findById(u.instructorId);
+    final subtitle = u.isCurrencyLoss
+        ? 'Perdita currency · ${DateFormat('dd/MM/yyyy').format(u.date)}'
+        : '${u.description} · ${u.hours.toStringAsFixed(0)}h · ${DateFormat('dd/MM/yyyy').format(u.date)}';
+
+    final actions = _busyId == u.id
+        ? const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          )
+        : Wrap(
+            spacing: 4,
+            children: [
+              TextButton(
+                onPressed: locked
+                    ? null
+                    : () => _run(u, () async {
+                          if (u.isCurrencyLoss) {
+                            await CurrencyLossService().validate(u);
+                          } else {
+                            await gradeService.approveUpdate(u.id, u.instructorId);
+                            await notifService.notifyUpdateApproved(
+                              instructorId: u.instructorId,
+                              description: u.description,
+                            );
+                          }
+                        }),
+                style: TextButton.styleFrom(
+                  foregroundColor: kAccent,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+                child: Text(
+                  u.isCurrencyLoss ? 'Valida' : 'Approva',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed: locked
+                    ? null
+                    : () => _run(u, () async {
+                          if (u.isCurrencyLoss) {
+                            await CurrencyLossService().reject(u);
+                          } else {
+                            await gradeService.deleteUpdate(u.id, u.instructorId);
+                          }
+                        }),
+                style: TextButton.styleFrom(
+                  foregroundColor: kError,
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                ),
+                child: const Text('Rifiuta', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 7, 8, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                u.isCurrencyLoss ? Icons.gavel_outlined : Icons.update,
+                color: u.isCurrencyLoss ? kError : kWarning,
+                size: 15,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  instr?.fullName ?? u.instructorId,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kText,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 23, top: 2),
+            child: Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kTextDim, fontSize: 10.5),
+            ),
+          ),
+          Align(alignment: Alignment.centerRight, child: actions),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pending = gradeService.getPendingUpdates();
@@ -2214,109 +2987,58 @@ class _PendingUpdatesSectionState extends State<_PendingUpdatesSection> {
     final locked = _busyId != null || _cooldown;
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: kWarning.withOpacity(0.07),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: kWarning.withOpacity(0.3)),
+        color: kWarning.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kWarning.withValues(alpha: 0.4)),
       ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-            child: Row(children: [
-              const Icon(Icons.pending_actions, color: kWarning, size: 16),
-              const SizedBox(width: 6),
-              Text(
-                'Aggiornamenti in attesa di validazione (${pending.length})',
-                style: const TextStyle(color: kWarning, fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-            ]),
-          ),
-          const Divider(color: kBorder, height: 1),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 240),
-            child: SingleChildScrollView(
-              child: Column(children: pending.map((u) {
-            final instr = userService.findById(u.instructorId);
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(children: [
-                const Icon(Icons.update, color: kWarning, size: 16),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        instr?.fullName ?? u.instructorId,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: kText, fontSize: 12, fontWeight: FontWeight.w600),
-                      ),
-                      Text(
-                        u.isCurrencyLoss
-                            ? 'Perdita currency · ${DateFormat('dd/MM/yyyy').format(u.date)}'
-                            : '${u.description} · ${u.hours.toStringAsFixed(0)}h · ${DateFormat('dd/MM/yyyy').format(u.date)}',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: kTextDim, fontSize: 11),
-                      ),
-                    ],
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            color: kWarning.withValues(alpha: 0.14),
+            child: Row(
+              children: [
+                const Icon(Icons.pending_actions, color: kWarning, size: 15),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Aggiornamenti da validare',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                if (_busyId == u.id)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 22, vertical: 6),
-                    child: SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                else ...[
-                  TextButton(
-                    onPressed: locked
-                        ? null
-                        : () => _run(u, () async {
-                              if (u.isCurrencyLoss) {
-                                await CurrencyLossService().validate(u);
-                              } else {
-                                await gradeService.approveUpdate(u.id, u.instructorId);
-                                await notifService.notifyUpdateApproved(
-                                  instructorId: u.instructorId,
-                                  description: u.description,
-                                );
-                              }
-                            }),
-                    style: TextButton.styleFrom(
-                      foregroundColor: kAccent,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    ),
-                    child: Text(u.isCurrencyLoss ? 'Valida' : 'Approva',
-                        style: const TextStyle(fontSize: 11)),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: kWarning,
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                  TextButton(
-                    onPressed: locked
-                        ? null
-                        : () => _run(u, () async {
-                              if (u.isCurrencyLoss) {
-                                await CurrencyLossService().reject(u);
-                              } else {
-                                await gradeService.deleteUpdate(u.id, u.instructorId);
-                              }
-                            }),
-                    style: TextButton.styleFrom(
-                      foregroundColor: kError,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Text(
+                    '${pending.length}',
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
                     ),
-                    child: const Text('Rifiuta', style: TextStyle(fontSize: 11)),
                   ),
-                ],
-              ]),
-            );
-          }).toList()),
+                ),
+              ],
             ),
           ),
+          const Divider(color: kBorder, height: 1),
+          for (var i = 0; i < pending.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: kBorder.withValues(alpha: 0.55)),
+            _pendingRow(pending[i], locked),
+          ],
         ],
       ),
     );
@@ -2396,59 +3118,67 @@ class _PendingMamlSectionState extends State<_PendingMamlSection> {
       final pending = _service.pendingRecords();
       if (pending.isEmpty) return const SizedBox.shrink();
       return Container(
-        margin: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+        margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
-          color: kWarning.withValues(alpha: 0.07),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kWarning.withValues(alpha: 0.3)),
+          color: kWarning.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: kWarning.withValues(alpha: 0.4)),
         ),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              color: kWarning.withValues(alpha: 0.14),
               child: Row(children: [
-                const Icon(Icons.badge_outlined, color: kWarning, size: 16),
-                const SizedBox(width: 6),
-                Text(
-                  'Scansioni MAML da verificare (${pending.length})',
-                  style: const TextStyle(
-                      color: kWarning, fontSize: 12, fontWeight: FontWeight.bold),
+                const Icon(Icons.badge_outlined, color: kWarning, size: 15),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Scansioni MAML da verificare',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: kText,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: kWarning,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${pending.length}',
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
               ]),
             ),
             const Divider(color: kBorder, height: 1),
-            for (final rec in pending) ...[
+            for (var i = 0; i < pending.length; i++) ...[
+              if (i > 0)
+                Divider(height: 1, color: kBorder.withValues(alpha: 0.55)),
               Builder(builder: (context) {
+                final rec = pending[i];
                 final uid = rec['id'] as String;
                 final file = rec['pending'] as Map;
                 final name = widget.userService.findById(uid)?.fullName ?? uid;
                 final at = DateTime.tryParse(file['at'] as String? ?? '');
                 final busy = _busyId != null;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(children: [
-                    const Icon(Icons.badge_outlined, color: kWarning, size: 16),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            name,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: kText, fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                          if (at != null)
-                            Text(
-                              'Caricata il ${DateFormat('dd/MM/yyyy').format(at)}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kTextDim, fontSize: 11),
-                            ),
-                        ],
-                      ),
-                    ),
+
+                final buttons = Wrap(
+                  spacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
                     TextButton(
                       onPressed: busy
                           ? null
@@ -2460,16 +3190,20 @@ class _PendingMamlSectionState extends State<_PendingMamlSection> {
                               ),
                       style: TextButton.styleFrom(
                         foregroundColor: kPrimary,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
                       ),
-                      child: const Text('Visualizza', style: TextStyle(fontSize: 11)),
+                      child: const Text('Visualizza',
+                          style: TextStyle(fontSize: 11)),
                     ),
                     if (_busyId == uid)
                       const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                         child: SizedBox(
-                          width: 16,
-                          height: 16,
+                          width: 15,
+                          height: 15,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
@@ -2481,20 +3215,67 @@ class _PendingMamlSectionState extends State<_PendingMamlSection> {
                                 uid, () => _service.approve(uid, widget.adminId)),
                         style: TextButton.styleFrom(
                           foregroundColor: kAccent,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
                         ),
-                        child: const Text('Approva', style: TextStyle(fontSize: 11)),
+                        child: const Text('Approva',
+                            style: TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w600)),
                       ),
                       TextButton(
                         onPressed: busy ? null : () => _reject(uid),
                         style: TextButton.styleFrom(
                           foregroundColor: kError,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
                         ),
-                        child: const Text('Rifiuta', style: TextStyle(fontSize: 11)),
+                        child: const Text('Rifiuta',
+                            style: TextStyle(fontSize: 11)),
                       ),
                     ],
-                  ]),
+                  ],
+                );
+
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 8, 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.badge_outlined,
+                              color: kWarning, size: 15),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: kText,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (at != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 23, top: 2),
+                          child: Text(
+                            'Caricata il ${DateFormat('dd/MM/yyyy').format(at)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: kTextDim, fontSize: 10.5),
+                          ),
+                        ),
+                      Align(alignment: Alignment.centerRight, child: buttons),
+                    ],
+                  ),
                 );
               }),
             ],

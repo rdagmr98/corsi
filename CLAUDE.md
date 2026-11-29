@@ -80,6 +80,7 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 - `lib/screens/shared/kpi_course_tab.dart` riscritto (rail «Analisi», admin e direttore): ambito Tutti i corsi / singolo corso, periodo a semestri o date, 4 tile con barra a fasce, tabella corsi (globale, clic = dettaglio) o moduli (corso), istogramma voti, card questionari. Filtro frequentatori solo sui voti (questionari anonimi).
 - `qu01Pdf`: cella della fascia raggiunta colorata, valore + nota, dettaglio per corso e modulo. Firme EM/QM salvate in `amc.json` `qu01_firme` (mai nel codice).
 - Trappola: `package:intl/intl.dart` esporta una `TextDirection` che nasconde quella di Flutter: importare `show DateFormat`.
+- Stati di servizio a cruscotto (idea di Neon): tile KPI cliccabili come filtri, ricerca, griglia istruttori e da 1080 px pannello «Richiedono attenzione» raggruppato per motivo con Valida/Rifiuta; widget in `lib/screens/master/currency_dashboard_widgets.dart`, test `test/currency_dashboard_test.dart`.
 - Test `test/kpi_qu01_test.dart`, analyze senza errori, test 55/55. Verificato con screenshot su build demo a 1366x768.
 
 ### Sessione 62 (2026-11-29) — vista admin riorganizzata (stesso stile, niente restyling)
