@@ -17,6 +17,9 @@ import '../shared/kpi_course_tab.dart';
 import '../shared/material_tab.dart';
 import '../../services/backup_service.dart';
 import '../../services/course_service.dart';
+import '../../services/gh_db_service.dart';
+import '../../services/grade_service.dart';
+import '../../services/maml_scan_service.dart';
 import '../../utils/file_download.dart';
 import '../../utils/snackbar.dart';
 
@@ -107,16 +110,33 @@ class _MasterShellState extends ConsumerState<MasterShell> {
     );
   }
 
+  // Tre gruppi (corsi, personale, configurazione): il primo di ogni gruppo
+  // ha uno stacco sopra.
   static const _tabs = [
-    (Icons.school, 'Corsi'),
-    (Icons.history, 'Storico'),
-    (Icons.people, 'Utenti'),
-    (Icons.verified_user, 'Stati servizio'),
-    (Icons.insights, 'Analisi'),
-    (Icons.table_chart, 'Tabella AMC'),
-    (Icons.tune, 'Tipi Corso'),
-    (Icons.menu_book, 'Materiale'),
+    (Icons.school, 'Corsi', false),
+    (Icons.history, 'Storico', false),
+    (Icons.insights, 'Analisi', false),
+    (Icons.menu_book, 'Materiale', false),
+    (Icons.people, 'Utenti', true),
+    (Icons.verified_user, 'Stati servizio', false),
+    (Icons.table_chart, 'Tabella AMC', false),
+    (Icons.tune, 'Tipi Corso', true),
   ];
+
+  static final _dbChanged = Listenable.merge(
+      [GhDbService().changes, GhDbService.pendingSaves]);
+
+  /// Cose da fare segnalate sulla voce: reset password chiesti, aggiornamenti
+  /// e MAML da validare.
+  static int _todo(String tab) => switch (tab) {
+        'Utenti' => GhDbService()
+            .users
+            .where((u) => u['password_reset_requested_at'] != null)
+            .length,
+        'Stati servizio' => GradeService().getPendingUpdates().length +
+            MamlScanService().pendingRecords().length,
+        _ => 0,
+      };
 
   void _openNotifications(BuildContext context, String userId) {
     showModalBottomSheet(
@@ -235,12 +255,22 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                 ],
               ),
             ),
-            destinations: _tabs
-                .map((t) => NavigationRailDestination(
-                      icon: Icon(t.$1),
-                      label: Text(t.$2),
-                    ))
-                .toList(),
+            destinations: [
+              for (final (icon, label, gap) in _tabs)
+                NavigationRailDestination(
+                  padding: EdgeInsets.only(top: gap ? 16 : 0),
+                  // Solo il badge si aggiorna dopo un salvataggio o un reload.
+                  icon: ListenableBuilder(
+                    listenable: _dbChanged,
+                    builder: (_, __) {
+                      final n = _todo(label);
+                      return Badge.count(
+                          count: n, isLabelVisible: n > 0, child: Icon(icon));
+                    },
+                  ),
+                  label: Text(label),
+                ),
+            ],
           ),
           const VerticalDivider(width: 1, color: kBorder),
           Expanded(
@@ -248,18 +278,19 @@ class _MasterShellState extends ConsumerState<MasterShell> {
               children: [
                 if (_backup.due) _backupBanner(user?.fullName ?? ''),
                 Expanded(
-                  child: switch (_tab) {
-                    0 => const CoursesTab(),
-                    1 => DirectorLessonsLogTab(
+                  child: switch (_tabs[_tab].$2) {
+                    'Corsi' => const CoursesTab(),
+                    'Storico' => DirectorLessonsLogTab(
                         userId: user?.id ?? '',
                         coursesOverride: _courseService.getAllCourses(),
                       ),
-                    2 => const UsersTab(),
-                    3 => const CurrencyTab(),
-                    4 => const KpiCourseTab(showAllCourses: true),
-                    5 => const AmcTab(),
-                    6 => const CourseTypesTab(),
-                    7 => MaterialTab(tm: user?.isAdminMaster == true ? user : null),
+                    'Utenti' => const UsersTab(),
+                    'Stati servizio' => const CurrencyTab(),
+                    'Analisi' => const KpiCourseTab(showAllCourses: true),
+                    'Tabella AMC' => const AmcTab(),
+                    'Tipi Corso' => const CourseTypesTab(),
+                    'Materiale' =>
+                      MaterialTab(tm: user?.isAdminMaster == true ? user : null),
                     _ => const SizedBox(),
                   },
                 ),
