@@ -242,7 +242,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
           backgroundColor: kCard,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: SizedBox(
-            width: 760,
+            width: wideDialogW(ctx, 760),
             height: MediaQuery.of(ctx).size.height * 0.8,
             child: Column(
               children: [
@@ -388,7 +388,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
             title: Text(isNew ? 'Nuovo modulo' : 'Modifica modulo M${module.displayCode}',
                 style: const TextStyle(color: kText)),
             content: SizedBox(
-              width: 720,
+              width: wideDialogW(ctx, 720),
               height: MediaQuery.of(ctx).size.height * 0.75,
               child: SingleChildScrollView(
                 child: Column(

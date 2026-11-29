@@ -149,7 +149,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
             ],
           ),
           content: SizedBox(
-            width: 560,
+            width: wideDialogW(context, 560),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

@@ -259,7 +259,7 @@ class _QuestionnaireKpiCardState extends State<QuestionnaireKpiCard> {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: kText, fontSize: 16)),
         content: SizedBox(
-          width: 760,
+          width: wideDialogW(context, 760),
           height: 560,
           child: ListView(children: [
             h('Dati per il KPI MTOE-QU-01 (b)'),

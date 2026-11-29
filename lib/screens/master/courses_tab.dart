@@ -107,7 +107,7 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
           title: Text(isNew ? 'Nuovo Corso' : 'Modifica Corso',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: 620,
+            width: wideDialogW(ctx, 620),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -713,7 +713,7 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 1200),
+      constraints: const BoxConstraints(maxWidth: double.infinity),
       child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

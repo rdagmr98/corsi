@@ -477,7 +477,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
           return AlertDialog(
             title: const Text('Stampa conferimenti'),
             content: SizedBox(
-              width: 600,
+              width: wideDialogW(context, 600),
               height: 540,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

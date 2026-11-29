@@ -166,3 +166,7 @@ Widget splitBar(double pT, double pP, {double height = 4}) => ClipRRect(
     }),
   ),
 );
+
+/// Dialog con molto contenuto: su desktop segue la finestra (70%), mai sotto [min]; su telefono lo stringe il dialog stesso.
+double wideDialogW(BuildContext context, double min) =>
+    (MediaQuery.sizeOf(context).width * 0.7).clamp(min, double.infinity);

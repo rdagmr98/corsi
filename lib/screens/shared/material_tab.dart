@@ -163,7 +163,7 @@ class _MaterialTabState extends State<MaterialTab> {
           return Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 900),
+              constraints: const BoxConstraints(maxWidth: double.infinity),
               child: Column(
                 children: [
                   Padding(

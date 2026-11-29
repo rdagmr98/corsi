@@ -201,7 +201,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
           title: const Text('Stampa MTOE-QU-01 (Indicatori di prestazione)',
               style: TextStyle(color: kText, fontSize: 16)),
           content: SizedBox(
-            width: 680,
+            width: wideDialogW(context, 680),
             height: 560,
             child: ListView(children: [
               label('Semestre e anno'),
@@ -425,7 +425,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       return ListView(padding: const EdgeInsets.fromLTRB(24, 20, 24, 32), children: [
         Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1400),
+            constraints: const BoxConstraints(maxWidth: double.infinity),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _header(c),
               const SizedBox(height: 16),
