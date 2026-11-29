@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/course_models.dart';
+import '../../models/reference_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/course_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
-import '../../services/user_service.dart';
 import '../../theme.dart';
+import '../master/course_detail_screen.dart' show instructorsIn;
 
 class DirectorOverviewTab extends ConsumerStatefulWidget {
   final String userId;
@@ -21,7 +22,6 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
   final _courseService = CourseService();
   final _refService = ReferenceService();
   final _scheduleService = ScheduleService();
-  final _userService = UserService();
   List<Course> _courses = [];
   Course? _selected;
 
@@ -120,9 +120,12 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
     final rawP = <int, double>{};
     final subRawT = <String, double>{};
     final subRawP = <String, double>{};
+    final confirmed = _scheduleService
+        .getLessonsForCourse(course.id)
+        .where((l) => l.confirmed)
+        .toList();
     if (typeInfo != null) {
-      for (final l in _scheduleService.getLessonsForCourse(course.id)) {
-        if (!l.confirmed) continue;
+      for (final l in confirmed) {
         if (l.type != 'pratica') {
           rawT[l.moduleNumber] = (rawT[l.moduleNumber] ?? 0) + 1;
           final nc = ScheduleService.normalizeSubCode(l.submoduleCode);
@@ -154,71 +157,67 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header card
+          // Header card: corso, dati PS, avanzamento
           Card(
             color: kCard,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(course.title,
-                            style: const TextStyle(color: kText, fontSize: 18, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 4),
-                        if (typeInfo != null)
-                          Text(typeInfo.name, style: const TextStyle(color: kTextDim, fontSize: 12)),
-                        const SizedBox(height: 8),
-                        Row(
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            Text(course.title,
+                                style: const TextStyle(color: kText, fontSize: 18, fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 4),
+                            if (typeInfo != null)
+                              Text(typeInfo.name, style: const TextStyle(color: kTextDim, fontSize: 12)),
+                            const SizedBox(height: 8),
                             _statusPill(course.courseStatus),
-                            const SizedBox(width: 8),
-                            if (course.startDate != null)
-                              Text('Inizio: ${DateFormat('dd/MM/yyyy').format(course.startDate!)}',
-                                  style: const TextStyle(color: kTextDim, fontSize: 12)),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    children: [
-                      Text('${(progress * 100).clamp(0, 100).toStringAsFixed(0)}%',
-                          style: const TextStyle(color: kPrimary, fontSize: 32, fontWeight: FontWeight.bold)),
-                      const Text('completato', style: TextStyle(color: kTextDim, fontSize: 11)),
+                      ),
+                      Column(
+                        children: [
+                          Text('${(progress * 100).clamp(0, 100).toStringAsFixed(0)}%',
+                              style: const TextStyle(color: kPrimary, fontSize: 32, fontWeight: FontWeight.bold)),
+                          const Text('completato', style: TextStyle(color: kTextDim, fontSize: 11)),
+                        ],
+                      ),
                     ],
+                  ),
+                  const Divider(color: kBorder, height: 28),
+                  _psHeader(course),
+                  const SizedBox(height: 16),
+                  LinearProgressIndicator(
+                    value: progress.clamp(0.0, 1.0),
+                    backgroundColor: kSurface,
+                    color: kPrimary,
+                    minHeight: 6,
+                    borderRadius: BorderRadius.circular(3),
                   ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          _psHeaderCard(course),
-          const SizedBox(height: 12),
-          // Progress bar
-          LinearProgressIndicator(
-            value: progress.clamp(0.0, 1.0),
-            backgroundColor: kSurface,
-            color: kPrimary,
-            minHeight: 6,
-            borderRadius: BorderRadius.circular(3),
-          ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           // Stats row
           Row(
             children: [
               _statCard('Frequentatori', '${course.attendeeIds.length}', Icons.people),
               const SizedBox(width: 12),
-              _statCard('Istruttori', '${_userService.getInstructors().length}', Icons.school),
+              _statCard('Istruttori impiegati', '${instructorsIn(confirmed)}', Icons.school),
               const SizedBox(width: 12),
-              _statCard('Ore teoria', '$totalTheory', Icons.menu_book),
+              _statCard('Ore teoria', '${doneTotalT.toInt()}/$totalTheory', Icons.menu_book),
               const SizedBox(width: 12),
-              _statCard('Ore pratica', '$totalPractical', Icons.handyman),
+              _statCard('Ore pratica', '${doneTotalP.toInt()}/$totalPractical', Icons.handyman),
               const SizedBox(width: 12),
-              _statCard('Ore svolte', '${doneTotal.toInt()}', Icons.check_circle_outline,
+              _statCard('Ore svolte', '${doneTotal.toInt()}/${totalHours.toInt()}', Icons.check_circle_outline,
                   onTap: () => _showHoursDetail(context, doneTotal, doneTotalT, doneTotalP,
                       totalHours, totalTheory.toDouble(), totalPractical.toDouble())),
             ],
@@ -229,55 +228,71 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
             Text('Avanzamento per modulo',
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
-            ...typeInfo.modules.map((m) {
-              double doneT = 0, doneP = 0;
-              for (final sub in m.submodules) {
-                final nc = ScheduleService.normalizeSubCode(sub.code);
-                doneT += (subRawT[nc] ?? 0.0).clamp(0.0, sub.theoryHours.toDouble());
-                doneP += (subRawP[nc] ?? 0.0).clamp(0.0, sub.practicalHours.toDouble());
-              }
-              final total = m.totalHours.toDouble();
-              final done = doneT + doneP;
-              final pT = total > 0 ? doneT / total : 0.0;
-              final pP = total > 0 ? doneP / total : 0.0;
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _showModuleDetail(context, m, doneT, doneP, subRawT, subRawP),
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 52,
-                        child: Text('M${m.displayCode}',
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kTextDim, fontSize: 12)),
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(m.name, style: const TextStyle(color: kText, fontSize: 12)),
-                            const SizedBox(height: 4),
-                            splitBar(pT, pP, height: 4),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 60,
-                        child: Text('${done.toInt()}/${total.toInt()}',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(color: kTextDim, fontSize: 11)),
-                      ),
-                    ],
-                  ),
-                ),
+            LayoutBuilder(builder: (context, box) {
+              final rows = [
+                for (final m in typeInfo.modules) _moduleRow(m, subRawT, subRawP),
+              ];
+              if (box.maxWidth < 1000) return Column(children: rows);
+              final half = (rows.length + 1) ~/ 2;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Column(children: rows.sublist(0, half))),
+                  const SizedBox(width: 32),
+                  Expanded(child: Column(children: rows.sublist(half))),
+                ],
               );
             }),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _moduleRow(ModuleInfo m, Map<String, double> subRawT, Map<String, double> subRawP) {
+    double doneT = 0, doneP = 0;
+    for (final sub in m.submodules) {
+      final nc = ScheduleService.normalizeSubCode(sub.code);
+      doneT += (subRawT[nc] ?? 0.0).clamp(0.0, sub.theoryHours.toDouble());
+      doneP += (subRawP[nc] ?? 0.0).clamp(0.0, sub.practicalHours.toDouble());
+    }
+    final total = m.totalHours.toDouble();
+    final done = doneT + doneP;
+    final pT = total > 0 ? doneT / total : 0.0;
+    final pP = total > 0 ? doneP / total : 0.0;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _showModuleDetail(context, m, doneT, doneP, subRawT, subRawP),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 52,
+              child: Text('M${m.displayCode}',
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextDim, fontSize: 12)),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(m.name, style: const TextStyle(color: kText, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  splitBar(pT, pP, height: 4),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 60,
+              child: Text('${done.toInt()}/${total.toInt()}',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -406,76 +421,54 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
     );
   }
 
-  Widget _psHeaderCard(Course course) {
+  Widget _psHeader(Course course) {
     String fmtDate(DateTime? d) =>
         d != null ? DateFormat('dd/MM/yyyy').format(d) : '—';
-    return Card(
-      color: kCard,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text('Dati corso (Excel PS)',
-                      style: TextStyle(
-                          color: kText,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold),
-                      overflow: TextOverflow.ellipsis),
-                ),
-                TextButton.icon(
-                  onPressed: () => _editPsHeader(course),
-                  icon: const Icon(Icons.edit, size: 14),
-                  label: const Text('Modifica', style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _psLine('DATA INIZIO CORSO', fmtDate(course.startDate)),
-            _psLine('DATA FINE CORSO (PIANIFICATA)', fmtDate(course.endDate)),
-            _psLine(
-              'DURATA',
-              course.durationWeeks != null
-                  ? Course.formatDurationWeeks(course.durationWeeks!)
-                  : '—',
-            ),
-            _psLine(
-              'EVENTUALE RITARDO (N. SETT.)',
-              course.delayWeeks?.toString() ?? '—',
-            ),
-            _psLine(
-              'Aula / classe default',
-              course.resolvedDefaultAula != null
-                  ? 'Aula ${course.resolvedDefaultAula}'
-                  : '—',
-            ),
-          ],
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: 40,
+            runSpacing: 10,
+            children: [
+              _psLine('Inizio corso', fmtDate(course.startDate)),
+              _psLine('Fine pianificata', fmtDate(course.endDate)),
+              _psLine(
+                'Durata',
+                course.durationWeeks != null
+                    ? Course.formatDurationWeeks(course.durationWeeks!)
+                    : '—',
+              ),
+              _psLine('Ritardo (sett.)', course.delayWeeks?.toString() ?? '—'),
+              _psLine(
+                'Aula default',
+                course.resolvedDefaultAula != null
+                    ? 'Aula ${course.resolvedDefaultAula}'
+                    : '—',
+              ),
+            ],
+          ),
         ),
-      ),
+        IconButton(
+          tooltip: 'Modifica dati corso (Excel PS)',
+          icon: const Icon(Icons.edit, size: 16, color: kPrimary),
+          onPressed: () => _editPsHeader(course),
+        ),
+      ],
     );
   }
 
-  Widget _psLine(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 260,
-              child: Text(label,
-                  style: const TextStyle(color: kTextDim, fontSize: 12),
-                  overflow: TextOverflow.ellipsis),
-            ),
-            Expanded(
-              child: Text(value,
-                  style: const TextStyle(color: kText, fontSize: 13),
-                  overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
+  Widget _psLine(String label, String value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(color: kTextDim, fontSize: 11)),
+          const SizedBox(height: 2),
+          Text(value,
+              style: const TextStyle(
+                  color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+        ],
       );
 
   Future<void> _editPsHeader(Course course) async {
