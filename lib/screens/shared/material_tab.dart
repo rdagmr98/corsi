@@ -287,11 +287,8 @@ class _MaterialTabState extends State<MaterialTab> {
           }
           final sel =
               types.firstWhere((t) => t.id == _sel, orElse: () => types.first);
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: double.infinity),
-              child: Column(
+          return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (widget.tm != null)
                     Padding(
@@ -347,9 +344,7 @@ class _MaterialTabState extends State<MaterialTab> {
                   ),
                   Expanded(child: _list(sel)),
                 ],
-              ),
-            ),
-          );
+              );
         },
       );
 }
