@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../models/course_models.dart';
 import '../../models/grade_models.dart';
 import '../../models/reference_models.dart';
@@ -31,7 +31,12 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
   final _refService = ReferenceService();
   final _userService = UserService();
   final _filters = GradeFilters();
-  final _hCtrl = ScrollController();
+  final _vCtrl = ScrollController();
+  final _hHeaderCtrl = ScrollController();
+  final _hBodyCtrl = ScrollController();
+  final _hBarCtrl = ScrollController();
+  bool _syncingH = false;
+  bool _scrolledLeft = false;
 
   List<Course> _courses = [];
   Course? _selected;
@@ -39,13 +44,45 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
   @override
   void initState() {
     super.initState();
+    _hHeaderCtrl.addListener(() => _syncHorizontal(_hHeaderCtrl));
+    _hBodyCtrl.addListener(() => _syncHorizontal(_hBodyCtrl));
+    _hBarCtrl.addListener(() => _syncHorizontal(_hBarCtrl));
     _load();
   }
 
   @override
   void dispose() {
-    _hCtrl.dispose();
+    _vCtrl.dispose();
+    _hHeaderCtrl.dispose();
+    _hBodyCtrl.dispose();
+    _hBarCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncHorizontal(ScrollController src) {
+    if (_syncingH || !src.hasClients) return;
+    _syncingH = true;
+    final offset = src.offset;
+    for (final c in [_hHeaderCtrl, _hBodyCtrl, _hBarCtrl]) {
+      if (c == src || !c.hasClients) continue;
+      final target = offset.clamp(
+        c.position.minScrollExtent,
+        c.position.maxScrollExtent,
+      );
+      if ((c.offset - target).abs() > 0.5) c.jumpTo(target);
+    }
+    final scrolled = offset > 2;
+    if (scrolled != _scrolledLeft && mounted) {
+      setState(() => _scrolledLeft = scrolled);
+    }
+    _syncingH = false;
+  }
+
+  void _resetHorizontalScroll() {
+    for (final c in [_hHeaderCtrl, _hBodyCtrl, _hBarCtrl]) {
+      if (c.hasClients) c.jumpTo(0);
+    }
+    _scrolledLeft = false;
   }
 
   void _load() {
@@ -537,6 +574,84 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
     );
   }
 
+  static const double _headerH = 42;
+  static const double _rowH = 44;
+  static const double _posW = 40;
+  static const double _mediaW = 86;
+  static const double _minModW = 72;
+
+  Widget _header(
+    BuildContext context,
+    Course course,
+    CourseTypeInfo? typeInfo,
+    List<AppUser> attendees,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: _courses.length > 1
+                ? Row(
+                    children: [
+                      Text('Voti', style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: DropdownButton<String>(
+                          value: _selected?.id,
+                          isExpanded: true,
+                          dropdownColor: kSurface,
+                          style: const TextStyle(color: kText, fontSize: 14),
+                          underline: const SizedBox(),
+                          items: _courses
+                              .map((c) => DropdownMenuItem(
+                                    value: c.id,
+                                    child: Text(c.title,
+                                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  ))
+                              .toList(),
+                          onChanged: (id) {
+                            if (id == null || id == _selected?.id) return;
+                            setState(() {
+                              _selected = _courses.firstWhere((c) => c.id == id);
+                              _resetHorizontalScroll();
+                            });
+                          },
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    'Voti: ${course.title}',
+                    style: Theme.of(context).textTheme.titleLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          const SizedBox(width: 12),
+          if (typeInfo != null)
+            Tooltip(
+              message: 'Importa da Exam 147 (Esiti per Corsi SMAM.json)',
+              child: OutlinedButton.icon(
+                onPressed: () => _importExam147(course, typeInfo.modules, attendees),
+                icon: const Icon(Icons.upload_file, size: 18),
+                label: const Text('Importa Exam 147'),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: 'Ricarica',
+            icon: const Icon(Icons.refresh, color: kTextDim),
+            onPressed: _reload,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_courses.isEmpty) {
@@ -546,206 +661,379 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
     final course = _selected;
     if (course == null) return const SizedBox();
 
-    final typeInfo = _refService.getEffectiveCourseType(course.courseTypeId, course.extensionTypeId, course.mamlCombinationId);
+    final typeInfo = _refService.getEffectiveCourseType(
+        course.courseTypeId, course.extensionTypeId, course.mamlCombinationId);
     final attendees = _userService.getAllUsers()
         .where((u) => course.attendeeIds.contains(u.id))
         .toList();
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-          child: Row(
-            children: [
-              if (_courses.length > 1)
-                DropdownButton<String>(
-                  value: _selected?.id,
-                  dropdownColor: kSurface,
-                  style: const TextStyle(color: kText),
-                  underline: const SizedBox(),
-                  items: _courses
-                      .map((c) => DropdownMenuItem(value: c.id, child: Text(c.title)))
-                      .toList(),
-                  onChanged: (id) => setState(() {
-                    _selected = _courses.firstWhere((c) => c.id == id);
-                  }),
-                )
-              else
-                Text('Voti: ${course.title}', style: Theme.of(context).textTheme.titleLarge),
-              const Spacer(),
-              if (typeInfo != null)
-                IconButton(
-                  tooltip: 'Importa da Exam 147 (Esiti per Corsi SMAM.json)',
-                  icon: const Icon(Icons.upload_file, color: kTextDim),
-                  onPressed: () => _importExam147(course, typeInfo.modules, attendees),
-                ),
-              IconButton(icon: const Icon(Icons.refresh, color: kTextDim), onPressed: _reload),
-            ],
-          ),
-        ),
+        _header(context, course, typeInfo, attendees),
         if (typeInfo != null)
           GradeFiltersBar(
             filters: _filters,
             modules: typeInfo.modules,
-            onChanged: () => setState(() {}),
+            onChanged: () => setState(() {
+              _resetHorizontalScroll();
+            }),
           ),
         Expanded(
           child: typeInfo == null || attendees.isEmpty
               ? const Center(child: Text('Nessun dato disponibile', style: TextStyle(color: kTextDim)))
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final ranking = _gradeService.getCourseRanking(
-                        course.id, course.attendeeIds);
-                    final rankMap = {for (final r in ranking) r.attendeeId: r.rank};
-                    final mods = _filters.modules.isEmpty
-                        ? typeInfo.modules
-                        : typeInfo.modules
-                            .where((m) => _filters.modules.contains(m.number))
-                            .toList();
+              : _buildGradesTable(context, course, typeInfo, attendees),
+        ),
+      ],
+    );
+  }
 
-                    AttendeeGradeSummary? filteredSummary(
-                        String attendeeId, int moduleNumber, int assessmentCount) {
-                      final grades = _filters.apply(
-                        _gradeService
-                            .getGradesForAttendee(course.id, attendeeId)
-                            .where((g) => g.moduleNumber == moduleNumber),
-                      );
-                      if (grades.isEmpty) return null;
-                      return AttendeeGradeSummary(
-                        attendeeId: attendeeId,
-                        moduleNumber: moduleNumber,
-                        grades: grades,
-                        assessmentCount: assessmentCount,
-                      );
-                    }
+  Widget _buildGradesTable(
+    BuildContext context,
+    Course course,
+    CourseTypeInfo typeInfo,
+    List<AppUser> attendees,
+  ) {
+    final ranking = _gradeService.getCourseRanking(course.id, course.attendeeIds);
+    final rankMap = {for (final r in ranking) r.attendeeId: r.rank};
+    final mods = _filters.modules.isEmpty
+        ? typeInfo.modules
+        : typeInfo.modules.where((m) => _filters.modules.contains(m.number)).toList();
 
-                    // Desktop: la tabella riempie la larghezza; se i moduli
-                    // non entrano, scrollbar orizzontale sempre visibile in basso.
-                    final minW = 32 + 130 + 64.0 * (mods.length + 1) + 48;
-                    final tableW =
-                        constraints.maxWidth > minW ? constraints.maxWidth : minW;
-                    return Scrollbar(
-                      controller: _hCtrl,
-                      thumbVisibility: true,
-                      child: SingleChildScrollView(
-                      controller: _hCtrl,
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                      width: tableW,
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Table(
-                          border: TableBorder.all(color: kBorder, width: 0.5),
-                          defaultColumnWidth: const FlexColumnWidth(1),
-                          columnWidths: const {
-                            0: FixedColumnWidth(32),   // Pos.
-                            1: FlexColumnWidth(2),     // Nome
-                          },
+    if (mods.isEmpty) {
+      return const Center(
+          child: Text('Nessun modulo selezionato', style: TextStyle(color: kTextDim)));
+    }
+
+    AttendeeGradeSummary? filteredSummary(
+        String attendeeId, int moduleNumber, int assessmentCount) {
+      final grades = _filters.apply(
+        _gradeService
+            .getGradesForAttendee(course.id, attendeeId)
+            .where((g) => g.moduleNumber == moduleNumber),
+      );
+      if (grades.isEmpty) return null;
+      return AttendeeGradeSummary(
+        attendeeId: attendeeId,
+        moduleNumber: moduleNumber,
+        grades: grades,
+        assessmentCount: assessmentCount,
+      );
+    }
+
+    final visibleAttendees = attendees.where((a) {
+      if (!_filters.isActive) return true;
+      return mods.any((m) {
+        final s = filteredSummary(a.id, m.number, m.assessmentCount);
+        return s != null && s.hasGrades;
+      });
+    }).toList();
+
+    if (visibleAttendees.isEmpty) {
+      return const Center(
+        child: Text('Nessun voto corrisponde ai filtri', style: TextStyle(color: kTextDim)),
+      );
+    }
+
+    // Precalcola riepiloghi e medie per ogni riga visibile così header/colonne
+    // congelate e griglia moduli leggono gli stessi dati senza ricalcoli.
+    final rowData = [
+      for (final a in visibleAttendees)
+        () {
+          final summary = _gradeService.getAttendeeSummary(course.id, a.id);
+          final gradScore = _gradeService.getGraduationScore(course.id, a.id);
+          final modSummaries = <int, AttendeeGradeSummary?>{
+            for (final m in mods)
+              m.number: _filters.isActive
+                  ? filteredSummary(a.id, m.number, m.assessmentCount)
+                  : summary[m.number],
+          };
+          final hasAny = modSummaries.values.any((s) => s != null && s.hasGrades);
+          return (
+            attendee: a,
+            pos: rankMap[a.id],
+            gradScore: gradScore,
+            hasAny: hasAny,
+            modSummaries: modSummaries,
+          );
+        }(),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Desktop: la tabella riempie tutta la larghezza della finestra;
+        // se i moduli superano lo spazio centrale, scorrono solo i moduli
+        // tenendo congelati # + Frequentatore a sinistra e Media a destra.
+        final innerW = (constraints.maxWidth - 48).clamp(320.0, double.infinity);
+        final nameW = constraints.maxWidth >= 900
+            ? 210.0
+            : (innerW * 0.34).clamp(130.0, 210.0);
+        final frozenLeftW = _posW + nameW;
+        final midViewportW = (innerW - frozenLeftW - _mediaW - 2).clamp(120.0, double.infinity);
+        final rawModW = midViewportW / mods.length;
+        final modColW = rawModW > _minModW ? rawModW : _minModW;
+        final modTrackW = modColW * mods.length;
+        final needsHScroll = modTrackW > midViewportW + 0.5;
+        final freezeBorderColor =
+            _scrolledLeft ? kPrimary.withValues(alpha: 0.65) : kBorder;
+        final noScrollbar =
+            ScrollConfiguration.of(context).copyWith(scrollbars: false);
+        final cellBorder = kBorder.withValues(alpha: 0.55);
+
+        Color rowBg(int index) =>
+            index.isOdd ? kSurface.withValues(alpha: 0.45) : kCard;
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+          child: Container(
+            decoration: BoxDecoration(
+              color: kCard,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: kBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                // ── Testata fissa: [# | Frequentatore] + [Moduli scrollabili] + [Media] ──
+                Container(
+                  height: _headerH,
+                  color: kSurface,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: frozenLeftW,
+                        height: _headerH,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            right: BorderSide(color: freezeBorderColor, width: 1.5),
+                          ),
+                        ),
+                        child: Row(
                           children: [
-                            TableRow(
-                              decoration: const BoxDecoration(color: kSurface),
-                              children: [
-                                _cell('#', header: true),
-                                _cell('Frequentatore', header: true),
-                                ...mods.map((m) => Tooltip(
-                                  message: 'M${m.displayCode} - ${m.name}',
-                                  child: _cell('M${m.displayCode}', header: true),
-                                )),
-                                _cell('Media', header: true),
-                              ],
+                            Container(
+                              width: _posW,
+                              height: _headerH,
+                              decoration: BoxDecoration(
+                                border: Border(right: BorderSide(color: cellBorder, width: 0.5)),
+                              ),
+                              alignment: Alignment.center,
+                              child: _headerText('#'),
                             ),
-                            ...attendees.where((a) {
-                              if (!_filters.isActive) return true;
-                              return mods.any((m) {
-                                final s = filteredSummary(
-                                    a.id, m.number, m.assessmentCount);
-                                return s != null && s.hasGrades;
-                              });
-                            }).map((a) {
-                              final summary =
-                                  _gradeService.getAttendeeSummary(course.id, a.id);
-                              final gradScore = _gradeService.getGraduationScore(course.id, a.id);
-                              final hasAny = mods.any((m) {
-                                final s = _filters.isActive
-                                    ? filteredSummary(
-                                        a.id, m.number, m.assessmentCount)
-                                    : summary[m.number];
-                                return s != null && s.hasGrades;
-                              });
-                              final pos = rankMap[a.id];
-
-                              return TableRow(
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: _headerText('Frequentatore', align: TextAlign.left),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: ScrollConfiguration(
+                          behavior: noScrollbar,
+                          child: SingleChildScrollView(
+                            controller: _hHeaderCtrl,
+                            scrollDirection: Axis.horizontal,
+                            physics: const ClampingScrollPhysics(),
+                            child: SizedBox(
+                              width: modTrackW,
+                              height: _headerH,
+                              child: Row(
                                 children: [
-                                  Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: Text(
-                                      pos != null ? '$pos°' : '—',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                          color: kTextDim, fontSize: 10),
+                                  for (var i = 0; i < mods.length; i++)
+                                    Tooltip(
+                                      message: 'M${mods[i].displayCode} - ${mods[i].name}',
+                                      child: Container(
+                                        width: modColW,
+                                        height: _headerH,
+                                        decoration: BoxDecoration(
+                                          border: i < mods.length - 1
+                                              ? Border(
+                                                  right: BorderSide(
+                                                      color: cellBorder, width: 0.5))
+                                              : null,
+                                        ),
+                                        alignment: Alignment.center,
+                                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                                        child: _headerText('M${mods[i].displayCode}'),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        width: _mediaW,
+                        height: _headerH,
+                        decoration: const BoxDecoration(
+                          border: Border(left: BorderSide(color: kBorder, width: 1.5)),
+                        ),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.only(left: 4, right: 12),
+                        child: _headerText('Media'),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: kBorder),
+                // ── Corpo scorrevole verticalmente (sinistra/destra allineate 1:1) ──
+                Expanded(
+                  child: Scrollbar(
+                    controller: _vCtrl,
+                    thumbVisibility: true,
+                    notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+                    child: SingleChildScrollView(
+                      controller: _vCtrl,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Colonna sinistra congelata: Pos. + Frequentatore
+                          Container(
+                            width: frozenLeftW,
+                            decoration: BoxDecoration(
+                              border: Border(
+                                right: BorderSide(color: freezeBorderColor, width: 1.5),
+                              ),
+                            ),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < rowData.length; i++)
+                                  Container(
+                                    height: _rowH,
+                                    decoration: BoxDecoration(
+                                      color: rowBg(i),
+                                      border: Border(
+                                        bottom: BorderSide(color: cellBorder, width: 0.5),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: _posW,
+                                          height: _rowH,
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                                right: BorderSide(
+                                                    color: cellBorder, width: 0.5)),
+                                          ),
+                                          alignment: Alignment.center,
+                                          child: Text(
+                                            rowData[i].pos != null ? '${rowData[i].pos}°' : '—',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                color: kTextDim, fontSize: 10.5),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: Tooltip(
+                                            message: rowData[i].attendee.fullName,
+                                            waitDuration: const Duration(milliseconds: 500),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(horizontal: 10),
+                                              child: Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Text(
+                                                  rowData[i].attendee.fullName,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: kText,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 4),
-                                    child: Text(a.fullName,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                            color: kText, fontSize: 11)),
-                                  ),
-                                  ...mods.map((m) {
-                                    final s = _filters.isActive
-                                        ? filteredSummary(
-                                            a.id, m.number, m.assessmentCount)
-                                        : summary[m.number];
-                                    return TableCell(
-                                      child: InkWell(
-                                        onTap: () => s == null || !s.hasGrades
-                                            ? _gradeDialog(course, a.id, m)
-                                            : _moduleGradesDialog(course, a.id, a.fullName, m),
-                                        child: Container(
-                                          padding: const EdgeInsets.all(4),
-                                          alignment: Alignment.center,
-                                          child: s == null || !s.hasGrades
-                                              ? const Icon(Icons.add,
-                                                  color: kBorder, size: 12)
-                                              : Column(
-                                                  mainAxisSize: MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      s.weightedAverage
-                                                          .toStringAsFixed(1),
-                                                      style: TextStyle(
-                                                        color: s.isPassing
-                                                            ? kAccent
-                                                            : kError,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                        fontSize: 11,
-                                                      ),
-                                                    ),
-                                                    if (s.hasFailing)
-                                                      const Icon(Icons.warning,
-                                                          color: kWarning,
-                                                          size: 8),
-                                                  ],
+                              ],
+                            ),
+                          ),
+                          // Colonne centrali dei moduli: scorre solo questo blocco
+                          Expanded(
+                            child: ScrollConfiguration(
+                              behavior: noScrollbar,
+                              child: SingleChildScrollView(
+                                controller: _hBodyCtrl,
+                                scrollDirection: Axis.horizontal,
+                                physics: const ClampingScrollPhysics(),
+                                child: SizedBox(
+                                  width: modTrackW,
+                                  child: Column(
+                                    children: [
+                                      for (var i = 0; i < rowData.length; i++)
+                                        Container(
+                                          height: _rowH,
+                                          decoration: BoxDecoration(
+                                            color: rowBg(i),
+                                            border: Border(
+                                              bottom: BorderSide(color: cellBorder, width: 0.5),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              for (var j = 0; j < mods.length; j++)
+                                                _gradeCell(
+                                                  course: course,
+                                                  attendee: rowData[i].attendee,
+                                                  module: mods[j],
+                                                  summary: rowData[i]
+                                                      .modSummaries[mods[j].number],
+                                                  width: modColW,
+                                                  rightBorder: j < mods.length - 1
+                                                      ? cellBorder
+                                                      : null,
                                                 ),
+                                            ],
+                                          ),
                                         ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          // Colonna destra fissa: Media finale
+                          Container(
+                            width: _mediaW,
+                            decoration: const BoxDecoration(
+                              border: Border(left: BorderSide(color: kBorder, width: 1.5)),
+                            ),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < rowData.length; i++)
+                                  Container(
+                                    height: _rowH,
+                                    decoration: BoxDecoration(
+                                      color: rowBg(i),
+                                      border: Border(
+                                        bottom: BorderSide(color: cellBorder, width: 0.5),
                                       ),
-                                    );
-                                  }),
-                                  Padding(
-                                    padding: const EdgeInsets.all(4),
-                                    child: !hasAny
-                                        ? const Text('—',
+                                    ),
+                                    alignment: Alignment.center,
+                                    padding: const EdgeInsets.only(left: 4, right: 12),
+                                    child: !rowData[i].hasAny
+                                        ? const Text(
+                                            '—',
                                             textAlign: TextAlign.center,
-                                            style: TextStyle(
-                                                color: kTextDim, fontSize: 11))
+                                            style: TextStyle(color: kTextDim, fontSize: 11),
+                                          )
                                         : Text(
-                                            gradScore.toStringAsFixed(2),
+                                            rowData[i].gradScore.toStringAsFixed(2),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             textAlign: TextAlign.center,
                                             style: TextStyle(
-                                              color: gradScore >= 22.5
+                                              color: rowData[i].gradScore >= 22.5
                                                   ? kAccent
                                                   : kError,
                                               fontWeight: FontWeight.bold,
@@ -753,32 +1041,120 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
                                             ),
                                           ),
                                   ),
-                                ],
-                              );
-                            }),
-                          ],
-                        ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      ),
-                      ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
-        ),
-      ],
+                // ── Barra di scorrimento orizzontale sempre visibile sotto i moduli ──
+                if (needsHScroll)
+                  Container(
+                    height: 18,
+                    decoration: const BoxDecoration(
+                      color: kSurface,
+                      border: Border(top: BorderSide(color: kBorder, width: 0.8)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: frozenLeftW,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              right: BorderSide(color: freezeBorderColor, width: 1.5),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Scrollbar(
+                            controller: _hBarCtrl,
+                            thumbVisibility: true,
+                            trackVisibility: true,
+                            child: SingleChildScrollView(
+                              controller: _hBarCtrl,
+                              scrollDirection: Axis.horizontal,
+                              physics: const ClampingScrollPhysics(),
+                              child: SizedBox(width: modTrackW, height: 18),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: _mediaW,
+                          decoration: const BoxDecoration(
+                            border: Border(left: BorderSide(color: kBorder, width: 1.5)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _cell(String text, {bool header = false}) => Padding(
-    padding: const EdgeInsets.all(8),
-    child: Text(
-      text,
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        color: header ? kText : kTextDim,
-        fontWeight: header ? FontWeight.bold : FontWeight.normal,
-        fontSize: 11,
+  Widget _gradeCell({
+    required Course course,
+    required AppUser attendee,
+    required ModuleInfo module,
+    required AttendeeGradeSummary? summary,
+    required double width,
+    Color? rightBorder,
+  }) {
+    final hasGrades = summary != null && summary.hasGrades;
+    return Container(
+      width: width,
+      height: _rowH,
+      decoration: rightBorder != null
+          ? BoxDecoration(
+              border: Border(right: BorderSide(color: rightBorder, width: 0.5)),
+            )
+          : null,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => !hasGrades
+              ? _gradeDialog(course, attendee.id, module)
+              : _moduleGradesDialog(course, attendee.id, attendee.fullName, module),
+          child: Center(
+            child: !hasGrades
+                ? const Icon(Icons.add, color: kBorder, size: 13)
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        summary.weightedAverage.toStringAsFixed(1),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: summary.isPassing ? kAccent : kError,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if (summary.hasFailing)
+                        const Icon(Icons.warning, color: kWarning, size: 8),
+                    ],
+                  ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _headerText(String text, {TextAlign align = TextAlign.center}) => Text(
+        text,
+        textAlign: align,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: kText,
+          fontWeight: FontWeight.bold,
+          fontSize: 11,
+        ),
+      );
 }
