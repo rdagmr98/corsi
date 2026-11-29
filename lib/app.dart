@@ -142,7 +142,10 @@ class _CorsiAppState extends ConsumerState<CorsiApp> {
       routerConfig: _router,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
-          textScaler: const TextScaler.linear(1.35),
+          // Testo grande solo su mobile (istruttori e frequentatori):
+          // su desktop (admin e direttore) entra più contenuto nella finestra.
+          textScaler: TextScaler.linear(
+              MediaQuery.sizeOf(context).width < 600 ? 1.35 : 1.0),
         ),
         child: child!,
       ),
