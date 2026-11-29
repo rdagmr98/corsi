@@ -73,7 +73,15 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 63)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 64)
+
+### Sessione 64 (2026-11-29) — registro materiale MTOE-QU-02, QU-01 compilabile, latenza, idee di Neon, desktop a tutta larghezza
+- Registro materiale (supera «niente upload/stampa» della s61): in Materiale, solo il TM (`isAdminMaster`), «Carica PDF» sostituisce il file (`GhDbService.fileShas` + `putBinary(..., sha:)`), alza la revisione e salva SHA-256 in `reference.json` `materialRegister` (`ReferenceService.materialEntry`/`saveMaterialEntry`), notifica `MATERIAL_REGISTER` agli admin; «Stampa registro MTOE-QU-02» = `PdfExportService.downloadMaterialRegister`. I PDF caricati prima del registro non hanno voce finché non vengono ricaricati.
+- QU-01: note compilabili (campo AcroForm `analisi_azioni`), domande critiche fuori dal modulo: Exam 147 le segnala a ogni esame.
+- Latenza Stati di servizio: indice per istruttore in `GradeService` (da ~8 s a ~3 ms).
+- Idee di Neon, un commit ciascuna per poterle revertire: 4 `c4aedf9`, 5 `5c87549`, 6 `3628a1e`, 8 `3c1c3f4`, 10 `97c18e7`, 2 `d16eb37` (textScaler 1.35 solo sotto 600 px, desktop 1.0), 3 `377fcbf` (rail admin a gruppi corsi/personale/configurazione, switch per etichetta, `Badge` con reset password e aggiornamenti/MAML da validare, aggiornato da `GhDbService.changes` + `pendingSaves`).
+- Desktop: `wideDialogW(ctx, base)` per i dialog (70% della finestra), Corsi e Materiale a tutta larghezza (`75d8c4f`, `fc4752d`).
+- Analyze pulito sui file toccati, test 78/78 (escluso `test/bench_currency_test.dart`, mai committarlo). Verificato con screenshot sulla demo a 1366x768.
 
 ### Sessione 63 (2026-11-29) — pagina «Analisi corsi» e MTOE-QU-01 che evidenzia i risultati
 - `lib/services/kpi_service.dart`: `KpiIndicator` a..d (soglie + `band()`), `KpiAnalysis` su più corsi (`KpiCourse` → `KpiModule`), `result(k)` = unica fonte di valore/nota/fascia per pagina e PDF. Scostamento a) = `delayWeeks*7` o giorni scritti nel dialog di stampa.
