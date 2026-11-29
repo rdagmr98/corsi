@@ -87,13 +87,17 @@ class PdfExportService {
         (await rootBundle.load('assets/images/smam_logo.png')).buffer.asUint8List());
     final footer = _footer(course.title);
 
-    doc.addPage(_coverPage(course, typeInfo, confirmedLessons, roster, directors,
-        teachers, logo, footer));
     _addLessonsPages(doc, confirmedLessons, modMap, instructorMap, footer);
     _addInstructorsPage(doc, course, confirmedLessons, teachers, taught, gradeService, footer);
     _addGradesPages(doc, course, roster, modules, gradeService, footer);
     _addGradeDetailPages(doc, course, roster, modMap, gradeService, footer);
     _addAttendancePage(doc, course, roster, modules, lessons, attendanceService, footer);
+    // Copertina per ultima, inserita in testa: il suo indice elenca i
+    // segnalibri delle sezioni appena impaginate (solo quelle presenti).
+    doc.addPage(
+        _coverPage(course, typeInfo, confirmedLessons, roster, directors,
+            teachers, logo, footer, doc.document.outline.outlines.toList()),
+        index: 0);
 
     return doc.save();
   }
@@ -522,6 +526,7 @@ class PdfExportService {
     List<AppUser> teachers,
     pw.MemoryImage logo,
     pw.Widget Function(pw.Context) footer,
+    List<PdfOutline> toc,
   ) {
     final start = course.startDate ?? (confirmed.isEmpty ? null : confirmed.first.date);
     final end = course.endDate ?? (confirmed.isEmpty ? null : confirmed.last.date);
@@ -564,6 +569,37 @@ class PdfExportService {
         _kv('Frequentatori', '${attendees.length}'),
         _kv('Istruttori impiegati', '${teachers.length}'),
         pw.SizedBox(height: 16),
+        if (toc.isNotEmpty) ...[
+          _sectionHeader('INDICE'),
+          for (final o in toc)
+            pw.Link(
+              destination: o.anchor!,
+              child: pw.Padding(
+                padding: const pw.EdgeInsets.only(bottom: 4),
+                child: pw.Row(children: [
+                  pw.Text(o.title!,
+                      style: const pw.TextStyle(fontSize: 10, color: PdfColors.blue800)),
+                  pw.SizedBox(width: 6),
+                  pw.Expanded(
+                    child: pw.Divider(
+                        borderStyle: pw.BorderStyle.dotted, thickness: 0.4),
+                  ),
+                  pw.SizedBox(width: 6),
+                  // Numero di pagina scritto al salvataggio, quando la
+                  // copertina è già in testa.
+                  pw.SizedBox(
+                    width: 24,
+                    child: pw.DelayedWidget(
+                      build: (_) => pw.Text(o.page ?? '',
+                          textAlign: pw.TextAlign.right,
+                          style: const pw.TextStyle(fontSize: 10)),
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+          pw.SizedBox(height: 16),
+        ],
         if (attendees.isNotEmpty) ...[
           _sectionHeader('FREQUENTATORI'),
           _dataTable(
@@ -640,7 +676,10 @@ class PdfExportService {
       maxPages: _maxPages,
       header: (_) => _sectionHeader('LEZIONI SVOLTE (${lessons.length})'),
       footer: footer,
-      build: (ctx) => [_dataTable(headers, rows, colWidths: [58, 26, 26, 34, 0, -1])],
+      build: (ctx) => [
+        _mark('Lezioni svolte (${lessons.length})'),
+        _dataTable(headers, rows, colWidths: [58, 26, 26, 34, 0, -1]),
+      ],
     ));
   }
 
@@ -688,7 +727,7 @@ class PdfExportService {
       maxPages: _maxPages,
       header: (_) => _sectionHeader('VALUTAZIONI PER FREQUENTATORE (media per modulo)'),
       footer: footer,
-      build: (ctx) => [_dataTable(headers, rows)],
+      build: (ctx) => [_mark('Valutazioni per frequentatore'), _dataTable(headers, rows)],
     ));
   }
 
@@ -745,7 +784,7 @@ class PdfExportService {
       header: (_) => _sectionHeader(
           'ASSENZE PER FREQUENTATORE (ore non recuperate e % sulle ore previste; "r" = tutte recuperate)'),
       footer: footer,
-      build: (ctx) => [_dataTable(headers, rows)],
+      build: (ctx) => [_mark('Assenze per frequentatore'), _dataTable(headers, rows)],
     ));
   }
 
@@ -827,6 +866,7 @@ class PdfExportService {
       header: (_) => _sectionHeader('ISTRUTTORI IMPIEGATI NEL CORSO'),
       footer: footer,
       build: (ctx) => [
+        _mark('Istruttori impiegati e currency'),
         _dataTable(
           ['Istruttore', 'Ore teoria', 'Ore pratica', 'Ore totali',
             'Currency nel periodo del corso (6 h insegnamento in 12 mesi, 35 h aggiornamento in 24 mesi)'],
@@ -880,6 +920,7 @@ class PdfExportService {
       header: (_) => _sectionHeader('DETTAGLIO PROVE (tutti i tentativi, recuperi compresi)'),
       footer: footer,
       build: (ctx) => [
+        _mark('Dettaglio prove'),
         _dataTable(['Frequentatore', 'Mod.', 'Prova', 'Data', 'Voto', 'Note'], rows,
             colWidths: [-1, 38, 78, 54, 30, 0]),
       ],
@@ -1771,6 +1812,10 @@ class PdfExportService {
       (_) => '',
     );
   }
+
+  /// Segnalibro invisibile a inizio sezione: pannello dei lettori PDF e
+  /// indice cliccabile in copertina.
+  static pw.Widget _mark(String title) => pw.Outline(name: title, title: title);
 
   static pw.Widget _sectionHeader(String title) => pw.Column(children: [
         pw.Text(_pdfSafe(title),
