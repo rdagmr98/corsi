@@ -12,6 +12,7 @@ import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
+import '../../utils/pdf_download.dart';
 import '../../utils/snackbar.dart';
 
 class AmcTab extends ConsumerStatefulWidget {
@@ -142,8 +143,8 @@ class _AmcTabState extends ConsumerState<AmcTab>
               () => AmcDocxExport.download(_referenceService.amcRuleMap(true),
                   _referenceService.amcRuleMap(false))),
           _action(Icons.groups_outlined, 'Stampa elenco personale',
-              'Word, elenco personale T1/T2 dell\'annesso con gli istruttori '
-                  'mostrati (${_onlyGo ? 'solo GO' : 'tutti'})',
+              'PDF, modulo MTOE-AL-04: istruttori per sottomodulo e criteri, '
+                  'istruttori mostrati (${_onlyGo ? 'solo GO' : 'tutti'})',
               () => _printPersonnel(uidToUser, goUids, goUidsM10)),
           _action(Icons.workspace_premium_outlined, 'Stampa conferimenti',
               'PDF, modulo MTOE-IS-03: una pagina per istruttore',
@@ -326,15 +327,23 @@ class _AmcTabState extends ConsumerState<AmcTab>
       };
     }
 
-    // titolo degli istruttori = sigle dell'annesso (TI - ETP - EM), se compilato
-    String label(AppUser u) {
-      final t = u.titolo?.trim() ?? '';
-      return '${u.cognome} ${u.nome}${t.isEmpty ? '' : ' ($t)'}';
-    }
-
     try {
-      await AmcDocxExport.downloadPersonnel(shown(true), shown(false),
-          {for (final u in users.values) u.id: label(u)});
+      await downloadPdf(
+          await PdfExportService.al04Pdf(
+            theory: shown(true),
+            practice: shown(false),
+            // titolo = sigle dell'annesso (TI - ETP - EM), se compilato
+            people: {
+              for (final u in users.values)
+                u.id: ('${u.cognome.toUpperCase()} ${u.nome}', u.titolo?.trim() ?? ''),
+            },
+            rulesTheory: _referenceService.amcRuleMap(true),
+            rulesPractice: _referenceService.amcRuleMap(false),
+            quals: _referenceService.amcQualifications(),
+            names: _submoduleNames(),
+            filterInfo: _onlyGo ? 'Solo istruttori GO' : 'Tutti gli istruttori',
+          ),
+          'MTOE-AL-04_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf');
     } catch (e) {
       showAppError('Stampa elenco personale non riuscita: $e');
     }

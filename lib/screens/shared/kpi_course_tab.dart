@@ -289,41 +289,65 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                const Text('Firme (vuoto = sola carica; salvate in amc.json)',
+                const Text('Firme sul modulo (vuoto = solo la carica)',
                     style: TextStyle(color: kTextDim, fontSize: 11)),
                 const SizedBox(height: 6),
                 Row(children: [
                   Expanded(
-                    child: TextField(
-                      controller: tmCtrl,
-                      minLines: 2,
-                      maxLines: 3,
-                      style: const TextStyle(color: kText, fontSize: 11),
-                      decoration: const InputDecoration(
-                          isDense: true, labelText: 'Training Manager'),
-                    ),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Training Manager',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: kTextDim, fontSize: 10)),
+                          TextField(
+                            controller: tmCtrl,
+                            minLines: 2,
+                            maxLines: 3,
+                            style: const TextStyle(color: kText, fontSize: 11),
+                            decoration:
+                                const InputDecoration(isDense: true),
+                          ),
+                        ]),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(
-                      controller: emCtrl,
-                      minLines: 2,
-                      maxLines: 3,
-                      style: const TextStyle(color: kText, fontSize: 11),
-                      decoration: const InputDecoration(
-                          isDense: true, labelText: 'Examination Manager'),
-                    ),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Examination Manager',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: kTextDim, fontSize: 10)),
+                          TextField(
+                            controller: emCtrl,
+                            minLines: 2,
+                            maxLines: 3,
+                            style: const TextStyle(color: kText, fontSize: 11),
+                            decoration:
+                                const InputDecoration(isDense: true),
+                          ),
+                        ]),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: TextField(
-                      controller: qmCtrl,
-                      minLines: 2,
-                      maxLines: 3,
-                      style: const TextStyle(color: kText, fontSize: 11),
-                      decoration: const InputDecoration(
-                          isDense: true, labelText: 'Quality Manager'),
-                    ),
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Quality Manager',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: kTextDim, fontSize: 10)),
+                          TextField(
+                            controller: qmCtrl,
+                            minLines: 2,
+                            maxLines: 3,
+                            style: const TextStyle(color: kText, fontSize: 11),
+                            decoration:
+                                const InputDecoration(isDense: true),
+                          ),
+                        ]),
                   ),
                 ]),
               ]),

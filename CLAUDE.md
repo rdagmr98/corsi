@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-28 (sessione 58)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 59)
+
+### Sessione 59 (2026-11-29) — MTOE-AL-04 stile CSL
+- Elenco personale (tab AMC, icona stampa) ora PDF `MTOE-AL-04` (`PdfExportService.al04Pdf`), A4 orizzontale come la Certifying Staff List di AVES Tecnici: quadro d'insieme persone x moduli (pieno = tutti i sottomoduli, altrimenti n/N), una matrice per modulo, criteri AMC con intestazioni ruotate. Colonna Titolo solo se compilata. Rimosso l'export Word del personale (`amc_personnel_blank.docx`); i criteri restano in Word.
+- QU-01: etichette firme sopra i campi (no `labelText`).
+- Test `test/al04_test.dart` (dati inventati); con `CORSI_DATA_DIR` + `AL04_OUT` genera la stampa vera solo in locale.
+
+## STATO SESSIONE — 2026-11-28 (sessione 58)
 
 ### Sessione 58 (2026-11-28) — moduli IS come moduli, codici Ed4, niente gradi (commit `32d63e7` + seguente)
 - Codici moduli unici con MTOE ed Exam 147: IS-01 affiancamento integrale, IS-02 ad hoc, IS-03 conferimento, IS-04 stato di servizio (ES-01..05 esami).

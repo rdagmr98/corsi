@@ -1338,6 +1338,196 @@ class PdfExportService {
     await downloadPdf(await qu01Pdf(data), _file('MTOE-QU-01_$tag.pdf'));
   }
 
+  // ── MTOE-AL-04: matrici come la Certifying Staff List di AVES Tecnici ──
+  static const _navy = PdfColor.fromInt(0xFF1F3A5F);
+  static const _thin = pw.BorderSide(color: PdfColor.fromInt(0xFFCFD6E0), width: 0.5);
+  static const _strong = pw.BorderSide(color: _navy, width: 1);
+
+  /// Righe: (etichetta, colonna extra, valore per colonna: '#' = quadratino pieno, altro = testo).
+  /// [extraHead] null = niente colonna extra; [rotate] = intestazioni delle colonne in verticale.
+  static pw.Widget _matrix(String head, String? extraHead, List<String> cols,
+      List<(String, String, Map<String, String>)> rows,
+      {bool rotate = false, double nameW = 170}) {
+    // A4 orizzontale: 782 pt utili, meno nome e titolo
+    final w = cols.isEmpty ? 24.0 : ((550 + 170 - nameW) / cols.length).clamp(14.0, 26.0);
+    pw.Widget hc(String t, {bool left = false}) => pw.Container(
+        alignment: left ? pw.Alignment.bottomLeft : pw.Alignment.bottomCenter,
+        padding: pw.EdgeInsets.symmetric(horizontal: left ? 4 : 1, vertical: 4),
+        child: pw.Text(_pdfSafe(t),
+            style: pw.TextStyle(
+                fontSize: left ? 7.5 : 6.5, fontWeight: pw.FontWeight.bold, color: _navy)));
+    pw.Widget mark(String v) => switch (v) {
+          '' => pw.SizedBox(height: 12),
+          '#' => pw.Center(
+              child: pw.Container(
+                  width: 8,
+                  height: 8,
+                  decoration: pw.BoxDecoration(
+                      color: _navy, borderRadius: pw.BorderRadius.circular(0.8)))),
+          _ => pw.Center(
+              child: pw.Text(v, style: const pw.TextStyle(fontSize: 6.5, color: _navy))),
+        };
+    final x = extraHead == null ? 1 : 2;
+    return pw.Padding(
+      padding: const pw.EdgeInsets.only(bottom: 10),
+      child: pw.Table(
+        tableWidth: pw.TableWidth.min,
+        border: const pw.TableBorder(
+            left: _thin, right: _thin, top: _strong, bottom: _strong,
+            horizontalInside: _thin, verticalInside: _thin),
+        defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+        columnWidths: {
+          0: pw.FixedColumnWidth(nameW),
+          if (extraHead != null) 1: const pw.FixedColumnWidth(58),
+          for (var i = 0; i < cols.length; i++) i + x: pw.FixedColumnWidth(w),
+        },
+        children: [
+          pw.TableRow(
+            repeat: true,
+            decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFE8EDF4)),
+            children: [
+              hc(head, left: true),
+              if (extraHead != null) hc(extraHead),
+              for (final c in cols)
+                rotate
+                    ? pw.Container(
+                        height: 72,
+                        alignment: pw.Alignment.bottomCenter,
+                        padding: const pw.EdgeInsets.only(bottom: 3),
+                        child: pw.Transform.rotateBox(
+                            angle: 1.5708,
+                            unconstrained: true,
+                            child: pw.Text(_pdfSafe(c),
+                                style: pw.TextStyle(
+                                    fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: _navy))))
+                    : hc(c),
+            ],
+          ),
+          for (var r = 0; r < rows.length; r++)
+            pw.TableRow(
+              decoration: r.isOdd ? const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF4F6F9)) : null,
+              children: [
+                _nameCell(rows[r].$1),
+                if (extraHead != null)
+                  pw.Center(
+                      child: pw.Text(_pdfSafe(rows[r].$2),
+                          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700))),
+                for (final c in cols) mark(rows[r].$3[c] ?? ''),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// «COGNOME Nome»: le parole iniziali tutte maiuscole (il cognome) in grassetto, come nella CSL.
+  static pw.Widget _nameCell(String name) {
+    final words = _pdfSafe(name).split(' ');
+    final n = words.takeWhile((w) => w.isNotEmpty && w == w.toUpperCase()).length;
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: pw.RichText(
+        maxLines: 2,
+        text: pw.TextSpan(style: const pw.TextStyle(fontSize: 8), children: [
+          pw.TextSpan(text: words.take(n).join(' '), style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          if (n < words.length) pw.TextSpan(text: '${n > 0 ? ' ' : ''}${words.skip(n).join(' ')}'),
+        ]),
+      ),
+    );
+  }
+
+  /// MTOE-AL-04 Personale insegnante (MTOE 1.5, 3.6), A4 orizzontale come la Certifying Staff List:
+  /// quadro d'insieme persone x moduli, una tabella per modulo con i sottomoduli, criteri AMC.
+  /// [theory]/[practice] = griglie AMC codice -> uid; [people] uid -> («COGNOME Nome», titolo);
+  /// [rulesTheory]/[rulesPractice] = criteri codice -> id qualifica, colonne nell'ordine di [quals].
+  static Future<Uint8List> al04Pdf({
+    required Map<String, List<String>> theory,
+    required Map<String, List<String>> practice,
+    required Map<String, (String, String)> people,
+    Map<String, List<String>> rulesTheory = const {},
+    Map<String, List<String>> rulesPractice = const {},
+    List<AmcQualification> quals = const [],
+    Map<String, String> names = const {},
+    String filterInfo = '',
+  }) async {
+    final stemma = await _stemma();
+    // colonna Titolo (sigle TI - ETP - EM) solo se compilata per qualcuno
+    final tit = people.values.any((p) => p.$2.isNotEmpty) ? 'Titolo' : null;
+    String mod(String code) => code.split('.').first.toUpperCase();
+    String modName(String m) => 'M$m ${Conferimento.moduleNames[m] ?? ''}'.trim();
+    List<String> sorted(Iterable<String> c) => c.toList()..sort(Conferimento.compareCode);
+    List<String> byName(Iterable<String> uids) => uids.where(people.containsKey).toList()
+      ..sort((a, b) => people[a]!.$1.compareTo(people[b]!.$1));
+
+    List<pw.Widget> section(String what, Map<String, List<String>> grid) {
+      final codes = sorted(grid.keys);
+      final mods = sorted({for (final c in codes) mod(c)});
+      final perMod = {for (final m in mods) m: codes.where((c) => mod(c) == m).toList()};
+      final qualified = {for (final c in codes) c: grid[c]!.toSet()};
+      // quadro d'insieme: pieno = tutti i sottomoduli del modulo, altrimenti quanti
+      final overview = [
+        for (final u in byName({for (final l in grid.values) ...l}))
+          (people[u]!.$1, people[u]!.$2, {
+            for (final m in mods)
+              m: () {
+                final n = perMod[m]!.where((c) => qualified[c]!.contains(u)).length;
+                return n == 0 ? '' : n == perMod[m]!.length ? '#' : '$n/${perMod[m]!.length}';
+              }(),
+          }),
+      ];
+      return [
+        _bar('$what - quadro d\'insieme per modulo'),
+        pw.SizedBox(height: 4),
+        _matrix('Istruttore', tit, [for (final m in mods) m], overview),
+        pw.NewPage(),
+        _bar('$what - sottomoduli conferibili per modulo'),
+        pw.SizedBox(height: 4),
+        for (final m in mods)
+          _matrix(modName(m), tit, perMod[m]!, [
+            for (final u in byName({for (final c in perMod[m]!) ...grid[c]!}))
+              (people[u]!.$1, people[u]!.$2, {
+                for (final c in perMod[m]!) if (qualified[c]!.contains(u)) c: '#',
+              }),
+          ]),
+      ];
+    }
+
+    List<pw.Widget> criteria(String what, Map<String, List<String>> rules) {
+      final used = {for (final l in rules.values) ...l};
+      final qs = quals.where((q) => used.contains(q.id)).toList();
+      return [
+        pw.NewPage(),
+        _bar('Criteri di qualificazione - $what: titolo o licenza che abilita al sottomodulo'),
+        pw.SizedBox(height: 4),
+        _matrix('Sottomodulo', null, [for (final q in qs) '${q.group.replaceFirst('Categoria ', '')} ${q.label}'.trim()], [
+          for (final c in sorted(rules.keys))
+            ('$c ${names[c] ?? ''}'.trim(), '', {
+              for (final q in qs) if (rules[c]!.contains(q.id)) '${q.group.replaceFirst('Categoria ', '')} ${q.label}'.trim(): '#',
+            }),
+        ], rotate: true, nameW: 190),
+      ];
+    }
+
+    final doc = pw.Document(title: 'MTOE-AL-04');
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4.landscape,
+      margin: const pw.EdgeInsets.fromLTRB(30, 24, 30, 22),
+      header: (ctx) => _formHead(stemma, 'MTOE-AL-04', 'Personale insegnante ed esaminatore', ctx),
+      footer: (ctx) => pw.Text(
+          _pdfSafe('Quadratino pieno = qualificato secondo i criteri AMC; n/N = sottomoduli del modulo. '
+              '${filterInfo.isEmpty ? '' : '$filterInfo. '}Aggiornato al ${_dateFmt.format(DateTime.now())}. '
+              'Contiene dati personali.'),
+          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
+      build: (ctx) => [
+        ...section('Teoria', theory),
+        if (practice.isNotEmpty) ...[pw.NewPage(), ...section('Pratica', practice)],
+        if (rulesTheory.isNotEmpty) ...criteria('teoria', rulesTheory),
+        if (rulesPractice.isNotEmpty) ...criteria('pratica', rulesPractice),
+      ],
+    ));
+    return doc.save();
+  }
+
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
