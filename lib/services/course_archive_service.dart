@@ -31,6 +31,15 @@ class CourseArchiveService {
                   })
             ),
             'updates': (_db.updates, (n) => _db.saveUpdates([..._db.updates, ...n])),
+            'certificates': (
+              _db.certificates,
+              (n) => _db.editCertificates((all) {
+                    final ids = {for (final m in all) m['id']};
+                    final add = n.where((m) => !ids.contains(m['id'])).toList();
+                    all.addAll(add);
+                    return add.isNotEmpty;
+                  })
+            ),
           };
 
   Map<String, dynamic> build(String courseId) {

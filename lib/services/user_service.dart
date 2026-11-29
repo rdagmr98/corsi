@@ -89,6 +89,18 @@ class UserService {
     await _db.saveUsers(users);
   }
 
+  /// Data e luogo di nascita (certificati ES-04/05), cifrati come il nome.
+  String birthOf(String userId) =>
+      (_db.users.where((u) => u['id'] == userId).firstOrNull?['nascita'] as String?) ?? '';
+
+  Future<void> setBirth(String userId, String birth) async {
+    final users = _db.users.toList();
+    final idx = users.indexWhere((u) => u['id'] == userId);
+    if (idx < 0 || users[idx]['nascita'] == birth) return;
+    users[idx] = {...users[idx], 'nascita': birth};
+    await _db.saveUsers(users);
+  }
+
   /// L'istruttore prende visione dell'emendamento [n] del MTOE.
   Future<void> ackMtoeAmendment(String userId, int n) async {
     await _db.refresh();

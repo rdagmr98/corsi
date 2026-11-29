@@ -1684,4 +1684,162 @@ class PdfExportService {
           ),
         ),
       );
+
+  // ── MTOE-ES-04/05: certificato di riconoscimento, modello AER(EP).P-147 Appendix III ──
+  /// Ristampa dal registro (record di `CertificateService`).
+  static Future<void> downloadCertificate(Map<String, dynamic> c, Map<String, String> org) async =>
+      downloadPdf(
+          await certificatePdf(
+            course: c['type'] == 'ES-04',
+            number: c['number'] as String,
+            date: DateTime.parse(c['issued_at'] as String),
+            fullName: c['name'] as String? ?? '',
+            birth: c['birth'] as String? ?? '',
+            courseTitle: c['course_title'] as String? ?? '',
+            modules: [
+              for (final m in c['modules'] as List)
+                (m['code'] as String, m['title'] as String, DateTime.parse(m['date'] as String)),
+            ],
+            address: org['address'] ?? '',
+            approval: org['approval'] ?? '',
+          ),
+          _file('MTOE-${c['type']}_${(c['number'] as String).replaceAll('/', '-')}.pdf'));
+
+  static const _certNavy = PdfColor.fromInt(0xFF1F3A7A);
+
+  /// [course] true = ES-04 (corso completo), false = ES-05 (esami di modulo).
+  /// [address] e [approval] vengono dai dati MTO in corsi-data, non dal codice.
+  static Future<Uint8List> certificatePdf({
+    required bool course,
+    required String number,
+    required DateTime date,
+    required String fullName,
+    required String birth,
+    required String courseTitle,
+    required List<(String, String, DateTime)> modules,
+    String address = '',
+    String approval = '',
+  }) async {
+    final stemma = await _stemma();
+    final daaa = pw.MemoryImage(
+        (await rootBundle.load('assets/images/daaa.png')).buffer.asUint8List());
+    final r = pw.Font.times(), b = pw.Font.timesBold(), i = pw.Font.timesItalic();
+    final en = DateFormat('d MMMM yyyy', 'en_US');
+    pw.Widget c(String s, pw.Font f, double size, {double top = 0}) => pw.Padding(
+        padding: pw.EdgeInsets.only(top: top),
+        child: pw.Text(_pdfSafe(s), textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(font: f, fontSize: size)));
+    pw.Widget small(String s, {double top = 0}) => pw.Padding(
+        padding: pw.EdgeInsets.only(top: top),
+        child: pw.Text(_pdfSafe(s),
+            style: pw.TextStyle(font: i, fontSize: 8.5, lineSpacing: 3)));
+    final flag = pw.Row(mainAxisSize: pw.MainAxisSize.min, children: [
+      for (final col in const [0xFF009246, 0xFFFFFFFF, 0xFFCE2B37])
+        pw.Container(width: 18, height: 34, color: PdfColor.fromInt(col)),
+    ]);
+    final code = course ? 'MTOE-ES-04' : 'MTOE-ES-05';
+    final cell = pw.TextStyle(font: r, fontSize: 9.5);
+    final doc = pw.Document(title: '$code $number');
+    doc.addPage(pw.Page(
+      pageTheme: pw.PageTheme(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(52, 28, 52, 58),
+        buildBackground: (ctx) => pw.FullPage(
+          ignoreMargins: true,
+          child: pw.CustomPaint(painter: (g, size) {
+            // cornice blu doppia e linee rossa e verde in basso a sinistra, come il modello del Centro
+            g
+              ..setStrokeColor(_certNavy)
+              ..setLineWidth(3)
+              ..drawRect(8, 8, size.x - 16, size.y - 16)
+              ..strokePath()
+              ..setLineWidth(0.6)
+              ..drawRect(13, 13, size.x - 26, size.y - 26)
+              ..strokePath();
+            for (final (col, x, top, bottom, right) in const [
+              (0xFFCE2B37, 38.0, 250.0, 48.0, 565.0),
+              (0xFF009246, 31.0, 236.0, 40.0, 553.0),
+            ]) {
+              g
+                ..setStrokeColor(PdfColor.fromInt(col))
+                ..setLineWidth(2.5)
+                ..moveTo(x, top)
+                ..lineTo(x, bottom)
+                ..lineTo(right, bottom)
+                ..strokePath();
+            }
+          }),
+        ),
+      ),
+      build: (ctx) => pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.stretch, children: [
+        pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Image(stemma, height: 70),
+          flag,
+          pw.Image(daaa, height: 64),
+        ]),
+        c('CERTIFICATE OF RECOGNITION', b, 22, top: 8),
+        c(course
+            ? 'AER(EP).P-147 APPROVED BASIC TRAINING COURSE'
+            : 'AER(EP).P-147 APPROVED BASIC EXAMINATION', i, 15, top: 8),
+        small('This Certificate of Recognition is issued to:', top: 10),
+        c(fullName, r, 16, top: 4),
+        c(birth, r, 11.5, top: 4),
+        small('By', top: 4),
+        c('MAINTENANCE TRAINING ORGANISATION', r, 13.5, top: 2),
+        c('CENTRO ADDESTRATIVO AVIAZIONE ESERCITO', r, 13.5, top: 5),
+        if (address.isNotEmpty) c(address, r, 13.5, top: 5),
+        if (approval.isNotEmpty) c(approval, i, 10.5, top: 8),
+        small('a Maintenance Training Organisation approved to provide training and conduct '
+            'examinations within its approval schedule and in accordance with the requirements '
+            'of AER(EP).P-147/EMAR 147.', top: 10),
+        small(course
+            ? 'This certificate confirms that the above named person successfully passed the approved '
+                'basic training course stated below and the related examinations in compliance with '
+                'the AER(EP).P-147/EMAR 147 requirements:'
+            : 'This certificate confirms that the above named person successfully passed the approved '
+                'basic examination stated below in compliance with the AER(EP).P-147/EMAR 147 requirements:',
+            top: 6),
+        c(course ? 'BASIC TRAINING COURSE' : 'BASIC EXAMINATION', i, 15, top: 8),
+        c(courseTitle, i, 13, top: 2),
+        pw.Padding(
+          padding: const pw.EdgeInsets.fromLTRB(14, 8, 14, 0),
+          child: pw.Table(
+            border: const pw.TableBorder(
+                top: pw.BorderSide(width: 0.8), bottom: pw.BorderSide(width: 0.8),
+                horizontalInside: pw.BorderSide(width: 0.3, color: PdfColors.grey500)),
+            columnWidths: const {
+              0: pw.FixedColumnWidth(70), 1: pw.FlexColumnWidth(), 2: pw.FixedColumnWidth(110)},
+            children: [
+              pw.TableRow(children: [
+                for (final h in ['AER(EP).P-66 Module', 'Title', 'Examination passed'])
+                  pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2.5, horizontal: 3),
+                      child: pw.Text(h, style: pw.TextStyle(font: i, fontSize: 9))),
+              ]),
+              for (final (label, name, d) in modules)
+                pw.TableRow(children: [
+                  for (final s in [label, name, en.format(d)])
+                    pw.Padding(padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 3),
+                        child: pw.Text(_pdfSafe(s), style: cell)),
+                ]),
+            ],
+          ),
+        ),
+        pw.Spacer(),
+        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+          pw.Expanded(child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Text('Certificate Number: $number', style: pw.TextStyle(font: i, fontSize: 13)),
+            pw.SizedBox(height: 6),
+            pw.Text('Date: ${en.format(date)}', style: pw.TextStyle(font: i, fontSize: 13)),
+          ])),
+          // spazio per la firma digitale dell'Accountable Manager
+          pw.SizedBox(width: 200, height: 70, child: pw.Text('ACCOUNTABLE MANAGER',
+              textAlign: pw.TextAlign.center, style: pw.TextStyle(font: r, fontSize: 12))),
+        ]),
+        pw.SizedBox(height: 6),
+        pw.Text(code, textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(font: r, fontSize: 6.5, color: PdfColors.grey600)),
+      ]),
+    ));
+    return doc.save();
+  }
 }

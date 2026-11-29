@@ -91,6 +91,7 @@ class GhDbService {
     'cognome': _crypto.encryptNullable(u['cognome'] as String?),
     'email': _crypto.encryptNullable(u['email'] as String?),
     'username': _crypto.encryptNullable(u['username'] as String?),
+    if (u.containsKey('nascita')) 'nascita': _crypto.encryptNullable(u['nascita'] as String?),
   };
 
   Map<String, dynamic> _decryptUser(Map<String, dynamic> u) => {
@@ -99,6 +100,7 @@ class GhDbService {
     'cognome': _crypto.decryptNullable(u['cognome'] as String?),
     'email': _crypto.decryptNullable(u['email'] as String?),
     'username': _crypto.decryptNullable(u['username'] as String?),
+    if (u.containsKey('nascita')) 'nascita': _crypto.decryptNullable(u['nascita'] as String?),
   };
 
   dynamic _normalizeLoaded(String fileName, dynamic data) {
@@ -123,6 +125,7 @@ class GhDbService {
     'push_subscriptions.json',
     'questionnaires.json',
     'maml_scans.json',
+    'certificates.json',
   ];
 
   /// Cresce a ogni reload o modifica locale di maml_scans.json: i widget MAML
@@ -517,14 +520,46 @@ class GhDbService {
   /// non si sovrascrivono (gli altri file fanno last-writer-wins). [edit]
   /// ritorna false se non c'è niente da scrivere, o lancia per annullare.
   Future<void> editQuestionnaires(
-      bool Function(List<Map<String, dynamic>> all) edit) async {
-    const f = 'questionnaires.json';
+          bool Function(List<Map<String, dynamic>> all) edit) =>
+      _editMerge('questionnaires.json', 'aggiornamento questionari', edit);
+
+  /// Registro dei certificati di riconoscimento (MTOE-ES-04/05): numero
+  /// progressivo per anno, moduli e date. Nome e nascita copiati e cifrati:
+  /// il certificato resta ristampabile anche dopo l'eliminazione dell'account.
+  List<Map<String, dynamic>> get certificates => [
+        for (final c in _getData('certificates.json') as List? ?? [])
+          _certCrypt(Map<String, dynamic>.from(c as Map), false),
+      ];
+
+  /// Con merge come i questionari: due emissioni insieme non prendono lo
+  /// stesso numero. [edit] lavora sui record in chiaro.
+  Future<void> editCertificates(bool Function(List<Map<String, dynamic>> all) edit) =>
+      _editMerge('certificates.json', 'aggiornamento certificati', (raw) {
+        final plain = [for (final c in raw) _certCrypt(c, false)];
+        if (!edit(plain)) return false;
+        raw
+          ..clear()
+          ..addAll([for (final c in plain) _certCrypt(c, true)]);
+        return true;
+      });
+
+  Map<String, dynamic> _certCrypt(Map<String, dynamic> c, bool enc) => {
+        ...c,
+        for (final k in const ['name', 'birth'])
+          if (c[k] != null)
+            k: enc
+                ? _crypto.encryptNullable(c[k] as String?)
+                : _crypto.decryptNullable(c[k] as String?),
+      };
+
+  Future<void> _editMerge(
+      String f, String msg, bool Function(List<Map<String, dynamic>> all) edit) async {
     for (var attempt = 1;; attempt++) {
       _cache[f] = await _fetchFile(f);
-      final all = questionnaires;
+      final all = List<Map<String, dynamic>>.from(_getData(f) as List? ?? []);
       if (!edit(all)) return;
       try {
-        return await _writeFile(f, all, 'aggiornamento questionari', merge: true);
+        return await _writeFile(f, all, msg, merge: true);
       } on ConflictException {
         if (attempt == _maxWriteAttempts) rethrow;
         await _backoff(attempt);

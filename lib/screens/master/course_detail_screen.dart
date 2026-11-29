@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/course_models.dart';
 import '../../models/grade_models.dart';
+import '../../models/reference_models.dart';
 import '../../models/schedule_models.dart';
 import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
@@ -14,6 +15,7 @@ import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../widgets/grade_filters_bar.dart';
 import '../director/lessons_log_tab.dart';
+import 'certificates_tab.dart';
 
 class MasterCourseDetailScreen extends ConsumerStatefulWidget {
   final Course course;
@@ -42,7 +44,7 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 5, vsync: this);
     _load();
   }
 
@@ -114,6 +116,7 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
               Tab(text: 'Storico'),
               Tab(text: 'Presenze'),
               Tab(text: 'Voti'),
+              Tab(text: 'Certificati'),
             ],
           ),
           Expanded(
@@ -128,6 +131,12 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
                 ),
                 _buildAttendance(typeInfo),
                 _buildGrades(typeInfo),
+                CertificatesTab(
+                  course: _course,
+                  modules: typeInfo?.modules ?? const <ModuleInfo>[],
+                  attendees: _attendees,
+                  issuedBy: ref.read(authProvider).currentUser?.id ?? '',
+                ),
               ],
             ),
           ),

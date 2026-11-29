@@ -212,6 +212,18 @@ class ReferenceService {
     });
   }
 
+  /// Dati dell'organizzazione stampati sui certificati ES-04/05
+  /// (`address`, `approval`): stanno in corsi-data, non nel codice.
+  Map<String, String> certificateOrg() => {
+        for (final e in ((_ref['certificate'] as Map?) ?? const {}).entries)
+          '${e.key}': '${e.value}',
+      };
+
+  Future<void> saveCertificateOrg(Map<String, String> org) async {
+    await _db.refresh();
+    await _db.saveReference({..._ref, 'certificate': org});
+  }
+
   /// Salva i criteri modificati dall'admin (ordine dei codici conservato).
   Future<void> saveAmcRules(Map<String, List<String>> theory,
           Map<String, List<String>> practice) =>
