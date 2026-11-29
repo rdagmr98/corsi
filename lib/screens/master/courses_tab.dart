@@ -19,6 +19,16 @@ import '../../utils/snackbar.dart';
 import '../director/schedule_tab.dart';
 import 'course_detail_screen.dart';
 
+/// L'admin apre il planner del direttore su un corso (stesso schermo, stessi permessi di modifica).
+Future<void> openCoursePlanner(BuildContext context, String userId, Course c) {
+  return Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => Scaffold(
+      appBar: AppBar(title: CaaeTitle(Text(c.title))),
+      body: DirectorScheduleTab(userId: userId, course: c),
+    ),
+  ));
+}
+
 class CoursesTab extends ConsumerStatefulWidget {
   const CoursesTab({super.key});
 
@@ -51,11 +61,8 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
 
   /// L'admin apre il planner del direttore su un corso (stesso schermo, stessi permessi di modifica).
   Future<void> _openPlanner(Course c) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Scaffold(
-      appBar: AppBar(title: CaaeTitle(Text(c.title))),
-      body: DirectorScheduleTab(userId: ref.read(authProvider).currentUser?.id ?? '', course: c),
-    )));
-    if (mounted) _reload();
+    await openCoursePlanner(context, ref.read(authProvider).currentUser?.id ?? '', c);
+    if (mounted) await _reload();
   }
 
   Future<void> _reload() async {
@@ -565,7 +572,10 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
         onTap: () => showDialog(
           context: context,
           barrierDismissible: true,
-          builder: (_) => MasterCourseDetailScreen(course: c),
+          builder: (_) => MasterCourseDetailScreen(
+            course: c,
+            onOpenPlanner: () => _openPlanner(c),
+          ),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
