@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -9,7 +11,10 @@ import '../../services/course_service.dart';
 import '../../services/grade_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/user_service.dart';
+import '../../models/user_models.dart';
 import '../../theme.dart';
+import '../../utils/file_download.dart';
+import '../../utils/snackbar.dart';
 import '../../widgets/grade_filters_bar.dart';
 
 class DirectorGradesTab extends ConsumerStatefulWidget {
@@ -53,6 +58,62 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
   Future<void> _reload() async {
     await ref.read(authProvider).reloadDb();
     _load();
+  }
+
+  // Esiti di un esame basic congelato in Exam 147: anteprima, poi voti d'esame.
+  Future<void> _importExam147(Course course, List<ModuleInfo> modules, List<AppUser> attendees) async {
+    final text = await pickTextFile();
+    if (text == null || !mounted) return;
+    final Map<String, dynamic> json;
+    final ({List<Map<String, dynamic>> add, List<String> skipped, ModuleInfo module, DateTime date}) plan;
+    try {
+      json = jsonDecode(text) as Map<String, dynamic>;
+      plan = GradeService.planExam147Import(json,
+          courseId: course.id,
+          modules: modules,
+          attendees: attendees,
+          existing: _gradeService.getGradesForCourse(course.id),
+          enteredBy: widget.userId);
+    } catch (e) {
+      showAppError('File non importabile: ${e is FormatException ? e.message : e}');
+      return;
+    }
+    final names = {for (final a in attendees) a.id: a.fullName};
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Esame modulo ${plan.module.displayCode} del ${DateFormat('dd/MM/yyyy').format(plan.date)}'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Exam 147: ${json['nome_corso'] ?? ''} ${json['id_corso'] ?? ''}',
+                  style: const TextStyle(color: kTextDim, fontSize: 12)),
+              const SizedBox(height: 8),
+              for (final g in plan.add)
+                Text('${names[g['attendee_id']]}  ${(g['score'] as double).toStringAsFixed(2).replaceAll('.', ',')}',
+                    style: TextStyle(color: (g['score'] as double) >= 22.5 ? kText : kError)),
+              for (final s in plan.skipped) Text(s, style: const TextStyle(color: kTextDim)),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          FilledButton(
+            onPressed: plan.add.isEmpty ? null : () => Navigator.pop(ctx, true),
+            child: Text('Registra ${plan.add.length} voti'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _gradeService.addGradeRecords(plan.add);
+      showAppInfo('${plan.add.length} voti d\'esame registrati');
+    } catch (e) {
+      showAppError('Voti non salvati: $e');
+    }
+    if (mounted) setState(() {});
   }
 
   // Dialog di inserimento/modifica voto con input da tastiera (0–30, virgola o punto).
@@ -512,6 +573,12 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
               else
                 Text('Voti: ${course.title}', style: Theme.of(context).textTheme.titleLarge),
               const Spacer(),
+              if (typeInfo != null)
+                IconButton(
+                  tooltip: 'Importa da Exam 147 (Esiti per Corsi SMAM.json)',
+                  icon: const Icon(Icons.upload_file, color: kTextDim),
+                  onPressed: () => _importExam147(course, typeInfo.modules, attendees),
+                ),
               IconButton(icon: const Icon(Icons.refresh, color: kTextDim), onPressed: _reload),
             ],
           ),

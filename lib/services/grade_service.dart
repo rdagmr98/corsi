@@ -1,5 +1,6 @@
 import '../models/course_models.dart';
 import '../models/grade_models.dart';
+import '../models/reference_models.dart';
 import '../models/user_models.dart';
 import 'gh_db_service.dart';
 import 'reference_service.dart';
@@ -101,6 +102,83 @@ class GradeService {
   Future<void> deleteGrade(String gradeId) async {
     final grades = _db.grades.where((g) => g['id'] != gradeId).toList();
     await _db.saveGrades(grades);
+  }
+
+  Future<void> addGradeRecords(List<Map<String, dynamic>> records) async {
+    await _db.saveGrades([..._db.grades, ...records]);
+  }
+
+  static String _nameKey(String s) {
+    const from = 'àáèéìíòóùú', to = 'aaeeiioouu';
+    final low = s.toLowerCase().split('').map((c) {
+      final i = from.indexOf(c);
+      return i < 0 ? c : to[i];
+    }).join();
+    return (low.split(RegExp(r"[\s'’]+")).where((t) => t.isNotEmpty).toList()..sort()).join(' ');
+  }
+
+  /// Esiti di Exam 147 («Esiti per Corsi SMAM.json», esame basic congelato):
+  /// voti d'esame da aggiungere al corso, abbinati per nome (in qualunque
+  /// ordine, senza accenti) e per modulo. Già registrati, non iscritti e
+  /// tentativi esauriti finiscono in [skipped]. Lancia FormatException su un
+  /// file che non è di Exam 147 o un modulo che il corso non ha.
+  static ({List<Map<String, dynamic>> add, List<String> skipped, ModuleInfo module, DateTime date})
+      planExam147Import(Map<String, dynamic> json,
+          {required String courseId,
+          required List<ModuleInfo> modules,
+          required List<AppUser> attendees,
+          required List<Grade> existing,
+          required String enteredBy,
+          DateTime? now}) {
+    if (json['formato'] != 'exam147-esiti') {
+      throw const FormatException('non è un file di esiti di Exam 147');
+    }
+    String norm(String c) => c.trim().toUpperCase().replaceFirst(RegExp(r'^M?0*(?=\d)'), '');
+    final code = norm('${json['modulo'] ?? ''}');
+    final module = modules.where((m) => norm(m.displayCode) == code).firstOrNull;
+    if (module == null) throw FormatException('il modulo $code non è nel programma del corso');
+    final date = DateTime.parse(json['data'] as String);
+    final day = date.toIso8601String().split('T').first;
+    final t = now ?? DateTime.now();
+    final add = <Map<String, dynamic>>[];
+    final skipped = <String>[];
+    for (final (i, e) in (json['esiti'] as List).cast<Map<String, dynamic>>().indexed) {
+      final name = e['nome'] as String;
+      final score = (e['voto'] as num).toDouble();
+      final key = _nameKey(name);
+      final a = attendees.where((u) => _nameKey('${u.nome} ${u.cognome}') == key).firstOrNull;
+      if (a == null) {
+        skipped.add('$name: non iscritto al corso');
+        continue;
+      }
+      final exams = existing.where((g) =>
+          g.courseId == courseId &&
+          g.attendeeId == a.id &&
+          g.moduleNumber == module.number &&
+          g.assessmentType == AssessmentType.esame);
+      if (exams.any((g) => g.date.toIso8601String().startsWith(day) && (g.score - score).abs() < 0.005)) {
+        skipped.add('$name: già registrato');
+        continue;
+      }
+      if (exams.length >= AssessmentType.esame.maxAttempts) {
+        skipped.add('$name: tentativi d\'esame esauriti');
+        continue;
+      }
+      add.add({
+        'id': (t.microsecondsSinceEpoch + i).toRadixString(16),
+        'course_id': courseId,
+        'attendee_id': a.id,
+        'module_number': module.number,
+        'type': AssessmentType.esame.value,
+        'accertamento_number': 1,
+        'score': score,
+        'date': day,
+        'entered_by': enteredBy,
+        'notes': e['recupero'] == true ? 'Exam 147, recupero' : 'Exam 147',
+        'created_at': t.toIso8601String(),
+      });
+    }
+    return (add: add, skipped: skipped, module: module, date: date);
   }
 
   // Bulk import del 2026-06-06: ore di insegnamento 1/2/3BTC duplicano le ore
