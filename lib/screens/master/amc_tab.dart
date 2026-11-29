@@ -332,11 +332,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
           await PdfExportService.al04Pdf(
             theory: shown(true),
             practice: shown(false),
-            // titolo = sigle dell'annesso (TI - ETP - EM), se compilato
-            people: {
-              for (final u in users.values)
-                u.id: ('${u.cognome.toUpperCase()} ${u.nome}', u.titolo?.trim() ?? ''),
-            },
+            people: {for (final u in users.values) u.id: '${u.cognome.toUpperCase()} ${u.nome}'},
             rulesTheory: _referenceService.amcRuleMap(true),
             rulesPractice: _referenceService.amcRuleMap(false),
             quals: _referenceService.amcQualifications(),

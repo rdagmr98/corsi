@@ -1343,19 +1343,26 @@ class PdfExportService {
   static const _thin = pw.BorderSide(color: PdfColor.fromInt(0xFFCFD6E0), width: 0.5);
   static const _strong = pw.BorderSide(color: _navy, width: 1);
 
-  /// Righe: (etichetta, colonna extra, valore per colonna: '#' = quadratino pieno, altro = testo).
-  /// [extraHead] null = niente colonna extra; [rotate] = intestazioni delle colonne in verticale.
-  static pw.Widget _matrix(String head, String? extraHead, List<String> cols,
-      List<(String, String, Map<String, String>)> rows,
+  static const _headBg = pw.BoxDecoration(color: PdfColor.fromInt(0xFFE8EDF4));
+  static const _zebra = pw.BoxDecoration(color: PdfColor.fromInt(0xFFF4F6F9));
+  static const _gridBorder = pw.TableBorder(
+      left: _thin, right: _thin, top: _strong, bottom: _strong,
+      horizontalInside: _thin, verticalInside: _thin);
+
+  static pw.Widget _hc(String t, {bool left = false}) => pw.Container(
+      alignment: left ? pw.Alignment.bottomLeft : pw.Alignment.bottomCenter,
+      padding: pw.EdgeInsets.symmetric(horizontal: left ? 4 : 1, vertical: 4),
+      child: pw.Text(_pdfSafe(t),
+          style: pw.TextStyle(
+              fontSize: left ? 7.5 : 6.5, fontWeight: pw.FontWeight.bold, color: _navy)));
+
+  /// Righe: (etichetta, valore per colonna: '#' = quadratino pieno, altro = testo).
+  /// [rotate] = intestazioni delle colonne in verticale.
+  static pw.Widget _matrix(String head, List<String> cols,
+      List<(String, Map<String, String>)> rows,
       {bool rotate = false, double nameW = 170}) {
-    // A4 orizzontale: 782 pt utili, meno nome e titolo
-    final w = cols.isEmpty ? 24.0 : ((550 + 170 - nameW) / cols.length).clamp(14.0, 26.0);
-    pw.Widget hc(String t, {bool left = false}) => pw.Container(
-        alignment: left ? pw.Alignment.bottomLeft : pw.Alignment.bottomCenter,
-        padding: pw.EdgeInsets.symmetric(horizontal: left ? 4 : 1, vertical: 4),
-        child: pw.Text(_pdfSafe(t),
-            style: pw.TextStyle(
-                fontSize: left ? 7.5 : 6.5, fontWeight: pw.FontWeight.bold, color: _navy)));
+    // A4 orizzontale: 782 pt utili meno la colonna dei nomi
+    final w = cols.isEmpty ? 24.0 : ((782 - nameW) / cols.length).clamp(14.0, 26.0);
     pw.Widget mark(String v) => switch (v) {
           '' => pw.SizedBox(height: 12),
           '#' => pw.Center(
@@ -1367,27 +1374,22 @@ class PdfExportService {
           _ => pw.Center(
               child: pw.Text(v, style: const pw.TextStyle(fontSize: 6.5, color: _navy))),
         };
-    final x = extraHead == null ? 1 : 2;
-    return pw.Padding(
+    return _keep(rows.length * 14.0 + (rotate ? 80 : 26), pw.Padding(
       padding: const pw.EdgeInsets.only(bottom: 10),
       child: pw.Table(
         tableWidth: pw.TableWidth.min,
-        border: const pw.TableBorder(
-            left: _thin, right: _thin, top: _strong, bottom: _strong,
-            horizontalInside: _thin, verticalInside: _thin),
+        border: _gridBorder,
         defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
         columnWidths: {
           0: pw.FixedColumnWidth(nameW),
-          if (extraHead != null) 1: const pw.FixedColumnWidth(58),
-          for (var i = 0; i < cols.length; i++) i + x: pw.FixedColumnWidth(w),
+          for (var i = 0; i < cols.length; i++) i + 1: pw.FixedColumnWidth(w),
         },
         children: [
           pw.TableRow(
             repeat: true,
-            decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFE8EDF4)),
+            decoration: _headBg,
             children: [
-              hc(head, left: true),
-              if (extraHead != null) hc(extraHead),
+              _hc(head, left: true),
               for (final c in cols)
                 rotate
                     ? pw.Container(
@@ -1400,50 +1402,54 @@ class PdfExportService {
                             child: pw.Text(_pdfSafe(c),
                                 style: pw.TextStyle(
                                     fontSize: 6.5, fontWeight: pw.FontWeight.bold, color: _navy))))
-                    : hc(c),
+                    : _hc(c),
             ],
           ),
           for (var r = 0; r < rows.length; r++)
             pw.TableRow(
-              decoration: r.isOdd ? const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF4F6F9)) : null,
+              decoration: r.isOdd ? _zebra : null,
               children: [
                 _nameCell(rows[r].$1),
-                if (extraHead != null)
-                  pw.Center(
-                      child: pw.Text(_pdfSafe(rows[r].$2),
-                          style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700))),
-                for (final c in cols) mark(rows[r].$3[c] ?? ''),
+                for (final c in cols) mark(rows[r].$2[c] ?? ''),
               ],
             ),
         ],
       ),
-    );
+    ));
   }
+
+  /// Tabella che sta in una pagina: non si spezza (Stack non è divisibile tra pagine), così
+  /// l'intestazione non resta sola in fondo alla pagina. Più alta di una pagina: si spezza.
+  // ponytail: altezza stimata a righe da 14 pt; misurarla davvero se le righe vanno a capo spesso
+  static pw.Widget _keep(double estH, pw.Widget table) =>
+      estH < 420 ? pw.Stack(children: [table]) : table;
 
   /// «COGNOME Nome»: le parole iniziali tutte maiuscole (il cognome) in grassetto, come nella CSL.
-  static pw.Widget _nameCell(String name) {
+  static List<pw.TextSpan> _nameSpans(String name) {
     final words = _pdfSafe(name).split(' ');
     final n = words.takeWhile((w) => w.isNotEmpty && w == w.toUpperCase()).length;
-    return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      child: pw.RichText(
-        maxLines: 2,
-        text: pw.TextSpan(style: const pw.TextStyle(fontSize: 8), children: [
-          pw.TextSpan(text: words.take(n).join(' '), style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-          if (n < words.length) pw.TextSpan(text: '${n > 0 ? ' ' : ''}${words.skip(n).join(' ')}'),
-        ]),
-      ),
-    );
+    return [
+      pw.TextSpan(text: words.take(n).join(' '), style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+      if (n < words.length) pw.TextSpan(text: '${n > 0 ? ' ' : ''}${words.skip(n).join(' ')}'),
+    ];
   }
 
+  static pw.Widget _nameCell(String name) => pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        child: pw.RichText(
+            maxLines: 2,
+            text: pw.TextSpan(style: const pw.TextStyle(fontSize: 8), children: _nameSpans(name))),
+      );
+
   /// MTOE-AL-04 Personale insegnante (MTOE 1.5, 3.6), A4 orizzontale come la Certifying Staff List:
-  /// quadro d'insieme persone x moduli, una tabella per modulo con i sottomoduli, criteri AMC.
-  /// [theory]/[practice] = griglie AMC codice -> uid; [people] uid -> («COGNOME Nome», titolo);
+  /// quadro d'insieme persone x moduli, una tabella per modulo con i sottomoduli, la stessa
+  /// vista per sottomodulo (come la scheda AMC dell'app) e i criteri AMC.
+  /// [theory]/[practice] = griglie AMC codice -> uid; [people] uid -> «COGNOME Nome»;
   /// [rulesTheory]/[rulesPractice] = criteri codice -> id qualifica, colonne nell'ordine di [quals].
   static Future<Uint8List> al04Pdf({
     required Map<String, List<String>> theory,
     required Map<String, List<String>> practice,
-    required Map<String, (String, String)> people,
+    required Map<String, String> people,
     Map<String, List<String>> rulesTheory = const {},
     Map<String, List<String>> rulesPractice = const {},
     List<AmcQualification> quals = const [],
@@ -1451,23 +1457,69 @@ class PdfExportService {
     String filterInfo = '',
   }) async {
     final stemma = await _stemma();
-    // colonna Titolo (sigle TI - ETP - EM) solo se compilata per qualcuno
-    final tit = people.values.any((p) => p.$2.isNotEmpty) ? 'Titolo' : null;
     String mod(String code) => code.split('.').first.toUpperCase();
+    // nelle tabelle di un modulo basta il numero del sottomodulo: 5.12 -> 12
+    String sub(String code) => code.substring(code.indexOf('.') + 1);
     String modName(String m) => 'M$m ${Conferimento.moduleNames[m] ?? ''}'.trim();
     List<String> sorted(Iterable<String> c) => c.toList()..sort(Conferimento.compareCode);
     List<String> byName(Iterable<String> uids) => uids.where(people.containsKey).toList()
-      ..sort((a, b) => people[a]!.$1.compareTo(people[b]!.$1));
+      ..sort((a, b) => people[a]!.compareTo(people[b]!));
 
-    List<pw.Widget> section(String what, Map<String, List<String>> grid) {
+    // specchio: per ogni sottomodulo gli istruttori qualificati; «nessuno» in rosso
+    pw.Widget mirror(String m, List<String> codes, Map<String, List<String>> grid) => _keep(
+        codes.length * 20.0 + 24,
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(bottom: 8),
+          child: pw.Table(
+            border: _gridBorder,
+            defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+            columnWidths: const {
+              0: pw.FixedColumnWidth(24),
+              1: pw.FixedColumnWidth(200),
+              2: pw.FlexColumnWidth(),
+              3: pw.FixedColumnWidth(22),
+            },
+            children: [
+              pw.TableRow(repeat: true, decoration: _headBg, children: [
+                _hc('N.'),
+                _hc(modName(m), left: true),
+                _hc('Istruttori qualificati', left: true),
+                _hc('Tot.'),
+              ]),
+              for (var r = 0; r < codes.length; r++)
+                () {
+                  final who = byName(grid[codes[r]] ?? const []);
+                  pw.Widget pad(pw.Widget w) => pw.Padding(
+                      padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5), child: w);
+                  const st = pw.TextStyle(fontSize: 7.5);
+                  return pw.TableRow(decoration: r.isOdd ? _zebra : null, children: [
+                    pw.Center(child: pw.Text(sub(codes[r]), style: st)),
+                    pad(pw.Text(_pdfSafe(names[codes[r]] ?? ''), style: st)),
+                    pad(who.isEmpty
+                        ? pw.Text('nessuno', style: const pw.TextStyle(fontSize: 7.5, color: PdfColors.red700))
+                        // un nome per elemento: non va a capo tra cognome e nome
+                        : pw.Wrap(spacing: 12, runSpacing: 1.5, children: [
+                            for (final u in who)
+                              pw.RichText(text: pw.TextSpan(style: st, children: _nameSpans(people[u]!))),
+                          ])),
+                    pw.Center(child: pw.Text('${who.length}', style: st)),
+                  ]);
+                }(),
+            ],
+          ),
+        ));
+
+    List<pw.Widget> section(String what, Map<String, List<String>> grid, Map<String, List<String>> rules) {
       final codes = sorted(grid.keys);
       final mods = sorted({for (final c in codes) mod(c)});
       final perMod = {for (final m in mods) m: codes.where((c) => mod(c) == m).toList()};
       final qualified = {for (final c in codes) c: grid[c]!.toSet()};
+      // nello specchio anche i sottomodulo senza istruttori (presenti solo nei criteri)
+      final all = sorted({...codes, ...rules.keys});
       // quadro d'insieme: pieno = tutti i sottomoduli del modulo, altrimenti quanti
       final overview = [
         for (final u in byName({for (final l in grid.values) ...l}))
-          (people[u]!.$1, people[u]!.$2, {
+          (people[u]!, {
             for (final m in mods)
               m: () {
                 final n = perMod[m]!.where((c) => qualified[c]!.contains(u)).length;
@@ -1478,17 +1530,22 @@ class PdfExportService {
       return [
         _bar('$what - quadro d\'insieme per modulo'),
         pw.SizedBox(height: 4),
-        _matrix('Istruttore', tit, [for (final m in mods) m], overview),
+        _matrix('Istruttore', [for (final m in mods) m], overview),
         pw.NewPage(),
-        _bar('$what - sottomoduli conferibili per modulo'),
+        _bar('$what - sottomoduli conferiti a ciascun istruttore'),
         pw.SizedBox(height: 4),
         for (final m in mods)
-          _matrix(modName(m), tit, perMod[m]!, [
+          _matrix(modName(m), [for (final c in perMod[m]!) sub(c)], [
             for (final u in byName({for (final c in perMod[m]!) ...grid[c]!}))
-              (people[u]!.$1, people[u]!.$2, {
-                for (final c in perMod[m]!) if (qualified[c]!.contains(u)) c: '#',
+              (people[u]!, {
+                for (final c in perMod[m]!) if (qualified[c]!.contains(u)) sub(c): '#',
               }),
           ]),
+        pw.NewPage(),
+        _bar('$what - istruttori qualificati per sottomodulo'),
+        pw.SizedBox(height: 4),
+        for (final m in sorted({for (final c in all) mod(c)}))
+          mirror(m, all.where((c) => mod(c) == m).toList(), grid),
       ];
     }
 
@@ -1499,9 +1556,9 @@ class PdfExportService {
         pw.NewPage(),
         _bar('Criteri di qualificazione - $what: titolo o licenza che abilita al sottomodulo'),
         pw.SizedBox(height: 4),
-        _matrix('Sottomodulo', null, [for (final q in qs) '${q.group.replaceFirst('Categoria ', '')} ${q.label}'.trim()], [
+        _matrix('Sottomodulo', [for (final q in qs) '${q.group.replaceFirst('Categoria ', '')} ${q.label}'.trim()], [
           for (final c in sorted(rules.keys))
-            ('$c ${names[c] ?? ''}'.trim(), '', {
+            ('$c ${names[c] ?? ''}'.trim(), {
               for (final q in qs) if (rules[c]!.contains(q.id)) '${q.group.replaceFirst('Categoria ', '')} ${q.label}'.trim(): '#',
             }),
         ], rotate: true, nameW: 190),
@@ -1519,8 +1576,8 @@ class PdfExportService {
               'Contiene dati personali.'),
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),
       build: (ctx) => [
-        ...section('Teoria', theory),
-        if (practice.isNotEmpty) ...[pw.NewPage(), ...section('Pratica', practice)],
+        ...section('Teoria', theory, rulesTheory),
+        if (practice.isNotEmpty) ...[pw.NewPage(), ...section('Pratica', practice, rulesPractice)],
         if (rulesTheory.isNotEmpty) ...criteria('teoria', rulesTheory),
         if (rulesPractice.isNotEmpty) ...criteria('pratica', rulesPractice),
       ],

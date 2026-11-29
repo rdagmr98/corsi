@@ -15,7 +15,7 @@ void main() {
     final pdf = await PdfExportService.al04Pdf(
       theory: {'5.1': ['a', 'b'], '5.2': ['a'], '11A.3': ['b']},
       practice: {'7.1': ['b']},
-      people: {'a': ('ROSSI Mario', 'TI'), 'b': ('DE LUCA Anna', '')},
+      people: {'a': 'ROSSI Mario', 'b': 'DE LUCA Anna'},
       rulesTheory: {'5.1': ['b2'], '5.2': ['b2', 'el']},
       quals: const [
         AmcQualification(id: 'b2', label: 'B2', group: 'Categoria B2'),
@@ -55,11 +55,8 @@ void main() {
       practice: grid(amc, 'practiceGrid'),
       people: {
         for (final u in users.cast<Map<String, dynamic>>())
-          u['id'] as String: (
-            '${c.decryptNullable(u['cognome'] as String?)?.toUpperCase() ?? ''} '
-                '${c.decryptNullable(u['nome'] as String?) ?? ''}',
-            (u['titolo'] as String? ?? '').trim(),
-          ),
+          u['id'] as String: '${c.decryptNullable(u['cognome'] as String?)?.toUpperCase() ?? ''} '
+              '${c.decryptNullable(u['nome'] as String?) ?? ''}',
       },
       rulesTheory: grid(rules, 'theory'),
       rulesPractice: grid(rules, 'practice'),
