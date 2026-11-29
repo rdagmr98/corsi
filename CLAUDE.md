@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 62)
+## STATO SESSIONE — aggiornato 2026-11-29 (sessione 63)
+
+### Sessione 63 (2026-11-29) — pagina «Analisi corsi» e MTOE-QU-01 che evidenzia i risultati
+- `lib/services/kpi_service.dart`: `KpiIndicator` a..d (soglie + `band()`), `KpiAnalysis` su più corsi (`KpiCourse` → `KpiModule`), `result(k)` = unica fonte di valore/nota/fascia per pagina e PDF. Scostamento a) = `delayWeeks*7` o giorni scritti nel dialog di stampa.
+- `lib/screens/shared/kpi_course_tab.dart` riscritto (rail «Analisi», admin e direttore): ambito Tutti i corsi / singolo corso, periodo a semestri o date, 4 tile con barra a fasce, tabella corsi (globale, clic = dettaglio) o moduli (corso), istogramma voti, card questionari. Filtro frequentatori solo sui voti (questionari anonimi).
+- `qu01Pdf`: cella della fascia raggiunta colorata, valore + nota, dettaglio per corso e modulo. Firme EM/QM salvate in `amc.json` `qu01_firme` (mai nel codice).
+- Trappola: `package:intl/intl.dart` esporta una `TextDirection` che nasconde quella di Flutter: importare `show DateFormat`.
+- Test `test/kpi_qu01_test.dart`, analyze senza errori, test 55/55. Verificato con screenshot su build demo a 1366x768.
 
 ### Sessione 62 (2026-11-29) — vista admin riorganizzata (stesso stile, niente restyling)
 - Corsi (`courses_tab.dart`): sezioni IN CORSO / CONCLUSI (ordinate per inizio), card con badge tipo/+MIL/stato, «N frequentatori · N istruttori impiegati», barra avanzamento `done/planned h · %` sui corsi in corso. Azioni: «Planner», modifica, menu ⋮ (stato, +MIL, archivio, elimina). Larghezza max 1200 (anche Utenti).

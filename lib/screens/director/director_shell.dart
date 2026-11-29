@@ -29,7 +29,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
     (Icons.people_outline, 'Presenze'),
     (Icons.grade, 'Voti'),
     (Icons.history, 'Storico'),
-    (Icons.insights, 'KPI'),
+    (Icons.insights, 'Analisi'),
     (Icons.menu_book, 'Materiale'),
   ];
 

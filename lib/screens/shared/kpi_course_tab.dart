@@ -1,755 +1,1033 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../models/course_models.dart';
 import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/gh_db_service.dart';
 import '../../services/kpi_service.dart';
 import '../../services/pdf_export_service.dart';
+import '../../services/reference_service.dart';
 import '../../theme.dart';
 import 'questionnaire_kpi_card.dart';
 
-/// Vista KPI corso: media voti + % insufficienze esami modulo.
-/// Periodo filtrabile (da–a) + selezione frequentatori. Admin e direttore.
+/// Analisi corsi (MTOE 3.3): indicatori a..d sul complesso dei corsi o sul
+/// singolo corso, nelle fasce del MTOE-QU-01, con dettaglio e stampa.
 class KpiCourseTab extends ConsumerStatefulWidget {
   final String? directorUserId;
   final bool showAllCourses;
 
-  const KpiCourseTab({
-    super.key,
-    this.directorUserId,
-    this.showAllCourses = false,
-  });
+  const KpiCourseTab({super.key, this.directorUserId, this.showAllCourses = false});
 
   @override
   ConsumerState<KpiCourseTab> createState() => _KpiCourseTabState();
 }
 
+Color _bandColor(KpiBand? b) => switch (b) {
+      KpiBand.nonAccettabile => kError,
+      KpiBand.buono => kWarning,
+      KpiBand.ottimo => kAccent,
+      null => kTextDim,
+    };
+
+String _shortTitle(KpiIndicator k) => switch (k) {
+      KpiIndicator.a => 'Scostamento lezioni',
+      KpiIndicator.b => 'Qualità percepita',
+      KpiIndicator.c => 'Media voti',
+      KpiIndicator.d => 'Insufficienze esami',
+    };
+
 class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   final _kpi = KpiService();
   final _fmt = DateFormat('dd/MM/yyyy');
   List<Course> _courses = [];
+  Course? _selected; // null = tutti i corsi
   List<AppUser> _attendees = [];
-  /// null = tutti i frequentatori; altrimenti sottoinsieme selezionato.
   Set<String>? _attendeeFilter;
-  Course? _selected;
-  KpiCourseSnapshot? _snap;
   DateTime? _from;
   DateTime? _to;
+  KpiAnalysis _an = KpiAnalysis(const []);
+
+  static bool _open(Course c) =>
+      c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
 
   @override
   void initState() {
     super.initState();
-    _load(recalc: true);
+    final now = DateTime.now();
+    final s = KpiService.semesterBounds(now.year, now.month <= 6 ? 1 : 2);
+    _from = s.$1;
+    _to = s.$2;
+    _load();
   }
 
-  void _load({bool recalc = false}) {
-    setState(() {
-      _courses = _kpi.coursesForUser(
+  void _load() {
+    _courses = [
+      ..._kpi.coursesForUser(
         directorId: widget.showAllCourses ? null : widget.directorUserId,
         allIfAdmin: widget.showAllCourses,
-      );
-      if (_selected == null && _courses.isNotEmpty) {
-        _selected = _courses.first;
-      } else if (_selected != null) {
-        _selected = _courses.where((c) => c.id == _selected!.id).firstOrNull ??
-            (_courses.isNotEmpty ? _courses.first : null);
-      }
-      _syncAttendees();
-      if (recalc) _recalc();
-    });
+      )
+    ]..sort((a, b) => (b.startDate ?? DateTime(2000)).compareTo(a.startDate ?? DateTime(2000)));
+    if (_selected != null) {
+      _selected = _courses.where((c) => c.id == _selected!.id).firstOrNull;
+    }
+    _syncAttendees();
+    _recalc();
   }
 
   void _syncAttendees() {
-    _attendees =
-        _selected == null ? [] : _kpi.attendeesForCourse(_selected!);
+    _attendees = _selected == null ? [] : _kpi.attendeesForCourse(_selected!);
     final ids = _attendees.map((u) => u.id).toSet();
     if (_attendeeFilter != null) {
       _attendeeFilter = _attendeeFilter!.intersection(ids);
-      if (_attendeeFilter!.isEmpty ||
-          _attendeeFilter!.length == ids.length) {
+      if (_attendeeFilter!.isEmpty || _attendeeFilter!.length == ids.length) {
         _attendeeFilter = null;
       }
     }
   }
 
   void _recalc() {
-    _snap = _selected == null
-        ? null
-        : _kpi.snapshot(
-            _selected!,
-            from: _from,
-            to: _to,
-            attendeeIds: _attendeeFilter,
-          );
+    setState(() {
+      if (_selected != null) {
+        _an = _kpi.analyze([_selected!], from: _from, to: _to, attendeeIds: _attendeeFilter);
+      } else {
+        // Vista globale: corsi con dati nel periodo, più quelli ancora aperti.
+        final all = _kpi.analyze(_courses, from: _from, to: _to);
+        _an = KpiAnalysis(
+            all.courses.where((k) => k.modules.isNotEmpty || _open(k.course)).toList());
+      }
+    });
   }
 
   Future<void> _reload() async {
     await ref.read(authProvider).reloadDb();
-    _load(recalc: true);
+    if (mounted) _load();
   }
 
-  Future<void> _pickFrom() async {
+  void _select(Course? c) {
+    _selected = c;
+    _attendeeFilter = null;
+    _syncAttendees();
+    _recalc();
+  }
+
+  void _setPeriod(DateTime? from, DateTime? to) {
+    _from = from;
+    _to = to;
+    _recalc();
+  }
+
+  Future<void> _pickDate(bool from) async {
     final d = await showDatePicker(
       context: context,
-      initialDate: _from ?? DateTime.now(),
+      initialDate: (from ? _from : _to) ?? DateTime.now(),
       firstDate: DateTime(2020),
       lastDate: DateTime(2035),
     );
-    if (d != null) setState(() => _from = d);
+    if (d == null) return;
+    if (from) {
+      _from = d;
+    } else {
+      _to = d;
+    }
+    _recalc();
   }
 
-  Future<void> _pickTo() async {
-    final d = await showDatePicker(
-      context: context,
-      initialDate: _to ?? DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
-    );
-    if (d != null) setState(() => _to = d);
-  }
+  static bool _sameDay(DateTime? a, DateTime b) =>
+      a != null && a.year == b.year && a.month == b.month && a.day == b.day;
 
-  void _setSemester(int year, int half) {
-    final (f, t) = KpiService.semesterBounds(year, half);
-    setState(() {
-      _from = f;
-      _to = t;
-      _recalc();
-    });
-  }
+  // ── Stampa MTOE-QU-01 ───────────────────────────────────────────────────
 
-  Future<void> _openPrintQu01() async {
-    if (_courses.isEmpty) return;
+  Future<void> _printQu01() async {
     final db = GhDbService();
     final confFirme = db.amcData['conferimento_firme'] as Map? ?? const {};
     final quFirme = db.amcData['qu01_firme'] as Map? ?? const {};
-    final selectedIds = <String>{
-      if (_selected != null) _selected!.id else _courses.first.id,
+    final courses = [..._courses]
+      ..sort((a, b) => (_open(a) ? 0 : 1).compareTo(_open(b) ? 0 : 1));
+    final delayCtrls = {
+      for (final c in courses)
+        c.id: TextEditingController(text: c.delayWeeks == null ? '' : '${c.delayWeeks! * 7}')
     };
-    final delayCtrls = <String, TextEditingController>{
-      for (final c in _courses)
-        c.id: TextEditingController(
-          text: c.delayWeeks == null ? '' : '${c.delayWeeks! * 7}',
-        ),
-    };
-    final semCtrl = TextEditingController(
-      text: KpiService.semesterLabel(_from, _to),
-    );
+    final semCtrl = TextEditingController(text: KpiService.semesterLabel(_from, _to));
     final domCtrl = TextEditingController();
     final anaCtrl = TextEditingController();
     final tmCtrl = TextEditingController(
-      text: (quFirme['tm'] as String?) ?? (confFirme['tm'] as String?) ?? '',
-    );
+        text: (quFirme['tm'] as String?) ?? (confFirme['tm'] as String?) ?? '');
     final emCtrl = TextEditingController(text: (quFirme['em'] as String?) ?? '');
     final qmCtrl = TextEditingController(text: (quFirme['qm'] as String?) ?? '');
-    final initFirme = (tmCtrl.text, emCtrl.text, qmCtrl.text);
+    final initFirme = (tmCtrl.text.trim(), emCtrl.text.trim(), qmCtrl.text.trim());
+    final sel = <String>{
+      if (_selected != null) _selected!.id else ..._an.courses.map((k) => k.course.id)
+    };
+    if (sel.isEmpty) sel.add(courses.first.id);
 
-    KpiQu01Data buildPreview() {
-      final chosen = _courses.where((c) => selectedIds.contains(c.id)).toList();
-      final delays = <String, int?>{
-        for (final c in chosen)
-          c.id: int.tryParse(delayCtrls[c.id]!.text.trim()),
-      };
-      return _kpi.buildQu01Data(
-        courses: chosen,
-        from: _from,
-        to: _to,
-        semestre: semCtrl.text,
-        delayDaysByCourse: delays,
-        attendeeIds: chosen.length == 1 && chosen.first.id == _selected?.id
-            ? _attendeeFilter
-            : null,
-        domandeCritiche: domCtrl.text,
-        analisiAzioni: anaCtrl.text,
-        firmaTm: tmCtrl.text,
-        firmaEm: emCtrl.text,
-        firmaQm: qmCtrl.text,
+    KpiQu01Data compose() {
+      final scelti = courses.where((c) => sel.contains(c.id)).toList();
+      return KpiQu01Data(
+        semestre: semCtrl.text.trim(),
+        analysis: _kpi.analyze(
+          scelti,
+          from: _from,
+          to: _to,
+          attendeeIds:
+              scelti.length == 1 && scelti.first.id == _selected?.id ? _attendeeFilter : null,
+          delayDays: {
+            for (final c in scelti) c.id: int.tryParse(delayCtrls[c.id]!.text.trim())
+          },
+        ),
+        domandeCritiche: domCtrl.text.trim(),
+        analisiAzioni: anaCtrl.text.trim(),
+        firmaTm: tmCtrl.text.trim(),
+        firmaEm: emCtrl.text.trim(),
+        firmaQm: qmCtrl.text.trim(),
       );
     }
 
+    const fs = TextStyle(color: kText, fontSize: 13);
+    InputDecoration dec(String hint) => InputDecoration(hintText: hint, isDense: true);
+    Widget label(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(t,
+              style: const TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+        );
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) {
-          final data = buildPreview();
-          return AlertDialog(
-            backgroundColor: kSurface,
-            title: const Text('Stampa MTOE-QU-01 (Indicatori di prestazione)',
-                style: TextStyle(color: kText, fontSize: 16)),
-            content: SizedBox(
-              width: 640,
-              height: 540,
-              child: ListView(children: [
-                TextField(
-                  controller: semCtrl,
-                  style: const TextStyle(color: kText, fontSize: 13),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    labelText: 'Semestre e anno',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  const Flexible(
-                    child: Text(
-                      'Corsi considerati e scostamento lezioni (giorni):',
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) {
+        final an = compose().analysis!;
+        final anyNa = KpiIndicator.values.any((k) => an.result(k).band == KpiBand.nonAccettabile);
+        return AlertDialog(
+          backgroundColor: kSurface,
+          title: const Text('Stampa MTOE-QU-01 (Indicatori di prestazione)',
+              style: TextStyle(color: kText, fontSize: 16)),
+          content: SizedBox(
+            width: 680,
+            height: 560,
+            child: ListView(children: [
+              label('Semestre e anno'),
+              TextField(controller: semCtrl, style: fs, decoration: dec('Es. 2° semestre 2026')),
+              const SizedBox(height: 14),
+              Row(children: [
+                const Expanded(
+                  child: Text('Corsi considerati e scostamento lezioni (giorni, indicatore a)',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: kTextDim, fontSize: 12),
+                      style: TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+                ),
+                TextButton(
+                  onPressed: () => setDlg(() => sel.addAll(courses.map((c) => c.id))),
+                  child: const Text('Tutti'),
+                ),
+              ]),
+              for (final c in courses)
+                Row(children: [
+                  Checkbox(
+                    value: sel.contains(c.id),
+                    activeColor: kAccent,
+                    onChanged: (v) => setDlg(() {
+                      if (v == true) {
+                        sel.add(c.id);
+                      } else if (sel.length > 1) {
+                        sel.remove(c.id);
+                      }
+                    }),
+                  ),
+                  Expanded(
+                    child: Text('${c.title} · ${c.courseStatus.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: sel.contains(c.id) ? kText : kTextDim, fontSize: 13)),
+                  ),
+                  SizedBox(
+                    width: 96,
+                    child: TextField(
+                      controller: delayCtrls[c.id],
+                      enabled: sel.contains(c.id),
+                      keyboardType: TextInputType.number,
+                      style: fs,
+                      decoration: dec('gg'),
+                      onChanged: (_) => setDlg(() {}),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => setDlg(
-                        () => selectedIds.addAll(_courses.map((c) => c.id))),
-                    child: const Text('Tutti'),
-                  ),
                 ]),
-                for (final c in _courses)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(children: [
-                      Checkbox(
-                        value: selectedIds.contains(c.id),
-                        activeColor: kAccent,
-                        onChanged: (v) => setDlg(() {
-                          if (v == true) {
-                            selectedIds.add(c.id);
-                          } else if (selectedIds.length > 1) {
-                            selectedIds.remove(c.id);
-                          }
-                        }),
-                      ),
-                      Expanded(
-                        child: Text(c.title,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kText, fontSize: 13)),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 96,
-                        child: TextField(
-                          controller: delayCtrls[c.id],
-                          enabled: selectedIds.contains(c.id),
-                          keyboardType: TextInputType.number,
-                          onChanged: (_) => setDlg(() {}),
-                          style: const TextStyle(color: kText, fontSize: 12),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            hintText: 'gg (a)',
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: kCard,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: kBorder),
+                ),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Esito calcolato',
+                      style: TextStyle(color: kText, fontSize: 12, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 8),
+                  for (final k in KpiIndicator.values)
+                    () {
+                      final r = an.result(k);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(children: [
+                          SizedBox(
+                            width: 190,
+                            child: Text('${k.name}) ${_shortTitle(k)}',
+                                style: const TextStyle(color: kTextDim, fontSize: 12)),
                           ),
-                        ),
+                          Text(r.text,
+                              style: const TextStyle(
+                                  color: kText, fontSize: 12, fontWeight: FontWeight.w600)),
+                          if (r.band != null) ...[const SizedBox(width: 8), _bandPill(r.band!)],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(r.note,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: kTextDim, fontSize: 11)),
+                          ),
+                        ]),
+                      );
+                    }(),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              label('Domande critiche da Exam 147 (più errori o non risposte)'),
+              TextField(
+                controller: domCtrl,
+                minLines: 2,
+                maxLines: 4,
+                style: fs,
+                decoration: dec('Es. M6 q.14 (60% errate), M7 q.3 (4 non risposte)'),
+              ),
+              const SizedBox(height: 14),
+              label(anyNa
+                  ? 'Analisi e azioni proposte: obbligatoria, c\'è un valore non accettabile (MTOE 3.4)'
+                  : 'Analisi e azioni proposte'),
+              TextField(
+                controller: anaCtrl,
+                minLines: 3,
+                maxLines: 6,
+                style: fs,
+                decoration: dec('Cause e azioni correttive o preventive'),
+              ),
+              const SizedBox(height: 14),
+              label('Firme sul modulo (vuoto = solo la carica)'),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final (i, (l, ctl)) in [
+                  ('Training Manager', tmCtrl),
+                  ('Examination Manager', emCtrl),
+                  ('Quality Manager', qmCtrl),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(l, style: const TextStyle(color: kTextDim, fontSize: 10)),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: ctl,
+                        minLines: 2,
+                        maxLines: 3,
+                        style: const TextStyle(color: kText, fontSize: 11),
+                        decoration: dec('Nome e cognome'),
                       ),
                     ]),
                   ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: kCard,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: kBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Anteprima valori calcolati',
-                          style: TextStyle(
-                              color: kWarning,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12)),
-                      const SizedBox(height: 6),
-                      _kv('a) Scostamento', data.scostamento),
-                      _kv('b) Qualità percepita', data.qualitaPercepita),
-                      _kv('c) Media voti', data.mediaVoti),
-                      _kv('d) Insufficienze', data.insufficienze),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: domCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  style: const TextStyle(color: kText, fontSize: 12),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    labelText: 'Domande critiche da Exam 147 (facoltativo)',
-                    hintText: 'Es. M6 q.14 (60% errate), M7 q.3 (4 non risposte)',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: anaCtrl,
-                  minLines: 2,
-                  maxLines: 4,
-                  style: const TextStyle(color: kText, fontSize: 12),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    labelText: 'Analisi e azioni proposte (facoltativo)',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text('Firme sul modulo (vuoto = solo la carica)',
-                    style: TextStyle(color: kTextDim, fontSize: 11)),
-                const SizedBox(height: 6),
-                Row(children: [
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Training Manager',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: kTextDim, fontSize: 10)),
-                          TextField(
-                            controller: tmCtrl,
-                            minLines: 2,
-                            maxLines: 3,
-                            style: const TextStyle(color: kText, fontSize: 11),
-                            decoration:
-                                const InputDecoration(isDense: true),
-                          ),
-                        ]),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Examination Manager',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: kTextDim, fontSize: 10)),
-                          TextField(
-                            controller: emCtrl,
-                            minLines: 2,
-                            maxLines: 3,
-                            style: const TextStyle(color: kText, fontSize: 11),
-                            decoration:
-                                const InputDecoration(isDense: true),
-                          ),
-                        ]),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Quality Manager',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: kTextDim, fontSize: 10)),
-                          TextField(
-                            controller: qmCtrl,
-                            minLines: 2,
-                            maxLines: 3,
-                            style: const TextStyle(color: kText, fontSize: 11),
-                            decoration:
-                                const InputDecoration(isDense: true),
-                          ),
-                        ]),
-                  ),
-                ]),
+                ],
               ]),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+              label: const Text('Scarica PDF MTOE-QU-01'),
+              onPressed: () => Navigator.pop(ctx, true),
             ),
-            actions: [
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Annulla')),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-                label: const Text('Scarica PDF MTOE-QU-01'),
-                onPressed: () => Navigator.pop(ctx, true),
-              ),
-            ],
-          );
-        },
-      ),
+          ],
+        );
+      }),
     );
 
     if (ok == true) {
-      final data = buildPreview();
-      final curFirme = (tmCtrl.text.trim(), emCtrl.text.trim(), qmCtrl.text.trim());
-      if (curFirme != initFirme) {
+      final data = compose();
+      final cur = (tmCtrl.text.trim(), emCtrl.text.trim(), qmCtrl.text.trim());
+      if (cur != initFirme) {
         try {
           await db.saveAmc(Map<String, dynamic>.from(db.amcData)
-            ..['qu01_firme'] = {
-              'tm': curFirme.$1,
-              'em': curFirme.$2,
-              'qm': curFirme.$3,
-            });
+            ..['qu01_firme'] = {'tm': cur.$1, 'em': cur.$2, 'qm': cur.$3});
         } catch (_) {}
       }
       await PdfExportService.downloadQu01(data);
     }
-
-    semCtrl.dispose();
-    domCtrl.dispose();
-    anaCtrl.dispose();
-    tmCtrl.dispose();
-    emCtrl.dispose();
-    qmCtrl.dispose();
-    for (final c in delayCtrls.values) {
+    for (final c in [semCtrl, domCtrl, anaCtrl, tmCtrl, emCtrl, qmCtrl, ...delayCtrls.values]) {
       c.dispose();
     }
   }
 
-  String get _attendeeFilterLabel {
-    if (_attendeeFilter == null) return 'Tutti i frequentatori';
-    final n = _attendeeFilter!.length;
-    return '$n / ${_attendees.length} frequentatori';
-  }
+  // ── Filtro frequentatori (solo voti: i questionari sono anonimi) ─────────
+
+  String _attendeeFilterLabel() => _attendeeFilter == null
+      ? 'Tutti i frequentatori'
+      : '${_attendeeFilter!.length} / ${_attendees.length} frequentatori';
 
   Future<void> _pickAttendees() async {
-    if (_attendees.isEmpty) return;
-    final draft = Set<String>.from(
-        _attendeeFilter ?? _attendees.map((u) => u.id));
+    final draft = Set<String>.from(_attendeeFilter ?? _attendees.map((u) => u.id));
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
+        builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: kSurface,
-          title: const Text('Frequentatori KPI',
-              style: TextStyle(color: kText)),
+          title: const Text('Frequentatori (filtra i voti)',
+              style: TextStyle(color: kText, fontSize: 16)),
           content: SizedBox(
             width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(children: [
-                  TextButton(
-                    onPressed: () => setLocal(
-                        () => draft.addAll(_attendees.map((u) => u.id))),
-                    child: const Text('Tutti'),
-                  ),
-                  TextButton(
-                    onPressed: () => setLocal(draft.clear),
-                    child: const Text('Nessuno'),
-                  ),
-                ]),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 320),
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: _attendees
-                        .map((u) => CheckboxListTile(
-                              dense: true,
-                              value: draft.contains(u.id),
-                              activeColor: kAccent,
-                              title: Text(u.fullName,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      color: kText, fontSize: 13)),
-                              onChanged: (v) => setLocal(() {
-                                if (v == true) {
-                                  draft.add(u.id);
-                                } else {
-                                  draft.remove(u.id);
-                                }
-                              }),
-                            ))
-                        .toList(),
-                  ),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(children: [
+                TextButton(
+                  onPressed: () => setDlg(() => draft.addAll(_attendees.map((u) => u.id))),
+                  child: const Text('Tutti'),
                 ),
-              ],
-            ),
+                TextButton(onPressed: () => setDlg(draft.clear), child: const Text('Nessuno')),
+              ]),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 320),
+                child: ListView(shrinkWrap: true, children: [
+                  for (final u in _attendees)
+                    CheckboxListTile(
+                      dense: true,
+                      value: draft.contains(u.id),
+                      activeColor: kAccent,
+                      title: Text(u.fullName, style: const TextStyle(color: kText, fontSize: 13)),
+                      onChanged: (v) =>
+                          setDlg(() => v == true ? draft.add(u.id) : draft.remove(u.id)),
+                    ),
+                ]),
+              ),
+            ]),
           ),
           actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Annulla')),
-            TextButton(
-                onPressed: draft.isEmpty
-                    ? null
-                    : () => Navigator.pop(ctx, true),
-                child: const Text('Applica')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+            ElevatedButton(
+              onPressed: draft.isEmpty ? null : () => Navigator.pop(ctx, true),
+              child: const Text('Applica'),
+            ),
           ],
         ),
       ),
     );
     if (ok != true) return;
-    setState(() {
-      _attendeeFilter =
-          draft.length == _attendees.length ? null : Set.from(draft);
-      _recalc();
-    });
+    _attendeeFilter = draft.length == _attendees.length ? null : Set.from(draft);
+    _recalc();
   }
+
+  // ── Pagina ──────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     if (_courses.isEmpty) {
       return const Center(
-          child: Text('Nessun corso disponibile',
-              style: TextStyle(color: kTextDim)));
+          child: Text('Nessun corso disponibile', style: TextStyle(color: kTextDim)));
     }
-    final snap = _snap;
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-        child: Row(children: [
-          Text('KPI corso', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(width: 16),
-          DropdownButton<String>(
-            value: _selected?.id,
-            dropdownColor: kSurface,
-            style: const TextStyle(color: kText),
-            underline: const SizedBox(),
-            items: _courses
-                .map((c) => DropdownMenuItem(value: c.id, child: Text(c.title)))
-                .toList(),
-            onChanged: (id) => setState(() {
-              _selected = _courses.firstWhere((c) => c.id == id);
-              _attendeeFilter = null;
-              _syncAttendees();
-              _recalc();
-            }),
+    final c = _selected;
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 1100;
+      return ListView(padding: const EdgeInsets.fromLTRB(24, 20, 24, 32), children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1400),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _header(c),
+              const SizedBox(height: 16),
+              _scopeBar(),
+              const SizedBox(height: 10),
+              _periodBar(c),
+              const SizedBox(height: 18),
+              _tiles(),
+              const SizedBox(height: 18),
+              _pair(wide, c == null ? _coursesTable() : _modulesTable(), _histogram()),
+              if (c != null) ...[
+                const SizedBox(height: 18),
+                QuestionnaireKpiCard(
+                  key: ValueKey('${c.id}|$_from|$_to'),
+                  course: c,
+                  modules: ReferenceService()
+                          .getEffectiveCourseType(
+                              c.courseTypeId, c.extensionTypeId, c.mamlCombinationId)
+                          ?.modules ??
+                      const [],
+                  from: _from,
+                  to: _to,
+                ),
+              ],
+            ]),
           ),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _openPrintQu01,
-            icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-            label: const Text('Stampa MTOE-QU-01'),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-              icon: const Icon(Icons.refresh, color: kTextDim),
-              onPressed: _reload),
+        ),
+      ]);
+    });
+  }
+
+  Widget _header(Course? c) {
+    final period = _from == null && _to == null
+        ? 'intero periodo'
+        : '${_from == null ? '...' : _fmt.format(_from!)} - ${_to == null ? '...' : _fmt.format(_to!)}';
+    final n = _an.courses.length;
+    final scope = c?.title ?? (n == 1 ? '1 corso' : '$n corsi');
+    return Row(children: [
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Analisi corsi',
+              style: TextStyle(color: kText, fontSize: 20, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text('$scope · $period · fasce del MTOE-QU-01',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kTextDim, fontSize: 12)),
         ]),
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            const Text('Periodo:',
-                style: TextStyle(color: kTextDim, fontSize: 12)),
-            _chip(
-              label: '1° sem. ${DateTime.now().year}',
-              selected: _from == DateTime(DateTime.now().year, 1, 1) &&
-                  _to == DateTime(DateTime.now().year, 6, 30),
-              onTap: () => _setSemester(DateTime.now().year, 1),
-            ),
-            _chip(
-              label: '2° sem. ${DateTime.now().year}',
-              selected: _from == DateTime(DateTime.now().year, 7, 1) &&
-                  _to == DateTime(DateTime.now().year, 12, 31),
-              onTap: () => _setSemester(DateTime.now().year, 2),
-            ),
-            _chip(
-              label: _from == null ? 'Da data' : 'Da ${_fmt.format(_from!)}',
-              selected: _from != null,
-              onTap: _pickFrom,
-            ),
-            _chip(
-              label: _to == null ? 'A data' : 'A ${_fmt.format(_to!)}',
-              selected: _to != null,
-              onTap: _pickTo,
-            ),
-            _chip(
-              label: _attendeeFilterLabel,
-              selected: _attendeeFilter != null,
-              onTap: _pickAttendees,
-            ),
-            TextButton.icon(
-              onPressed: () => setState(_recalc),
-              icon: const Icon(Icons.calculate, size: 18),
-              label: const Text('Ricalcola'),
-            ),
-            if (_from != null || _to != null || _attendeeFilter != null)
-              TextButton(
-                onPressed: () => setState(() {
-                  _from = null;
-                  _to = null;
-                  _attendeeFilter = null;
-                  _recalc();
-                }),
-                child: const Text('Reset filtri'),
-              ),
+      const SizedBox(width: 12),
+      OutlinedButton.icon(
+        onPressed: _printQu01,
+        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+        label: const Text('Stampa MTOE-QU-01'),
+      ),
+      const SizedBox(width: 4),
+      IconButton(
+        tooltip: 'Ricarica dati',
+        onPressed: _reload,
+        icon: const Icon(Icons.refresh, color: kTextDim),
+      ),
+    ]);
+  }
+
+  Widget _choice(String label, bool selected, VoidCallback onTap) => ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: (_) => onTap(),
+        selectedColor: kPrimary.withValues(alpha: 0.22),
+        side: BorderSide(color: selected ? kPrimary : kBorder),
+        labelStyle: TextStyle(color: selected ? kText : kTextDim, fontSize: 13),
+      );
+
+  Widget _rowLabel(String t) => SizedBox(
+        width: 64,
+        child: Text(t,
+            style: const TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+      );
+
+  Widget _scopeBar() {
+    final open = _courses.where(_open).toList();
+    final closed = _courses.where((c) => !_open(c)).toList();
+    final sel = _selected;
+    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      _rowLabel('Ambito'),
+      _choice('Tutti i corsi', sel == null, () => _select(null)),
+      for (final c in open) _choice(c.title, sel?.id == c.id, () => _select(c)),
+      if (sel != null && !_open(sel)) _choice(sel.title, true, () {}),
+      if (closed.isNotEmpty)
+        PopupMenuButton<Course>(
+          tooltip: 'Corsi conclusi',
+          onSelected: _select,
+          itemBuilder: (_) => [
+            for (final c in closed)
+              PopupMenuItem(value: c, child: Text('${c.title} · ${c.courseStatus.label}')),
           ],
-        ),
-      ),
-      const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 24),
-        child: Text(
-          'Indicatori MTOE-QU-01 (MTOE 3.3). Scegli semestre o periodo, '
-          'poi premi Stampa MTOE-QU-01 per generare il modulo PDF compilato.',
-          style: TextStyle(color: kTextDim, fontSize: 12),
-        ),
-      ),
-      const SizedBox(height: 12),
-      if (snap == null)
-        const Expanded(child: SizedBox())
-      else
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            children: [
-              _card(
-                'Scostamento temporale delle lezioni (indicatore MTOE-QU-01 a)',
-                [
-                  _kv(
-                    'Ritardo registrato (Dati corso PS)',
-                    snap.course.delayWeeks == null
-                        ? 'Non impostato'
-                        : '${snap.course.delayWeeks} sett. (${snap.delayDays} gg)',
-                  ),
-                  _kv('Fascia', snap.delayBand),
-                  const SizedBox(height: 4),
-                  const Text(
-                    '0–10 gg Ottimo · 11–20 gg Buono · > 20 gg Non accettabile. '
-                    'Modificabile nei Dati corso PS o nella finestra Stampa MTOE-QU-01.',
-                    style: TextStyle(color: kTextDim, fontSize: 11, height: 1.35),
-                  ),
-                ],
-              ),
-              _card(
-                'Media delle valutazioni (indicatore MTOE-QU-01 c)',
-                [
-                  if (snap.periodFrom != null || snap.periodTo != null)
-                    _kv(
-                      'Periodo',
-                      '${snap.periodFrom == null ? '…' : _fmt.format(snap.periodFrom!)}'
-                      ' → '
-                      '${snap.periodTo == null ? '…' : _fmt.format(snap.periodTo!)}',
-                    ),
-                  _kv('Voti nel periodo', '${snap.gradedAttempts}'),
-                  _kv(
-                      'Media semplice (stesso peso)',
-                      snap.averageScore == null
-                          ? '—'
-                          : snap.averageScore!.toStringAsFixed(2)),
-                  _kv('Fascia', snap.averageBand),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'Media aritmetica di tutti i tentativi nel periodo '
-                    '(accertamenti ed esami stesso peso; fail recuperati '
-                    'inclusi). Diversa dalla graduatoria (pesi 1 e 2).',
-                    style: TextStyle(color: kTextDim, fontSize: 11, height: 1.35),
-                  ),
-                ],
-              ),
-              _card(
-                'Tasso di insufficienze esami modulo (indicatore MTOE-QU-01 d)',
-                [
-                  if (snap.failRates.isEmpty)
-                    const Text('Nessun esame di modulo nel periodo',
-                        style: TextStyle(color: kTextDim, fontSize: 12))
-                  else
-                    ...snap.failRates.map((r) => Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: 48,
-                                child: Text(r.label,
-                                    style: const TextStyle(
-                                        color: kText,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 13)),
-                              ),
-                              Expanded(
-                                child: Text(
-                                  '${r.failures} insufficienze su ${r.examAttempts} '
-                                  'tentativi (${r.failPercent.toStringAsFixed(1)}%)\n'
-                                  '${r.band}',
-                                  style: const TextStyle(
-                                      color: kTextDim,
-                                      fontSize: 12,
-                                      height: 1.35),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )),
-                  if (snap.failRates.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Ogni tentativo d\'esame conta: un insufficiente poi '
-                      'recuperato resta nel tasso.',
-                      style: TextStyle(
-                          color: kTextDim, fontSize: 11, height: 1.35),
-                    ),
-                  ],
-                ],
-              ),
-              QuestionnaireKpiCard(
-                key: ValueKey(snap.course.id),
-                course: snap.course,
-                modules: snap.typeInfo?.modules ?? const [],
-                from: snap.periodFrom,
-                to: snap.periodTo,
-              ),
-            ],
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+            decoration: BoxDecoration(
+              border: Border.all(color: kBorder),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text('Conclusi (${closed.length})',
+                  style: const TextStyle(color: kTextDim, fontSize: 13)),
+              const Icon(Icons.arrow_drop_down, size: 18, color: kTextDim),
+            ]),
           ),
         ),
     ]);
   }
 
-  Widget _chip({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) =>
-      ActionChip(
-        label: Text(label,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                color: selected ? kText : kTextDim, fontSize: 12)),
-        backgroundColor: selected ? kCard : kSurface,
-        side: BorderSide(color: selected ? kAccent : kBorder),
-        onPressed: onTap,
-      );
+  Widget _periodBar(Course? c) {
+    final y = DateTime.now().year;
+    Widget dateChip(String l, DateTime? d, VoidCallback onTap) => ActionChip(
+          avatar: const Icon(Icons.event, size: 16, color: kTextDim),
+          label: Text('$l ${d == null ? '-' : _fmt.format(d)}',
+              style: const TextStyle(color: kTextDim, fontSize: 13)),
+          side: const BorderSide(color: kBorder),
+          onPressed: onTap,
+        );
+    return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+      _rowLabel('Periodo'),
+      for (final (yy, h) in [(y - 1, 2), (y, 1), (y, 2)])
+        () {
+          final b = KpiService.semesterBounds(yy, h);
+          return _choice('$h° sem. $yy', _sameDay(_from, b.$1) && _sameDay(_to, b.$2),
+              () => _setPeriod(b.$1, b.$2));
+        }(),
+      _choice('Intero periodo', _from == null && _to == null, () => _setPeriod(null, null)),
+      dateChip('Da', _from, () => _pickDate(true)),
+      dateChip('A', _to, () => _pickDate(false)),
+      if (c != null && _attendees.isNotEmpty)
+        Tooltip(
+          message: 'Filtra solo i voti: i questionari sono anonimi',
+          child: ActionChip(
+            avatar: Icon(Icons.people_outline,
+                size: 16, color: _attendeeFilter == null ? kTextDim : kPrimary),
+            label: Text(_attendeeFilterLabel(),
+                style: TextStyle(
+                    color: _attendeeFilter == null ? kTextDim : kText, fontSize: 13)),
+            side: BorderSide(color: _attendeeFilter == null ? kBorder : kPrimary),
+            onPressed: _pickAttendees,
+          ),
+        ),
+    ]);
+  }
 
-  Widget _card(String title, List<Widget> children) => Container(
-        margin: const EdgeInsets.only(bottom: 16),
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+  Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) =>
+      Container(
+        padding: padding,
         decoration: BoxDecoration(
           color: kCard,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: kBorder),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title,
-                style: const TextStyle(
-                    color: kText,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 15,
-                    letterSpacing: 0.2)),
-            const SizedBox(height: 12),
-            ...children,
-          ],
-        ),
+        child: child,
       );
 
-  Widget _kv(String k, String v) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            Expanded(
-              flex: 3,
-              child: Text(k,
-                  softWrap: true,
-                  style: const TextStyle(color: kTextDim, fontSize: 12)),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: Text(v,
-                  textAlign: TextAlign.end,
-                  softWrap: true,
-                  style: const TextStyle(
-                      color: kText,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500)),
-            ),
+  Widget _section(String title, String sub, Widget child) => _card(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title,
+              style: const TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+          if (sub.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(sub, style: const TextStyle(color: kTextDim, fontSize: 11)),
           ],
-        ),
+          const SizedBox(height: 12),
+          child,
+        ]),
       );
+
+  Widget _pair(bool wide, Widget a, Widget b) => wide
+      ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(flex: 3, child: a),
+          const SizedBox(width: 16),
+          Expanded(flex: 2, child: b),
+        ])
+      : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          a,
+          const SizedBox(height: 16),
+          b,
+        ]);
+
+  Widget _bandPill(KpiBand b) {
+    final col = _bandColor(b);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: col.withValues(alpha: 0.16),
+        border: Border.all(color: col.withValues(alpha: 0.6)),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(
+          switch (b) {
+            KpiBand.ottimo => Icons.check_circle_outline,
+            KpiBand.buono => Icons.adjust,
+            KpiBand.nonAccettabile => Icons.warning_amber_rounded,
+          },
+          size: 13,
+          color: col,
+        ),
+        const SizedBox(width: 4),
+        Text(b.label,
+            style: const TextStyle(color: kText, fontSize: 11, fontWeight: FontWeight.w600)),
+      ]),
+    );
+  }
+
+  // ── Indicatori a..d ─────────────────────────────────────────────────────
+
+  Widget _tiles() => LayoutBuilder(builder: (context, box) {
+        final tiles = [for (final k in KpiIndicator.values) _tile(k)];
+        if (box.maxWidth >= 900) {
+          return IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, t) in tiles.indexed) ...[
+                if (i > 0) const SizedBox(width: 12),
+                Expanded(child: t),
+              ],
+            ]),
+          );
+        }
+        final w = (box.maxWidth - 12) / 2;
+        return Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final t in tiles) SizedBox(width: w, child: t),
+        ]);
+      });
+
+  Widget _tile(KpiIndicator k) {
+    final r = _an.result(k);
+    return _card(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Tooltip(
+          message: '${k.name}) ${k.title}',
+          child: Text('${k.name})  ${_shortTitle(k)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+        ),
+        const SizedBox(height: 8),
+        Row(children: [
+          Flexible(
+            child: Text(r.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: r.band == null ? kTextDim : kText,
+                  fontSize: r.band == null ? 18 : 26,
+                  fontWeight: FontWeight.w700,
+                )),
+          ),
+          if (r.band != null) ...[const SizedBox(width: 10), _bandPill(r.band!)],
+        ]),
+        const SizedBox(height: 10),
+        Tooltip(
+          message: 'Non accettabile ${k.na} · Buono ${k.buono} · Ottimo ${k.ottimo}',
+          child: SizedBox(
+            height: 32,
+            width: double.infinity,
+            child: CustomPaint(painter: _BulletPainter(k, r.v, true)),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(r.note.isEmpty ? ' ' : r.note,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: kTextDim, fontSize: 11)),
+      ]),
+    );
+  }
+
+  /// Cella di tabella: valore, fascia scritta e mini barra a fasce.
+  Widget _metric(KpiIndicator k, double? v, String value, String sub) {
+    final b = k.band(v);
+    final line = b?.label ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text.rich(
+            TextSpan(text: value, children: [
+              if (sub.isNotEmpty)
+                TextSpan(
+                    text: '  $sub',
+                    style: const TextStyle(color: kTextDim, fontSize: 11, fontWeight: FontWeight.w400)),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                color: b == null ? kTextDim : kText, fontSize: 13, fontWeight: FontWeight.w600)),
+        if (line.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Row(children: [
+            if (b != null) ...[
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: _bandColor(b), shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 5),
+            ],
+            Flexible(
+              child: Text(line,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+            ),
+          ]),
+        ],
+        if (v != null) ...[
+          const SizedBox(height: 4),
+          SizedBox(
+            height: 12,
+            width: double.infinity,
+            child: CustomPaint(painter: _BulletPainter(k, v, false)),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Widget _headRow(List<(String, int)> cols) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          for (final (t, f) in cols)
+            Expanded(
+              flex: f,
+              child: Text(t,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextDim, fontSize: 11, fontWeight: FontWeight.w600)),
+            ),
+        ]),
+      );
+
+  static const _empty = Padding(
+    padding: EdgeInsets.symmetric(vertical: 12),
+    child: Text('Nessun dato nel periodo', style: TextStyle(color: kTextDim, fontSize: 12)),
+  );
+
+  String _num(double? v) => v == null ? '-' : itNum(v, 2);
+  String _pct(double? v) => v == null ? '-' : '${itNum(v, 1)}%';
+
+  Widget _coursesTable() {
+    final rows = _an.courses;
+    return _section(
+      'Corsi nel periodo',
+      'Clic su un corso per il dettaglio per modulo',
+      rows.isEmpty
+          ? _empty
+          : Column(children: [
+              _headRow(const [
+                ('Corso', 3),
+                ('a) Scostamento', 2),
+                ('b) Qualità', 2),
+                ('c) Media voti', 2),
+                ('d) Insufficienze', 2),
+              ]),
+              for (final k in rows) ...[
+                const Divider(height: 1, color: kBorder),
+                InkWell(
+                  onTap: () => _select(k.course),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(children: [
+                      Expanded(
+                        flex: 3,
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(k.course.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 2),
+                          Text(
+                              '${k.course.courseStatus.label} · ${k.modules.length} moduli con dati',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: kTextDim, fontSize: 11)),
+                        ]),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: _metric(KpiIndicator.a, k.delayDays?.toDouble(),
+                            k.delayDays == null ? '-' : '${k.delayDays} gg', ''),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: _metric(KpiIndicator.b, k.iq, _num(k.iq),
+                            k.responses.isEmpty ? '' : '${k.responses.length} quest.'),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: _metric(KpiIndicator.c, k.avg, _num(k.avg),
+                            k.scores.isEmpty ? '' : '${k.scores.length} voti'),
+                      ),
+                      Expanded(
+                        flex: 2,
+                        child: _metric(KpiIndicator.d, k.failPct, _pct(k.failPct),
+                            k.exams == 0 ? '' : '${k.fails}/${k.exams} esami'),
+                      ),
+                    ]),
+                  ),
+                ),
+              ],
+            ]),
+    );
+  }
+
+  Widget _modulesTable() {
+    final mods = _an.courses.firstOrNull?.modules ?? const <KpiModule>[];
+    return _section(
+      'Moduli',
+      'Solo i moduli con questionari, voti o esami nel periodo',
+      mods.isEmpty
+          ? _empty
+          : Column(children: [
+              _headRow(const [
+                ('Modulo', 3),
+                ('b) Qualità percepita', 2),
+                ('c) Media voti', 2),
+                ('d) Insufficienze esami', 2),
+              ]),
+              for (final m in mods) ...[
+                const Divider(height: 1, color: kBorder),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Row(children: [
+                    Expanded(
+                      flex: 3,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Text('${m.code}  ${m.info.name}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: kText, fontSize: 13)),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: _metric(KpiIndicator.b, m.iq, _num(m.iq),
+                          m.responses.isEmpty ? '' : '${m.responses.length} quest.'),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: _metric(KpiIndicator.c, m.avg, _num(m.avg),
+                          m.scores.isEmpty ? '' : '${m.scores.length} voti'),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: _metric(KpiIndicator.d, m.failPct, _pct(m.failPct),
+                          m.exams == 0 ? '' : '${m.fails}/${m.exams} esami'),
+                    ),
+                  ]),
+                ),
+              ],
+            ]),
+    );
+  }
+
+  Widget _histogram() {
+    const edges = [18.0, 20.0, 22.5, 25.0, 27.5];
+    const labels = ['< 18', '18-20', '20-22,5', '22,5-25', '25-27,5', '27,5-30'];
+    final counts = List.filled(labels.length, 0);
+    for (final s in _an.scores) {
+      var i = 0;
+      while (i < edges.length && s >= edges[i]) {
+        i++;
+      }
+      counts[i]++;
+    }
+    final total = _an.scores.length;
+    final top = counts.fold(0, max);
+    Widget legend(Color c, String t) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
+          ),
+          const SizedBox(width: 6),
+          Text(t, style: const TextStyle(color: kTextDim, fontSize: 11)),
+        ]);
+    return _section(
+      'Distribuzione dei voti',
+      total == 0
+          ? 'Nessun voto nel periodo'
+          : '$total voti · media ${itNum(_an.avg!, 2)} · sufficienza da 22,5',
+      total == 0
+          ? const SizedBox(height: 4)
+          : Column(children: [
+              SizedBox(
+                height: 160,
+                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  for (var i = 0; i < labels.length; i++)
+                    Expanded(
+                      child: Tooltip(
+                        message:
+                            '${labels[i]}: ${counts[i]} voti (${itNum(counts[i] * 100 / total, 1)}%)',
+                        child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                          Text('${counts[i]}', style: const TextStyle(color: kText, fontSize: 11)),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: 28,
+                            height: top == 0 ? 0 : 130 * counts[i] / top,
+                            decoration: BoxDecoration(
+                              color: i < 3 ? kError : kPrimary,
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                ]),
+              ),
+              Container(height: 1, color: kBorder),
+              const SizedBox(height: 4),
+              Row(children: [
+                for (final l in labels)
+                  Expanded(
+                    child: Text(l,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: kTextDim, fontSize: 10)),
+                  ),
+              ]),
+              const SizedBox(height: 12),
+              Wrap(spacing: 16, runSpacing: 6, children: [
+                legend(kError, 'Insufficiente (sotto 22,5)'),
+                legend(kPrimary, 'Sufficiente'),
+              ]),
+            ]),
+    );
+  }
+}
+
+/// Barra a tre fasce (Non accettabile / Buono / Ottimo) con il valore come
+/// marcatore; con [ticks] scrive le soglie sotto la barra.
+class _BulletPainter extends CustomPainter {
+  final KpiIndicator k;
+  final double? v;
+  final bool ticks;
+
+  _BulletPainter(this.k, this.v, this.ticks);
+
+  static (double, double, List<(double, KpiBand)>) _scale(KpiIndicator k) => switch (k) {
+        KpiIndicator.a => (0, 30, [(10, KpiBand.ottimo), (20, KpiBand.buono), (30, KpiBand.nonAccettabile)]),
+        KpiIndicator.b => (1, 3, [(1.8, KpiBand.nonAccettabile), (2.5, KpiBand.buono), (3, KpiBand.ottimo)]),
+        KpiIndicator.c => (18, 30, [(22, KpiBand.nonAccettabile), (27, KpiBand.buono), (30, KpiBand.ottimo)]),
+        KpiIndicator.d => (0, 100, [(30, KpiBand.ottimo), (50, KpiBand.buono), (100, KpiBand.nonAccettabile)]),
+      };
+
+  static String _tick(KpiIndicator k, double t) => switch (k) {
+        KpiIndicator.b => itNum(t, 2),
+        KpiIndicator.d => '${t.round()}%',
+        _ => '${t.round()}',
+      };
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final (lo, hi, segs) = _scale(k);
+    final barH = ticks ? 10.0 : 6.0;
+    const top = 3.0;
+    double x(double t) => ((t - lo) / (hi - lo)).clamp(0.0, 1.0) * size.width;
+    var start = lo;
+    for (final (end, band) in segs) {
+      final r = Rect.fromLTRB(
+          x(start) + (start == lo ? 0 : 1), top, x(end) - (end == hi ? 0 : 1), top + barH);
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(3)),
+          Paint()..color = _bandColor(band).withValues(alpha: 0.3));
+      if (ticks && end != hi) {
+        final tp = TextPainter(
+          text: TextSpan(text: _tick(k, end), style: const TextStyle(color: kTextDim, fontSize: 10)),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        tp.paint(canvas, Offset(x(end) - tp.width / 2, top + barH + 4));
+      }
+      start = end;
+    }
+    if (v != null) {
+      final cx = x(v!).clamp(2.0, size.width - 2);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTRB(cx - 2, 0, cx + 2, top * 2 + barH), const Radius.circular(2)),
+        Paint()..color = kText,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BulletPainter o) => o.v != v || o.k != k || o.ticks != ticks;
 }

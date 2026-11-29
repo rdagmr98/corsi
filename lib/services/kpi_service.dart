@@ -10,21 +10,196 @@ import 'questionnaire_service.dart';
 import 'reference_service.dart';
 import 'user_service.dart';
 
-String _itNum(double v, int dec) => v.toStringAsFixed(dec).replaceAll('.', ',');
+String itNum(double v, int dec) => v.toStringAsFixed(dec).replaceAll('.', ',');
 
-/// Dati del modulo MTOE-QU-01 (Indicatori di prestazione). Tutti i campi vuoti =
-/// facsimile per il MTOE (`test/facsimili_test.dart`).
+/// Fasce MTOE-QU-01, allineate tra Corsi SMAM, Exam 147 e MTOE/IETP.
+enum KpiBand {
+  nonAccettabile('Non accettabile'),
+  buono('Buono'),
+  ottimo('Ottimo');
+
+  const KpiBand(this.label);
+  final String label;
+}
+
+/// I quattro indicatori del MTOE 3.3: titolo, soglie scritte e fascia.
+enum KpiIndicator {
+  a('Scostamento tra date programmate e svolte delle lezioni, per corso (giorni)',
+      'oltre 20', 'da 11 a 20', 'da 0 a 10'),
+  b('Qualità percepita: media degli indici dei questionari (indice = totale / 35)',
+      'fino a 1,80', 'da 1,81 a 2,50', 'oltre 2,50'),
+  c('Media dei voti di accertamenti ed esami di modulo, in trentesimi',
+      'sotto 22', 'da 22 a 26,99', 'da 27 a 30'),
+  d('Insufficienze per esame di modulo (%)', 'oltre 50', 'da 30 a 50', 'sotto 30');
+
+  const KpiIndicator(this.title, this.na, this.buono, this.ottimo);
+  final String title, na, buono, ottimo;
+
+  String threshold(KpiBand b) => switch (b) {
+        KpiBand.nonAccettabile => na,
+        KpiBand.buono => buono,
+        KpiBand.ottimo => ottimo,
+      };
+
+  /// Valori arrotondati come vengono scritti (2 decimali, % a 1 decimale).
+  KpiBand? band(num? v) {
+    if (v == null) return null;
+    switch (this) {
+      case a:
+        return v > 20 ? KpiBand.nonAccettabile : (v >= 11 ? KpiBand.buono : KpiBand.ottimo);
+      case b:
+        final r = (v * 100).round() / 100;
+        return r <= 1.80 ? KpiBand.nonAccettabile : (r <= 2.50 ? KpiBand.buono : KpiBand.ottimo);
+      case c:
+        final r = (v * 100).round() / 100;
+        return r < 22 ? KpiBand.nonAccettabile : (r < 27 ? KpiBand.buono : KpiBand.ottimo);
+      case d:
+        final r = (v * 10).round() / 10;
+        return r > 50 ? KpiBand.nonAccettabile : (r >= 30 ? KpiBand.buono : KpiBand.ottimo);
+    }
+  }
+}
+
+double? _mean(Iterable<double> v) => v.isEmpty ? null : v.reduce((a, b) => a + b) / v.length;
+
+/// Indicatori di un modulo nel periodo.
+class KpiModule {
+  final ModuleInfo info;
+  final List<QResponse> responses;
+  final List<double> scores;
+  final int exams;
+  final int fails;
+
+  const KpiModule(this.info, this.responses, this.scores, this.exams, this.fails);
+
+  String get code => 'M${info.displayCode}';
+  double? get iq => iqOf(responses);
+  double? get avg => _mean(scores);
+  double? get failPct => exams == 0 ? null : fails * 100 / exams;
+}
+
+/// Indicatori di un corso: moduli con almeno un dato nel periodo.
+class KpiCourse {
+  final Course course;
+  final int? delayDays;
+  final List<KpiModule> modules;
+
+  KpiCourse(this.course, this.delayDays, this.modules);
+
+  late final List<QResponse> responses = [for (final m in modules) ...m.responses];
+  late final List<double> scores = [for (final m in modules) ...m.scores];
+  double? get iq => iqOf(responses);
+  double? get avg => _mean(scores);
+  int get exams => modules.fold(0, (s, m) => s + m.exams);
+  int get fails => modules.fold(0, (s, m) => s + m.fails);
+  double? get failPct => exams == 0 ? null : fails * 100 / exams;
+
+  /// Modulo con la % di insufficienze più alta: è quello che apre un'azione (d).
+  KpiModule? get worst {
+    KpiModule? w;
+    for (final m in modules.where((m) => m.exams > 0)) {
+      if (w == null || m.failPct! > w.failPct!) w = m;
+    }
+    return w;
+  }
+}
+
+/// Analisi di uno o più corsi nel periodo (pagina KPI e MTOE-QU-01).
+class KpiAnalysis {
+  final List<KpiCourse> courses;
+  KpiAnalysis(this.courses);
+
+  late final List<QResponse> responses = [for (final c in courses) ...c.responses];
+  late final List<double> scores = [for (final c in courses) ...c.scores];
+  double? get iq => iqOf(responses);
+  double? get avg => _mean(scores);
+  int get exams => courses.fold(0, (s, c) => s + c.exams);
+  int get fails => courses.fold(0, (s, c) => s + c.fails);
+  double? get failPct => exams == 0 ? null : fails * 100 / exams;
+
+  /// Corso con lo scostamento maggiore (a).
+  KpiCourse? get maxDelay {
+    KpiCourse? w;
+    for (final c in courses.where((c) => c.delayDays != null)) {
+      if (w == null || c.delayDays! > w.delayDays!) w = c;
+    }
+    return w;
+  }
+
+  /// Modulo peggiore per insufficienze tra tutti i corsi (d).
+  (KpiCourse, KpiModule)? get worst {
+    (KpiCourse, KpiModule)? w;
+    for (final c in courses) {
+      final m = c.worst;
+      if (m != null && (w == null || m.failPct! > w.$2.failPct!)) w = (c, m);
+    }
+    return w;
+  }
+
+  /// Modulo con l'indice di qualità più basso (b).
+  (KpiCourse, KpiModule)? get lowestIq {
+    (KpiCourse, KpiModule)? w;
+    for (final c in courses) {
+      for (final m in c.modules.where((m) => m.responses.isNotEmpty)) {
+        if (w == null || m.iq! < w.$2.iq!) w = (c, m);
+      }
+    }
+    return w;
+  }
+
+  /// Esito di un indicatore come si scrive sul MTOE-QU-01 e nella pagina
+  /// Analisi: valore per il grafico, testo, nota, fascia.
+  ({double? v, String text, String note, KpiBand? band}) result(KpiIndicator k) {
+    final many = courses.length > 1;
+    String where(KpiCourse c, KpiModule m) => '${m.code}${many ? ' ${c.course.title}' : ''}';
+    const nr = 'Non rilevato';
+    switch (k) {
+      case KpiIndicator.a:
+        final w = maxDelay;
+        if (w == null) return (v: null, text: nr, note: 'nessun dato di scostamento', band: null);
+        return (
+          v: w.delayDays!.toDouble(),
+          text: '${w.delayDays} gg',
+          note: many ? 'massimo: ${w.course.title}' : '',
+          band: k.band(w.delayDays),
+        );
+      case KpiIndicator.b:
+        final v = iq, lo = lowestIq;
+        if (v == null) return (v: null, text: nr, note: 'nessun questionario', band: null);
+        return (
+          v: v,
+          text: itNum(v, 2),
+          note: '${responses.length} questionari'
+              '${lo == null ? '' : ', minimo ${where(lo.$1, lo.$2)} ${itNum(lo.$2.iq!, 2)}'}',
+          band: k.band(v),
+        );
+      case KpiIndicator.c:
+        final v = avg;
+        if (v == null) return (v: null, text: nr, note: 'nessun voto', band: null);
+        return (v: v, text: itNum(v, 2), note: '${scores.length} voti', band: k.band(v));
+      case KpiIndicator.d:
+        final w = worst;
+        if (w == null) return (v: null, text: nr, note: 'nessun esame di modulo', band: null);
+        return (
+          v: w.$2.failPct,
+          text: '${itNum(w.$2.failPct!, 1)}%',
+          note: 'peggiore ${where(w.$1, w.$2)} (${w.$2.fails}/${w.$2.exams}); '
+              'complessivo ${itNum(failPct!, 1)}% ($fails/$exams)',
+          band: k.band(w.$2.failPct),
+        );
+    }
+  }
+}
+
+/// Dati del modulo MTOE-QU-01. [analysis] null = facsimile per il MTOE
+/// (`test/facsimili_test.dart`).
 class KpiQu01Data {
   static const defaultTm = 'IL TRAINING MANAGER';
   static const defaultEm = "L'EXAMINATION MANAGER";
   static const defaultQm = 'IL QUALITY MANAGER';
 
   final String semestre;
-  final String corsi;
-  final String scostamento;
-  final String qualitaPercepita;
-  final String mediaVoti;
-  final String insufficienze;
+  final KpiAnalysis? analysis;
   final String domandeCritiche;
   final String analisiAzioni;
   final String firmaTm;
@@ -33,72 +208,15 @@ class KpiQu01Data {
 
   const KpiQu01Data({
     this.semestre = '',
-    this.corsi = '',
-    this.scostamento = '',
-    this.qualitaPercepita = '',
-    this.mediaVoti = '',
-    this.insufficienze = '',
+    this.analysis,
     this.domandeCritiche = '',
     this.analisiAzioni = '',
     this.firmaTm = '',
     this.firmaEm = '',
     this.firmaQm = '',
   });
-}
 
-/// Snapshot KPI corso: scostamento, media voti + % insufficienze esami modulo.
-class KpiCourseSnapshot {
-  final Course course;
-  final CourseTypeInfo? typeInfo;
-  final DateTime? periodFrom;
-  final DateTime? periodTo;
-
-  /// Media aritmetica semplice Σscore/n su **tutti** i tentativi nel periodo
-  /// (accertamenti ed esami **stesso peso**). Non usa [AssessmentType.weight]
-  /// (1/2), [AttendeeGradeSummary], effectiveScore né solo ultimo tentativo —
-  /// quelli restano per la graduatoria / medie modulo.
-  final double? averageScore;
-  final int gradedAttempts;
-
-  /// % insufficienze su **tutti** i tentativi d'esame modulo nel periodo
-  /// (un fail recuperato conta ancora come insufficienza).
-  final List<KpiModuleFailRate> failRates;
-
-  const KpiCourseSnapshot({
-    required this.course,
-    required this.typeInfo,
-    required this.periodFrom,
-    required this.periodTo,
-    required this.averageScore,
-    required this.gradedAttempts,
-    required this.failRates,
-  });
-
-  /// MTOE-QU-01 (a): ritardo registrato nei Dati corso PS (settimane * 7).
-  int? get delayDays => course.delayWeeks == null ? null : course.delayWeeks! * 7;
-
-  String get delayBand => KpiService.delayBandOf(delayDays);
-
-  String get averageBand => KpiService.averageBandOf(averageScore);
-}
-
-class KpiModuleFailRate {
-  final int moduleNumber;
-  final String label;
-  final int examAttempts;
-  final int failures;
-  final double failPercent;
-
-  const KpiModuleFailRate({
-    required this.moduleNumber,
-    required this.label,
-    required this.examAttempts,
-    required this.failures,
-    required this.failPercent,
-  });
-
-  String get band =>
-      examAttempts == 0 ? 'n/d' : KpiService.failBandOf(failPercent);
+  String get corsi => analysis?.courses.map((c) => c.course.title).join(', ') ?? '';
 }
 
 class KpiService {
@@ -107,41 +225,6 @@ class KpiService {
   final _questionnaires = QuestionnaireService();
   final _ref = ReferenceService();
   final _users = UserService();
-
-  // ── Fasce MTOE-QU-01 allineate tra Corsi SMAM, Exam 147 e MTOE/IETP ──
-
-  static String delayBandOf(int? days) {
-    if (days == null) return 'n/d';
-    if (days > 20) return 'Non accettabile (> 20 gg)';
-    if (days >= 11) return 'Buono (11–20 gg)';
-    return 'Ottimo (0–10 gg)';
-  }
-
-  static String iqBandLabel(double? iq) {
-    if (iq == null) return 'n/d';
-    final v = (iq * 100).round() / 100;
-    if (v <= 1.80) return 'Non accettabile (fino a 1,80)';
-    if (v <= 2.50) return 'Buono (1,81–2,50)';
-    return 'Ottimo (> 2,50)';
-  }
-
-  static String averageBandOf(double? avg) {
-    if (avg == null) return 'n/d';
-    final v = (avg * 100).round() / 100;
-    if (v < 22.0) return 'Non accettabile (< 22)';
-    if (v < 27.0) return 'Buono (22–26,99)';
-    return 'Ottimo (27–30)';
-  }
-
-  static String failBandOf(double? pct) {
-    if (pct == null) return 'n/d';
-    final v = (pct * 10).round() / 10;
-    if (v > 50.0) return 'Non accettabile (> 50%)';
-    if (v >= 30.0) return 'Buono (30–50%)';
-    return 'Ottimo (< 30%)';
-  }
-
-  static String shortBand(String band) => band.split(' (').first;
 
   static (DateTime, DateTime) semesterBounds(int year, int half) => half == 1
       ? (DateTime(year, 1, 1), DateTime(year, 6, 30))
@@ -179,177 +262,62 @@ class KpiService {
     return out;
   }
 
-  /// [attendeeIds] null o vuoto = tutti i frequentatori del corso.
-  KpiCourseSnapshot snapshot(
-    Course course, {
+  /// Indicatori dei [courses] nel periodo. Voti: tutti i tentativi, accertamenti
+  /// ed esami con lo stesso peso, insufficienze recuperate incluse (non è la
+  /// graduatoria). [attendeeIds] filtra solo i voti (i questionari sono anonimi).
+  /// [delayDays] sostituisce il ritardo dei Dati corso PS (settimane x 7).
+  KpiAnalysis analyze(
+    List<Course> courses, {
     DateTime? from,
     DateTime? to,
     Set<String>? attendeeIds,
+    Map<String, int?> delayDays = const {},
   }) {
-    final typeInfo = _ref.getEffectiveCourseType(
-        course.courseTypeId, course.extensionTypeId, course.mamlCombinationId);
-
-    final dayFrom = from == null
-        ? null
-        : DateTime(from.year, from.month, from.day);
-    final dayTo = to == null ? null : DateTime(to.year, to.month, to.day);
-    final filterAtt =
-        attendeeIds == null || attendeeIds.isEmpty ? null : attendeeIds;
-
-    bool inScope(Grade g) {
-      if (filterAtt != null && !filterAtt.contains(g.attendeeId)) return false;
-      final d = DateTime(g.date.year, g.date.month, g.date.day);
-      if (dayFrom != null && d.isBefore(dayFrom)) return false;
-      if (dayTo != null && d.isAfter(dayTo)) return false;
-      return true;
+    final dFrom = from == null ? null : DateTime(from.year, from.month, from.day);
+    final dTo = to == null ? null : DateTime(to.year, to.month, to.day);
+    bool inPeriod(DateTime t) {
+      final d = DateTime(t.year, t.month, t.day);
+      return !(dFrom != null && d.isBefore(dFrom)) && !(dTo != null && d.isAfter(dTo));
     }
 
-    // Tutti i tentativi nel periodo (fail recuperati inclusi) — non latestAttempts.
-    final allGrades =
-        _grades.getGradesForCourse(course.id).where(inScope).toList();
-
-    // KPI media: peso uguale accertamento/esame (no AssessmentType.weight).
-    double? avg;
-    if (allGrades.isNotEmpty) {
-      avg = allGrades.map((g) => g.score).reduce((a, b) => a + b) /
-          allGrades.length;
-    }
-
-    final failRates = <KpiModuleFailRate>[];
-    final mods = typeInfo?.modules ?? const <ModuleInfo>[];
-    for (final m in mods) {
-      // Tutti i tentativi d'esame del modulo: un fail poi recuperato resta
-      // nel numeratore (non si tiene solo l'ultimo tentativo per frequentatore).
-      final exams = allGrades
-          .where((g) =>
-              g.moduleNumber == m.number &&
-              g.assessmentType == AssessmentType.esame)
-          .toList();
-      if (exams.isEmpty) continue;
-      final fails = exams.where((g) => !g.isPassing).length;
-      failRates.add(KpiModuleFailRate(
-        moduleNumber: m.number,
-        label: 'M${m.displayCode}',
-        examAttempts: exams.length,
-        failures: fails,
-        failPercent: fails * 100.0 / exams.length,
-      ));
-    }
-
-    return KpiCourseSnapshot(
-      course: course,
-      typeInfo: typeInfo,
-      periodFrom: from,
-      periodTo: to,
-      averageScore: avg,
-      gradedAttempts: allGrades.length,
-      failRates: failRates,
-    );
-  }
-
-  /// Aggrega gli indicatori MTOE-QU-01 (a..d) per uno o più corsi nel periodo
-  /// per compilare automaticamente il PDF MTOE-QU-01.
-  KpiQu01Data buildQu01Data({
-    required List<Course> courses,
-    DateTime? from,
-    DateTime? to,
-    String? semestre,
-    Map<String, int?> delayDaysByCourse = const {},
-    Set<String>? attendeeIds,
-    String domandeCritiche = '',
-    String analisiAzioni = '',
-    String firmaTm = '',
-    String firmaEm = '',
-    String firmaQm = '',
-  }) {
-    final dayFrom =
-        from == null ? null : DateTime(from.year, from.month, from.day);
-    final dayTo = to == null ? null : DateTime(to.year, to.month, to.day);
-    bool inPeriodDate(DateTime d) {
-      final day = DateTime(d.year, d.month, d.day);
-      if (dayFrom != null && day.isBefore(dayFrom)) return false;
-      if (dayTo != null && day.isAfter(dayTo)) return false;
-      return true;
-    }
-
-    final multi = courses.length > 1;
-    final singleAtt = multi ? null : attendeeIds;
-
-    // a) Scostamento temporale lezioni (giorni per corso)
-    final delayParts = <String>[];
-    for (final c in courses) {
-      final days = delayDaysByCourse.containsKey(c.id)
-          ? delayDaysByCourse[c.id]
-          : (c.delayWeeks == null ? null : c.delayWeeks! * 7);
-      if (days == null) continue;
-      final val = '$days gg (${shortBand(delayBandOf(days))})';
-      delayParts.add(multi ? '${c.title}: $val' : val);
-    }
-
-    // b) Qualità percepita (questionari nel periodo)
-    final allQ = <QResponse>[];
-    final qParts = <String>[];
-    for (final c in courses) {
-      final mods = _ref
-              .getEffectiveCourseType(
-                  c.courseTypeId, c.extensionTypeId, c.mamlCombinationId)
-              ?.modules ??
-          const <ModuleInfo>[];
-      for (final m in mods) {
-        final s = _questionnaires.session(c.id, m.number);
-        if (s == null) continue;
-        final rs = s.responses.where((r) => inPeriodDate(r.date)).toList();
-        if (rs.isEmpty) continue;
-        allQ.addAll(rs);
-        final iq = iqOf(rs)!;
-        final pref = multi ? '${c.title} M${m.displayCode}' : 'M${m.displayCode}';
-        qParts.add('$pref: ${_itNum(iq, 2)} (${shortBand(iqBandLabel(iq))}, n=${rs.length})');
-      }
-    }
-    final iqTot = iqOf(allQ);
-    final qualitaStr = iqTot == null
-        ? 'Nessun questionario nel periodo'
-        : '${_itNum(iqTot, 2)} - ${shortBand(iqBandLabel(iqTot))}'
-            '${qParts.length > 1 ? '\n${qParts.join('; ')}' : (qParts.isNotEmpty ? ' (n=${allQ.length})' : '')}';
-
-    // c) Media voti + d) % insufficienze per esame di modulo
-    var gradeSum = 0.0;
-    var gradeCount = 0;
-    final failParts = <String>[];
-    for (final c in courses) {
-      final snap = snapshot(c, from: from, to: to, attendeeIds: singleAtt);
-      if (snap.averageScore != null && snap.gradedAttempts > 0) {
-        gradeSum += snap.averageScore! * snap.gradedAttempts;
-        gradeCount += snap.gradedAttempts;
-      }
-      for (final r in snap.failRates) {
-        final pref = multi ? '${c.title} ${r.label}' : r.label;
-        failParts.add(
-            '$pref: ${_itNum(r.failPercent, 1)}% (${r.failures}/${r.examAttempts}, ${shortBand(r.band)})');
-      }
-    }
-    final avgTot = gradeCount == 0 ? null : gradeSum / gradeCount;
-    final mediaStr = avgTot == null
-        ? 'Nessun voto nel periodo'
-        : '${_itNum(avgTot, 2)}/30 - ${shortBand(averageBandOf(avgTot))} ($gradeCount voti)';
-    final insuffStr = failParts.isEmpty
-        ? 'Nessun esame di modulo nel periodo'
-        : failParts.join('\n');
-
-    return KpiQu01Data(
-      semestre: (semestre ?? '').trim().isEmpty
-          ? semesterLabel(from, to)
-          : semestre!.trim(),
-      corsi: courses.map((c) => c.title).join(', '),
-      scostamento: delayParts.isEmpty ? 'Non rilevato' : delayParts.join('\n'),
-      qualitaPercepita: qualitaStr,
-      mediaVoti: mediaStr,
-      insufficienze: insuffStr,
-      domandeCritiche: domandeCritiche.trim(),
-      analisiAzioni: analisiAzioni.trim(),
-      firmaTm: firmaTm.trim(),
-      firmaEm: firmaEm.trim(),
-      firmaQm: firmaQm.trim(),
-    );
+    final filter = attendeeIds == null || attendeeIds.isEmpty ? null : attendeeIds;
+    return KpiAnalysis([
+      for (final c in courses)
+        () {
+          final grades = _grades
+              .getGradesForCourse(c.id)
+              .where((g) => (filter == null || filter.contains(g.attendeeId)) && inPeriod(g.date))
+              .toList();
+          final mods = _ref
+                  .getEffectiveCourseType(c.courseTypeId, c.extensionTypeId, c.mamlCombinationId)
+                  ?.modules ??
+              const <ModuleInfo>[];
+          return KpiCourse(
+            c,
+            delayDays.containsKey(c.id)
+                ? delayDays[c.id]
+                : (c.delayWeeks == null ? null : c.delayWeeks! * 7),
+            [
+              for (final m in mods)
+                () {
+                  final g = grades.where((g) => g.moduleNumber == m.number).toList();
+                  final ex = g.where((g) => g.assessmentType == AssessmentType.esame).toList();
+                  return KpiModule(
+                    m,
+                    [
+                      ...?_questionnaires
+                          .session(c.id, m.number)
+                          ?.responses
+                          .where((r) => inPeriod(r.date)),
+                    ],
+                    [for (final x in g) x.score],
+                    ex.length,
+                    ex.where((x) => !x.isPassing).length,
+                  );
+                }(),
+            ].where((m) => m.responses.isNotEmpty || m.scores.isNotEmpty).toList(),
+          );
+        }(),
+    ]);
   }
 }

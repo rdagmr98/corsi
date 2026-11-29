@@ -1276,13 +1276,121 @@ class PdfExportService {
               ? 'MTOE-IS-03_${items.first.cognome}_${items.first.nome}.pdf'
               : 'MTOE-IS-03_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf'));
 
+  static const _bandFill = {
+    KpiBand.nonAccettabile: PdfColor.fromInt(0xFFF8D7D3),
+    KpiBand.buono: PdfColor.fromInt(0xFFFBEAC4),
+    KpiBand.ottimo: PdfColor.fromInt(0xFFD3EFDF),
+  };
+
+  /// Firma senza ripetere la carica già scritta nell'etichetta del campo.
+  static String _signer(String t) {
+    final l = t.trim().split('\n');
+    return (l.first.toUpperCase().contains('MANAGER') ? l.skip(1) : l).join('\n').trim();
+  }
+
   /// MTOE-QU-01 Indicatori di prestazione (MTOE 3.3). Con [data] vuoto genera
-  /// il facsimile per il manuale; con i dati del semestre genera il modulo compilato.
+  /// il facsimile per il manuale; con l'analisi del periodo il modulo compilato:
+  /// fascia raggiunta evidenziata e dettaglio per corso e modulo.
   static Future<Uint8List> qu01Pdf([KpiQu01Data data = const KpiQu01Data()]) async {
     final stemma = await _stemma();
-    pw.Widget firma(String t) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [pw.Text(_pdfSafe(t), style: const pw.TextStyle(fontSize: 8.5)), _firma]);
+    final an = data.analysis;
+    pw.Widget firma(String t) {
+      final n = _signer(t);
+      return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+        if (n.isNotEmpty) pw.Text(_pdfSafe(n), style: const pw.TextStyle(fontSize: 8.5)),
+        _firma,
+      ]);
+    }
+
+    // Risultato di un indicatore: valore, nota, fascia.
+    (String, String, KpiBand?) result(KpiIndicator k) {
+      if (an == null) return ('', '', null);
+      final r = an.result(k);
+      return (r.text, r.note, r.band);
+    }
+
+    final indicators = pw.Table(
+      border: const pw.TableBorder(
+          left: _line, right: _line, bottom: _line, horizontalInside: _line, verticalInside: _line),
+      columnWidths: {
+        for (final (i, f) in [0.5, 3.6, 1.3, 1.3, 1.2, 2.7].indexed) i: pw.FlexColumnWidth(f)
+      },
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
+      children: [
+        pw.TableRow(children: [
+          for (final h in ['Cod.', 'Indicatore e calcolo', 'Non accettabile', 'Buono', 'Ottimo', 'Valore ed esito'])
+            _cell(h, bold: true, size: 7),
+        ]),
+        for (final k in KpiIndicator.values)
+          () {
+            final (v, note, b) = result(k);
+            return pw.TableRow(children: [
+              _cell(k.name, size: 8.5),
+              _cell(k.title, size: 8.5),
+              for (final x in KpiBand.values)
+                _cell(k.threshold(x), size: 8.5, bold: b == x, fill: b == x ? _bandFill[x] : null),
+              pw.Padding(
+                padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  if (v.isNotEmpty)
+                    pw.Text(_pdfSafe(b == null ? v : '$v  ${b.label}'),
+                        style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                  if (note.isNotEmpty)
+                    pw.Text(_pdfSafe(note),
+                        style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
+                ]),
+              ),
+            ]);
+          }(),
+      ],
+    );
+
+    // Dettaglio: una riga per corso (totali) e una per modulo, celle colorate per fascia.
+    pw.Widget val(String t, KpiBand? b, {bool bold = false}) =>
+        _cell(t, size: 8, bold: bold, fill: b == null ? null : _bandFill[b]);
+    String nv(double? v, int count) => v == null ? '-' : '${itNum(v, 2)} ($count)';
+    String fails(int k, int tot, double? p) => p == null ? '-' : '$k/$tot  ${itNum(p, 1)}%';
+    final detail = an == null || an.courses.isEmpty
+        ? null
+        : pw.Table(
+            border: const pw.TableBorder(
+                left: _line, right: _line, bottom: _line, horizontalInside: _line, verticalInside: _line),
+            columnWidths: {
+              for (final (i, w) in [3.6, 1.2, 1.5, 1.5, 1.7].indexed) i: pw.FlexColumnWidth(w)
+            },
+            defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
+            children: [
+              pw.TableRow(children: [
+                for (final h in [
+                  'Corso e modulo',
+                  'a) Scostamento (gg)',
+                  'b) Indice qualità (questionari)',
+                  'c) Media voti (voti)',
+                  'd) Esami insufficienti',
+                ])
+                  _cell(h, bold: true, size: 7),
+              ]),
+              for (final c in an.courses) ...[
+                pw.TableRow(decoration: const pw.BoxDecoration(color: PdfColors.grey100), children: [
+                  _cell(c.course.title, bold: true, size: 8.5),
+                  val(c.delayDays == null ? '-' : '${c.delayDays}', KpiIndicator.a.band(c.delayDays),
+                      bold: true),
+                  val(nv(c.iq, c.responses.length), KpiIndicator.b.band(c.iq), bold: true),
+                  val(nv(c.avg, c.scores.length), KpiIndicator.c.band(c.avg), bold: true),
+                  val(fails(c.fails, c.exams, c.failPct), KpiIndicator.d.band(c.failPct), bold: true),
+                ]),
+                for (final m in c.modules)
+                  pw.TableRow(children: [
+                    _cell('${m.code}  ${m.info.name}', size: 8),
+                    _cell('', size: 8),
+                    val(nv(m.iq, m.responses.length), KpiIndicator.b.band(m.iq)),
+                    val(nv(m.avg, m.scores.length), KpiIndicator.c.band(m.avg)),
+                    val(fails(m.fails, m.exams, m.failPct), KpiIndicator.d.band(m.failPct)),
+                  ]),
+              ],
+            ],
+          );
+
     final who = data.semestre.trim();
     final doc = pw.Document(title: _pdfSafe(who.isEmpty ? 'MTOE-QU-01' : 'MTOE-QU-01 $who'));
     doc.addPage(_formPage('MTOE-QU-01', stemma, 'Indicatori di prestazione', who, [
@@ -1292,44 +1400,11 @@ class PdfExportService {
         ('Corsi considerati', data.corsi),
       ], [2, 5]),
       _bar('Indicatori di prestazione (MTOE 3.3)'),
-      _formTable(
-        ['Cod.', 'Indicatore e calcolo', 'Non accettabile', 'Buono', 'Ottimo', 'Valore ed esito'],
-        [
-          [
-            'a',
-            'Scostamento tra date programmate e svolte delle lezioni, per corso (giorni)',
-            'oltre 20',
-            'da 11 a 20',
-            'da 0 a 10',
-            data.scostamento,
-          ],
-          [
-            'b',
-            'Qualità percepita: media degli indici dei questionari (indice = totale / 35)',
-            'fino a 1,80',
-            'da 1,81 a 2,50',
-            'oltre 2,50',
-            data.qualitaPercepita,
-          ],
-          [
-            'c',
-            'Media dei voti di accertamenti ed esami di modulo, in trentesimi',
-            'sotto 22',
-            'da 22 a 26,99',
-            'da 27 a 30',
-            data.mediaVoti,
-          ],
-          [
-            'd',
-            'Insufficienze per esame di modulo (%)',
-            'oltre 50',
-            'da 30 a 50',
-            'sotto 30',
-            data.insufficienze,
-          ],
-        ],
-        [0.5, 3.8, 1.35, 1.35, 1.2, 2.8],
-      ),
+      indicators,
+      if (detail != null) ...[
+        _bar('Dettaglio per corso e modulo (fascia raggiunta in colore)'),
+        detail,
+      ],
       _bar('Domande critiche da Exam 147 (più errori o non risposte)'),
       _fields([
         (
@@ -1346,9 +1421,9 @@ class PdfExportService {
       ]),
       _bar('Firme'),
       _fields([
-        ('Il Training Manager', firma(data.firmaTm.isEmpty ? KpiQu01Data.defaultTm : data.firmaTm)),
-        ("L'Examination Manager", firma(data.firmaEm.isEmpty ? KpiQu01Data.defaultEm : data.firmaEm)),
-        ('Visto il Quality Manager', firma(data.firmaQm.isEmpty ? KpiQu01Data.defaultQm : data.firmaQm)),
+        ('Il Training Manager', firma(data.firmaTm)),
+        ("L'Examination Manager", firma(data.firmaEm)),
+        ('Visto il Quality Manager', firma(data.firmaQm)),
       ]),
     ]));
     return doc.save();

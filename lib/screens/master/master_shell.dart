@@ -111,7 +111,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
     (Icons.history, 'Storico'),
     (Icons.people, 'Utenti'),
     (Icons.verified_user, 'Stati servizio'),
-    (Icons.insights, 'KPI'),
+    (Icons.insights, 'Analisi'),
     (Icons.table_chart, 'Tabella AMC'),
     (Icons.tune, 'Tipi Corso'),
     (Icons.menu_book, 'Materiale'),
