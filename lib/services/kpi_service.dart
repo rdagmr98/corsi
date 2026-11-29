@@ -200,7 +200,6 @@ class KpiQu01Data {
 
   final String semestre;
   final KpiAnalysis? analysis;
-  final String domandeCritiche;
   final String analisiAzioni;
   final String firmaTm;
   final String firmaEm;
@@ -209,7 +208,6 @@ class KpiQu01Data {
   const KpiQu01Data({
     this.semestre = '',
     this.analysis,
-    this.domandeCritiche = '',
     this.analisiAzioni = '',
     this.firmaTm = '',
     this.firmaEm = '',

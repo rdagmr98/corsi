@@ -88,7 +88,6 @@ void main() {
     final filled = await PdfExportService.qu01Pdf(KpiQu01Data(
       semestre: '2° semestre 2026',
       analysis: sample(),
-      domandeCritiche: 'M2 q.14 (58% errate)',
       analisiAzioni: 'Revisione materiale didattico M2.3.',
       firmaTm: 'IL TRAINING MANAGER\nMario Rossi',
     ));

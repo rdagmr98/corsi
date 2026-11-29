@@ -1314,6 +1314,9 @@ class PdfExportService {
   static Future<Uint8List> qu01Pdf([KpiQu01Data data = const KpiQu01Data()]) async {
     final stemma = await _stemma();
     final an = data.analysis;
+    // ponytail: righe stimate a ~100 caratteri, basta perché il testo precompilato non esca dal campo.
+    final righe = data.analisiAzioni.split('\n').fold(0, (n, l) => n + 1 + l.length ~/ 100);
+    final analisiH = (righe * 11 + 8).clamp(70, 400).toDouble();
     pw.Widget firma(String t) {
       final n = _signer(t);
       return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -1425,18 +1428,18 @@ class PdfExportService {
         _bar('Dettaglio per corso e modulo (fascia raggiunta in colore)'),
         detail,
       ],
-      _bar('Domande critiche da Exam 147 (più errori o non risposte)'),
-      _fields([
-        (
-          'Rilievi dalle prove d\'esame',
-          data.domandeCritiche.isEmpty ? pw.SizedBox(height: 22) : data.domandeCritiche,
-        ),
-      ]),
       _bar("Analisi e azioni proposte (un valore non accettabile apre un'azione correttiva, MTOE 3.4)"),
       _fields([
         (
           'Analisi delle cause e azioni correttive o preventive',
-          data.analisiAzioni.isEmpty ? pw.SizedBox(height: 44) : data.analisiAzioni,
+          // Campo compilabile: le note si scrivono anche nel PDF scaricato, prima delle firme digitali.
+          pw.TextField(
+            name: 'analisi_azioni',
+            child: pw.SizedBox(width: double.infinity, height: analisiH),
+            fieldFlags: {PdfFieldFlags.multiline},
+            value: data.analisiAzioni.isEmpty ? null : _pdfSafe(data.analisiAzioni),
+            textStyle: const pw.TextStyle(fontSize: 9),
+          ),
         ),
       ]),
       _bar('Firme'),

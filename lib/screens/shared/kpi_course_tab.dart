@@ -151,7 +151,6 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
         c.id: TextEditingController(text: c.delayWeeks == null ? '' : '${c.delayWeeks! * 7}')
     };
     final semCtrl = TextEditingController(text: KpiService.semesterLabel(_from, _to));
-    final domCtrl = TextEditingController();
     final anaCtrl = TextEditingController();
     final tmCtrl = TextEditingController(
         text: (quFirme['tm'] as String?) ?? (confFirme['tm'] as String?) ?? '');
@@ -177,7 +176,6 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             for (final c in scelti) c.id: int.tryParse(delayCtrls[c.id]!.text.trim())
           },
         ),
-        domandeCritiche: domCtrl.text.trim(),
         analisiAzioni: anaCtrl.text.trim(),
         firmaTm: tmCtrl.text.trim(),
         firmaEm: emCtrl.text.trim(),
@@ -293,15 +291,6 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                 ]),
               ),
               const SizedBox(height: 14),
-              label('Domande critiche da Exam 147 (più errori o non risposte)'),
-              TextField(
-                controller: domCtrl,
-                minLines: 2,
-                maxLines: 4,
-                style: fs,
-                decoration: dec('Es. M6 q.14 (60% errate), M7 q.3 (4 non risposte)'),
-              ),
-              const SizedBox(height: 14),
               label(anyNa
                   ? 'Analisi e azioni proposte: obbligatoria, c\'è un valore non accettabile (MTOE 3.4)'
                   : 'Analisi e azioni proposte'),
@@ -310,7 +299,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                 minLines: 3,
                 maxLines: 6,
                 style: fs,
-                decoration: dec('Cause e azioni correttive o preventive'),
+                decoration: dec('Cause e azioni correttive o preventive: si può scrivere anche dopo, nel PDF scaricato'),
               ),
               const SizedBox(height: 14),
               label('Firme sul modulo (vuoto = solo la carica)'),
@@ -361,7 +350,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       }
       await PdfExportService.downloadQu01(data);
     }
-    for (final c in [semCtrl, domCtrl, anaCtrl, tmCtrl, emCtrl, qmCtrl, ...delayCtrls.values]) {
+    for (final c in [semCtrl, anaCtrl, tmCtrl, emCtrl, qmCtrl, ...delayCtrls.values]) {
       c.dispose();
     }
   }
