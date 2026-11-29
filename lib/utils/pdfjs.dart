@@ -5,6 +5,7 @@ import 'dart:html' as html;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
+import 'dart:ui' show Offset, Rect;
 
 Future<void>? _pdfJs;
 
@@ -90,5 +91,72 @@ class PdfDoc {
     return base64Decode(url.split(',').last);
   }
 
+  /// Segnalibri del PDF in ordine: titolo, pagina (da 1), livello.
+  Future<List<PdfMark>> outline() async {
+    final out = <PdfMark>[];
+    Future<void> walk(JSAny? items, int level) async {
+      if (items == null) return;
+      for (final it in (items as JSArray<JSObject>).toDart) {
+        try {
+          var dest = it['dest'];
+          if (dest.isA<JSString>()) {
+            dest = await _doc
+                .callMethod<JSPromise<JSAny?>>('getDestination'.toJS, dest)
+                .toDart;
+          }
+          final ref = (dest as JSArray<JSAny?>).toDart.first;
+          final page = ref.isA<JSNumber>()
+              ? (ref as JSNumber).toDartInt
+              : (await _doc
+                      .callMethod<JSPromise<JSNumber>>('getPageIndex'.toJS, ref)
+                      .toDart)
+                  .toDartInt;
+          out.add((
+            title: (it['title'] as JSString).toDart.trim(),
+            page: page + 1,
+            level: level,
+          ));
+        } catch (_) {
+          // Destinazione esterna o rotta: il segnalibro si salta.
+        }
+        await walk(it['items'], level + 1);
+      }
+    }
+
+    await walk(
+        await _doc.callMethod<JSPromise<JSAny?>>('getOutline'.toJS).toDart, 0);
+    return out;
+  }
+
+  /// Testi della pagina [i] (da 1), ognuno col suo rettangolo in frazioni
+  /// della pagina (0-1, origine in alto a sinistra).
+  Future<List<(String, Rect)>> textItems(int i) async {
+    final page = await _page(i);
+    final vp = _viewport(page, 1);
+    final w = _num(vp, 'width'), h = _num(vp, 'height');
+    List<double> nums(JSAny? a) =>
+        [for (final v in (a as JSArray<JSNumber>).toDart) v.toDartDouble];
+    final m = nums(vp['transform']);
+    Offset pt(double x, double y) =>
+        Offset((m[0] * x + m[2] * y + m[4]) / w, (m[1] * x + m[3] * y + m[5]) / h);
+    final tc = await page
+        .callMethod<JSPromise<JSObject>>('getTextContent'.toJS)
+        .toDart;
+    final out = <(String, Rect)>[];
+    for (final it in (tc['items'] as JSArray<JSObject>).toDart) {
+      final s = it['str'];
+      if (s == null || (s as JSString).toDart.trim().isEmpty) continue;
+      final t = nums(it['transform']);
+      out.add((
+        s.toDart,
+        Rect.fromPoints(pt(t[4], t[5]),
+            pt(t[4] + _num(it, 'width'), t[5] + _num(it, 'height'))),
+      ));
+    }
+    return out;
+  }
+
   void close() => _doc.callMethod<JSAny?>('destroy'.toJS);
 }
+
+typedef PdfMark = ({String title, int page, int level});
