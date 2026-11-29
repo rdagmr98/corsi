@@ -7,9 +7,58 @@ import '../services/notification_service.dart';
 import 'push_banner.dart';
 import '../theme.dart';
 
+/// Notifiche: pannello laterale a destra su desktop, foglio dal basso su mobile.
+void showNotifications(BuildContext context, String userId) {
+  if (MediaQuery.sizeOf(context).width >= 600) {
+    showGeneralDialog(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Notifiche',
+      barrierColor: Colors.black38,
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, __, ___) => Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: kSurface,
+          elevation: 8,
+          child: SizedBox(
+            width: 440,
+            height: double.infinity,
+            child: NotificationPanelWidget(userId: userId, side: true),
+          ),
+        ),
+      ),
+      transitionBuilder: (_, a, __, child) => SlideTransition(
+        position: Tween(begin: const Offset(1, 0), end: Offset.zero)
+            .animate(CurvedAnimation(parent: a, curve: Curves.easeOut)),
+        child: child,
+      ),
+    );
+    return;
+  }
+  showModalBottomSheet(
+    context: context,
+    backgroundColor: kSurface,
+    isScrollControlled: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (_) => DraggableScrollableSheet(
+      initialChildSize: 0.6,
+      maxChildSize: 0.95,
+      expand: false,
+      builder: (_, __) => NotificationPanelWidget(userId: userId),
+    ),
+  );
+}
+
 class NotificationPanelWidget extends ConsumerStatefulWidget {
-  const NotificationPanelWidget({super.key, required this.userId});
+  const NotificationPanelWidget(
+      {super.key, required this.userId, this.side = false});
   final String userId;
+
+  /// Pannello laterale desktop: niente maniglia, tasto chiudi, elimina a tasto.
+  final bool side;
 
   @override
   ConsumerState<NotificationPanelWidget> createState() =>
@@ -95,13 +144,16 @@ class _NotificationPanelWidgetState
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kSurface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: widget.side
+            ? null
+            : const BorderRadius.vertical(top: Radius.circular(20)),
       ),
       child: SafeArea(
         child: Column(
           children: [
+            if (!widget.side)
             Container(
               width: 36,
               height: 4,
@@ -112,7 +164,7 @@ class _NotificationPanelWidgetState
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
+              padding: EdgeInsets.fromLTRB(20, widget.side ? 12 : 4, 8, 8),
               child: Row(
                 children: [
                   const Text('Notifiche',
@@ -132,6 +184,12 @@ class _NotificationPanelWidgetState
                         const Icon(Icons.delete_sweep_outlined, color: kError),
                     tooltip: 'Elimina tutte',
                   ),
+                  if (widget.side)
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close, color: kTextDim),
+                      tooltip: 'Chiudi',
+                    ),
                 ],
               ),
             ),
@@ -203,11 +261,20 @@ class _NotificationPanelWidgetState
                                       color: kTextDim, fontSize: 11),
                                 ),
                               ),
-                              trailing: Icon(
-                                item.isRead ? Icons.done_all : Icons.fiber_new,
-                                size: 16,
-                                color: item.isRead ? kTextDim : kPrimary,
-                              ),
+                              trailing: widget.side
+                                  ? IconButton(
+                                      onPressed: () => _delete(i),
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 18, color: kTextDim),
+                                      tooltip: 'Elimina',
+                                    )
+                                  : Icon(
+                                      item.isRead
+                                          ? Icons.done_all
+                                          : Icons.fiber_new,
+                                      size: 16,
+                                      color: item.isRead ? kTextDim : kPrimary,
+                                    ),
                             ),
                           ),
                         );

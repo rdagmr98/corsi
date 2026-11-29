@@ -34,23 +34,6 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
     (Icons.menu_book, 'Materiale'),
   ];
 
-  void _openNotifications(BuildContext context, String userId) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kSurface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, __) => NotificationPanelWidget(userId: userId),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
@@ -96,7 +79,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
                       IconButton(
                         icon: const Icon(Icons.notifications_outlined, color: kTextDim),
                         tooltip: 'Notifiche',
-                        onPressed: () => _openNotifications(context, user?.id ?? ''),
+                        onPressed: () => showNotifications(context, user?.id ?? ''),
                       ),
                       if (unreadCount > 0)
                         Positioned(

@@ -19,23 +19,6 @@ class AttendeeShell extends ConsumerStatefulWidget {
 }
 
 class _AttendeeShellState extends ConsumerState<AttendeeShell> {
-  void _openNotifications(BuildContext context, String userId) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: kSurface,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
-        maxChildSize: 0.95,
-        expand: false,
-        builder: (_, __) => NotificationPanelWidget(userId: userId),
-      ),
-    );
-  }
-
   /// Questionari aperti e non compilati: una riga se è uno solo, altrimenti
   /// un unico banner che si apre al tap (con 8 righe la home finiva sotto).
   Widget _questionnaireBanners(String userId) {
@@ -112,7 +95,7 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
         actions: [
           IconButton(
             tooltip: 'Notifiche',
-            onPressed: () => _openNotifications(context, userId),
+            onPressed: () => showNotifications(context, userId),
             icon: Badge.count(
               isLabelVisible: unreadCount > 0,
               count: unreadCount,
