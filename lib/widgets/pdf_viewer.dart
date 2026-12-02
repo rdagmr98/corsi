@@ -5,9 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/auth_provider.dart';
 import '../services/gh_db_service.dart';
 import '../theme.dart';
 import '../utils/file_download.dart';
@@ -17,26 +15,18 @@ import 'pinch_zoom.dart';
 /// PDF del repo dati ([path]) a tutto schermo: le pagine si disegnano man mano
 /// che si scorre, zoom solo sulle pagine (pulsanti, due dita, Ctrl+rotella).
 /// Indice e ricerca in un pannello: fisso a sinistra su desktop, a scomparsa
-/// su mobile. Filigrana con nome e data su ogni pagina; [download] mostra il
-/// pulsante per scaricare il PDF.
+/// su mobile. Schermo nero quando una cattura è probabile (vedi [_veil]);
+/// [download] mostra il pulsante per scaricare il PDF.
 Future<void> showPdfViewer(
   BuildContext context, {
   required String path,
   required String title,
   bool download = false,
 }) {
-  final user = ProviderScope.containerOf(context, listen: false)
-      .read(authProvider)
-      .currentUser;
-  final d = DateTime.now();
-  String two(int n) => n.toString().padLeft(2, '0');
-  final mark =
-      '${user?.fullName ?? ''}  ${two(d.day)}/${two(d.month)}/${d.year}'.trim();
   return showDialog<void>(
     context: context,
     builder: (_) => Dialog.fullscreen(
-      child: _PdfViewer(
-          path: path, title: title, download: download, watermark: mark),
+      child: _PdfViewer(path: path, title: title, download: download),
     ),
   );
 }
@@ -46,13 +36,11 @@ class _PdfViewer extends StatefulWidget {
     required this.path,
     required this.title,
     required this.download,
-    required this.watermark,
   });
 
   final String path;
   final String title;
   final bool download;
-  final String watermark;
 
   @override
   State<_PdfViewer> createState() => _PdfViewerState();
@@ -110,8 +98,7 @@ class _PdfViewerState extends State<_PdfViewer>
 
   // Deterrenti, in cattura sulla finestra prima di Flutter: Ctrl+rotella e
   // Ctrl +/-/0 ingrandiscono le pagine e non la finestra; Ctrl+P/S e il menu
-  // del tasto destro non fanno nulla. Uno screenshot sul web non si può
-  // impedire: il freno vero è la filigrana col nome.
+  // del tasto destro non fanno nulla.
   late final _guards = <String, JSFunction>{
     'wheel': ((JSObject e) {
       if (!_ctrl(e)) return;
@@ -124,6 +111,7 @@ class _PdfViewerState extends State<_PdfViewer>
       );
     }).toJS,
     'keydown': ((JSObject e) {
+      if (_winKey(e)) _hide(1500);
       if (!_ctrl(e)) return;
       final k = (e['key'] as JSString).toDart.toLowerCase();
       if (!const {'+', '=', '-', '_', '0', 'p', 's'}.contains(k)) return;
@@ -133,7 +121,59 @@ class _PdfViewerState extends State<_PdfViewer>
       if (k == '0') _setScale(1);
     }).toJS,
     'contextmenu': ((JSObject e) => _stop(e)).toJS,
+    'keyup': ((JSObject e) {
+      if ((e['key'] as JSString?)?.toDart != 'PrintScreen') return;
+      // Stamp di Windows: la cattura negli appunti è già fatta, la si svuota.
+      _hide(1500);
+      ((globalContext['navigator'] as JSObject?)?['clipboard'] as JSObject?)
+          ?.callMethod<JSPromise?>('writeText'.toJS, ''.toJS)
+          ?.toDart
+          .ignore();
+    }).toJS,
+    // Solo la finestra: in cattura arrivano anche blur/focus dei campi interni.
+    'blur': ((JSObject e) {
+      if (_isWindow(e)) _hide();
+    }).toJS,
+    'focus': ((JSObject e) {
+      if (_isWindow(e)) _show(300);
+    }).toJS,
+    'visibilitychange': ((JSObject e) {
+      final doc = globalContext['document'] as JSObject;
+      if ((doc['hidden'] as JSBoolean).toDart) _hide();
+    }).toJS,
   };
+
+  // Velo nero su tutto quando una cattura è probabile: finestra senza fuoco
+  // (strumento di cattura, altra app, cambio scheda), tasto Win/Cmd premuto
+  // (Win+Shift+S, Win+Alt+R, Cmd+Shift+3/4/5), Stamp. Si toglie [ms] dopo, e
+  // solo se la finestra ha di nuovo il fuoco (altrimenti ci pensa 'focus').
+  // ponytail: sul web è il massimo; tasti fisici del telefono, registrazioni
+  // già avviate e fotocamera non si vedono, serve un'app con FLAG_SECURE.
+  var _veil = false;
+  Timer? _unveil;
+
+  void _hide([int? ms]) {
+    if (!_veil) setState(() => _veil = true);
+    _show(ms);
+  }
+
+  /// Toglie il velo dopo [ms] (null: mai), solo se la finestra ha il fuoco.
+  void _show(int? ms) {
+    _unveil?.cancel();
+    if (ms == null) return;
+    _unveil = Timer(Duration(milliseconds: ms), () {
+      final focused = (globalContext['document'] as JSObject)
+          .callMethod<JSBoolean>('hasFocus'.toJS)
+          .toDart;
+      if (mounted && _veil && focused) setState(() => _veil = false);
+    });
+  }
+
+  static bool _winKey(JSObject e) =>
+      const {'Meta', 'OS'}.contains((e['key'] as JSString?)?.toDart);
+
+  static bool _isWindow(JSObject e) =>
+      e['target'].strictEquals(globalContext).toDart;
 
   static bool _ctrl(JSObject e) =>
       (e['ctrlKey'] as JSBoolean).toDart || (e['metaKey'] as JSBoolean).toDart;
@@ -166,6 +206,7 @@ class _PdfViewerState extends State<_PdfViewer>
     _tabs.dispose();
     _query.dispose();
     _debounce?.cancel();
+    _unveil?.cancel();
     super.dispose();
   }
 
@@ -325,7 +366,7 @@ class _PdfViewerState extends State<_PdfViewer>
         ]),
       );
 
-  /// Pagina con animazioni, risultati della ricerca evidenziati e filigrana.
+  /// Pagina con animazioni e risultati della ricerca evidenziati.
   Widget _pageView(PdfDoc doc, int i) {
     final w = _pw, h = _pw * _aspects[i];
     final marks = [
@@ -344,31 +385,6 @@ class _PdfViewerState extends State<_PdfViewer>
           height: math.max(r.height * h, 8) + 4,
           child: const IgnorePointer(
             child: ColoredBox(color: Color(0x66FFC107)),
-          ),
-        ),
-      if (widget.watermark.isNotEmpty)
-        Positioned.fill(
-          child: IgnorePointer(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                for (var k = 0; k < 4; k++)
-                  Transform.rotate(
-                    angle: -0.4,
-                    child: Text(
-                      widget.watermark,
-                      maxLines: 1,
-                      softWrap: false,
-                      textScaler: TextScaler.noScaling,
-                      style: TextStyle(
-                        color: const Color(0x22000000),
-                        fontSize: w * 0.04,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
           ),
         ),
     ]);
@@ -574,108 +590,112 @@ class _PdfViewerState extends State<_PdfViewer>
     final wide = MediaQuery.sizeOf(context).width >= 600;
     return FutureBuilder<(PdfDoc, List<double>)>(
       future: _doc,
-      builder: (context, snap) => Scaffold(
-        key: _scaffold,
-        backgroundColor: kBg,
-        drawer: !wide && snap.hasData
-            ? Drawer(
-                width: math.min(360, MediaQuery.sizeOf(context).width * 0.88),
-                backgroundColor: kSurface,
-                child:
-                    SafeArea(child: _side(snap.data!.$1, snap.data!.$2.length)),
-              )
-            : null,
-        bottomNavigationBar: DecoratedBox(
-          decoration: const BoxDecoration(
-            color: kSurface,
-            border: Border(top: BorderSide(color: kBorder)),
-          ),
-          child: BottomAppBar(
-            height: 60,
-            color: Colors.transparent,
-            elevation: 0,
-            padding: const EdgeInsets.only(left: 4, right: 8),
-            child: Row(
-              children: [
-                if (snap.hasData)
-                  IconButton(
-                    tooltip: 'Indice e ricerca',
-                    icon: const Icon(Icons.toc, color: kText),
-                    onPressed: () => wide
-                        ? setState(() => _panel = !_panel)
-                        : _scaffold.currentState?.openDrawer(),
-                  ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    widget.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: kText,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (snap.hasData) ...[
-                  Text(
-                    '$_page / ${snap.data!.$2.length}',
-                    style: const TextStyle(color: kTextDim, fontSize: 13),
-                  ),
-                  IconButton(
-                    tooltip: 'Riduci',
-                    icon: const Icon(Icons.zoom_out, color: kText),
-                    onPressed: _scale > 1.01 ? () => _step(-1) : null,
-                  ),
-                  IconButton(
-                    tooltip: 'Ingrandisci',
-                    icon: const Icon(Icons.zoom_in, color: kText),
-                    onPressed: _scale < 3.99 ? () => _step(1) : null,
-                  ),
-                  if (widget.download)
+      builder: (context, snap) => Stack(children: [
+        Scaffold(
+          key: _scaffold,
+          backgroundColor: kBg,
+          drawer: !wide && snap.hasData
+              ? Drawer(
+                  width: math.min(360, MediaQuery.sizeOf(context).width * 0.88),
+                  backgroundColor: kSurface,
+                  child: SafeArea(
+                      child: _side(snap.data!.$1, snap.data!.$2.length)),
+                )
+              : null,
+          bottomNavigationBar: DecoratedBox(
+            decoration: const BoxDecoration(
+              color: kSurface,
+              border: Border(top: BorderSide(color: kBorder)),
+            ),
+            child: BottomAppBar(
+              height: 60,
+              color: Colors.transparent,
+              elevation: 0,
+              padding: const EdgeInsets.only(left: 4, right: 8),
+              child: Row(
+                children: [
+                  if (snap.hasData)
                     IconButton(
-                      tooltip: 'Scarica il PDF',
-                      icon: const Icon(Icons.download, color: kText),
-                      onPressed: () async => downloadPdf(await _bytes,
-                          '${widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf'),
+                      tooltip: 'Indice e ricerca',
+                      icon: const Icon(Icons.toc, color: kText),
+                      onPressed: () => wide
+                          ? setState(() => _panel = !_panel)
+                          : _scaffold.currentState?.openDrawer(),
                     ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (snap.hasData) ...[
+                    Text(
+                      '$_page / ${snap.data!.$2.length}',
+                      style: const TextStyle(color: kTextDim, fontSize: 13),
+                    ),
+                    IconButton(
+                      tooltip: 'Riduci',
+                      icon: const Icon(Icons.zoom_out, color: kText),
+                      onPressed: _scale > 1.01 ? () => _step(-1) : null,
+                    ),
+                    IconButton(
+                      tooltip: 'Ingrandisci',
+                      icon: const Icon(Icons.zoom_in, color: kText),
+                      onPressed: _scale < 3.99 ? () => _step(1) : null,
+                    ),
+                    if (widget.download)
+                      IconButton(
+                        tooltip: 'Scarica il PDF',
+                        icon: const Icon(Icons.download, color: kText),
+                        onPressed: () async => downloadPdf(await _bytes,
+                            '${widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf'),
+                      ),
+                  ],
+                  IconButton(
+                    tooltip: 'Chiudi',
+                    icon: const Icon(Icons.close, color: kText),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ],
-                IconButton(
-                  tooltip: 'Chiudi',
-                  icon: const Icon(Icons.close, color: kText),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-        body: snap.hasError
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    '${snap.error}'.replaceFirst('Exception: ', ''),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: kText),
+          body: snap.hasError
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '${snap.error}'.replaceFirst('Exception: ', ''),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: kText),
+                    ),
                   ),
-                ),
-              )
-            : !snap.hasData
-                ? const Center(child: CircularProgressIndicator())
-                : Row(
-                    children: [
-                      if (wide && _panel) ...[
-                        Container(
-                          width: 320,
-                          color: kSurface,
-                          child: _side(snap.data!.$1, snap.data!.$2.length),
-                        ),
-                        const VerticalDivider(width: 1, color: kBorder),
+                )
+              : !snap.hasData
+                  ? const Center(child: CircularProgressIndicator())
+                  : Row(
+                      children: [
+                        if (wide && _panel) ...[
+                          Container(
+                            width: 320,
+                            color: kSurface,
+                            child: _side(snap.data!.$1, snap.data!.$2.length),
+                          ),
+                          const VerticalDivider(width: 1, color: kBorder),
+                        ],
+                        Expanded(child: _pages(snap.data!.$1, snap.data!.$2)),
                       ],
-                      Expanded(child: _pages(snap.data!.$1, snap.data!.$2)),
-                    ],
-                  ),
-      ),
+                    ),
+        ),
+        if (_veil)
+          const Positioned.fill(child: ColoredBox(color: Colors.black)),
+      ]),
     );
   }
 }

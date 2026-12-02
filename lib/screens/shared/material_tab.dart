@@ -18,9 +18,9 @@ import '../../widgets/pdf_viewer.dart';
 /// repo dati. Il frequentatore ([attendeeId]) vede solo i tipi dei suoi corsi,
 /// gli altri ruoli tutti. Il Training Manager ([tm]) carica i PDF e stampa il
 /// registro MTOE-QU-02 (MTOE 2.2): ogni caricamento ne alza la revisione.
-/// L'istruttore ([instructorId]) vede tutto, con in cima le sue materie (griglie
-/// AMC), e scarica solo quelle; direttore e TM scaricano tutto, il
-/// frequentatore niente.
+/// L'istruttore ([instructorId]) vede tutto e scarica solo le sue materie
+/// (griglie AMC), che può anche filtrare; direttore e TM scaricano tutto, il
+/// frequentatore niente. Ricerca per codice o titolo nel corso scelto.
 class MaterialTab extends StatefulWidget {
   const MaterialTab({super.key, this.attendeeId, this.tm, this.instructorId});
 
@@ -184,6 +184,15 @@ class _MaterialTabState extends State<MaterialTab> {
         who: widget.tm!.fullName);
   }
 
+  final _q = TextEditingController();
+  var _onlyMine = false;
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
   /// Sottomodulo che l'istruttore è abilitato AMC a insegnare.
   bool _mine(String code) {
     final id = widget.instructorId;
@@ -193,26 +202,77 @@ class _MaterialTabState extends State<MaterialTab> {
         s.qualifiedInstructorIds(code, 'pratica').contains(id);
   }
 
-  void _open(CourseTypeInfo t, String code, String title) => showPdfViewer(
-        context,
-        path: 'materiale/${t.id}/$code.pdf',
-        title: title,
-        download: widget.attendeeId == null &&
-            (widget.instructorId == null || _mine(code)),
-      );
+  bool _canDownload(String code) =>
+      widget.attendeeId == null && (widget.instructorId == null || _mine(code));
 
-  Widget _subTile(CourseTypeInfo t, String code, String name) => ListTile(
-        dense: true,
-        leading: _mine(code)
-            ? const Icon(Icons.star, color: Colors.amber, size: 20)
-            : const Icon(Icons.picture_as_pdf_outlined,
-                color: kPrimary, size: 20),
-        title: Text(
-          name.isEmpty ? code : '$code  $name',
-          style: const TextStyle(color: kText, fontSize: 13),
+  bool _match(String code, String name) {
+    final q = _q.text.trim().toLowerCase();
+    return (!_onlyMine || _mine(code)) &&
+        (q.isEmpty ||
+            code.toLowerCase().contains(q) ||
+            name.toLowerCase().contains(q));
+  }
+
+  Future<void> _download(String path, String title) async {
+    try {
+      await downloadPdf(await GhDbService().getBinary(path),
+          '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf');
+    } catch (e) {
+      showAppError('$e'.replaceFirst('Exception: ', ''));
+    }
+  }
+
+  Widget _subTile(CourseTypeInfo t, String code, String name) {
+    final title = name.isEmpty ? code : '$code $name';
+    final path = 'materiale/${t.id}/$code.pdf';
+    final dl = _canDownload(code);
+    return ListTile(
+      dense: true,
+      leading:
+          const Icon(Icons.picture_as_pdf_outlined, color: kPrimary, size: 20),
+      title: Text(
+        name.isEmpty ? code : '$code  $name',
+        style: const TextStyle(color: kText, fontSize: 13),
+      ),
+      trailing: dl
+          ? IconButton(
+              tooltip: 'Scarica il PDF',
+              icon: const Icon(Icons.download_outlined,
+                  color: kTextDim, size: 20),
+              onPressed: () => _download(path, title),
+            )
+          : const Icon(Icons.chevron_right, color: kTextDim, size: 18),
+      onTap: () =>
+          showPdfViewer(context, path: path, title: title, download: dl),
+    );
+  }
+
+  Widget _group({
+    required Key key,
+    required Widget leading,
+    required String title,
+    String? subtitle,
+    required bool expanded,
+    required List<Widget> children,
+  }) =>
+      Card(
+        key: key,
+        color: kCard,
+        margin: const EdgeInsets.only(bottom: 6),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          initiallyExpanded: expanded,
+          leading: leading,
+          title:
+              Text(title, style: const TextStyle(color: kText, fontSize: 13)),
+          subtitle: subtitle == null
+              ? null
+              : Text(subtitle,
+                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+          childrenPadding: const EdgeInsets.only(bottom: 6),
+          children: children,
         ),
-        trailing: const Icon(Icons.chevron_right, color: kTextDim, size: 18),
-        onTap: () => _open(t, code, name.isEmpty ? code : '$code $name'),
       );
 
   Widget _list(CourseTypeInfo t) => FutureBuilder<List<String>>(
@@ -228,103 +288,75 @@ class _MaterialTabState extends State<MaterialTab> {
           if (modules.isEmpty && other.isEmpty) {
             return _msg('Nessun materiale caricato per questo corso');
           }
-          final mine = [
-            for (final (_, subs) in modules)
-              for (final s in subs)
-                if (_mine(s.code)) s,
+          final filtering = _onlyMine || _q.text.trim().isNotEmpty;
+          final shown = [
+            for (final (m, subs) in modules)
+              (
+                m,
+                subs,
+                [
+                  for (final s in subs)
+                    if (_match(s.code, s.name)) s
+                ]
+              ),
+          ]..removeWhere((e) => e.$3.isEmpty);
+          final others = [
+            for (final c in other)
+              if (_match(c, '')) c
           ];
+          if (shown.isEmpty && others.isEmpty) {
+            return _msg(_onlyMine && _q.text.trim().isEmpty
+                ? 'Nessuna tua materia in questo corso'
+                : 'Nessun sottomodulo trovato');
+          }
+          // Con un filtro attivo i gruppi si aprono da soli: la chiave cambia e
+          // l'ExpansionTile riparte da initiallyExpanded.
           return ListView(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             children: [
-              if (mine.isNotEmpty)
-                Card(
-                  color: kCard,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: const BorderSide(color: Colors.amber),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    initiallyExpanded: true,
-                    leading:
-                        const Icon(Icons.star, color: Colors.amber, size: 20),
-                    title: const Text(
-                      'Le mie materie',
-                      style: TextStyle(
-                          color: kText,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600),
+              for (final (m, subs, hits) in shown)
+                _group(
+                  key: ValueKey('${t.id}/${m.number}/$filtering'),
+                  leading: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: moduleColor(m.number),
+                      shape: BoxShape.circle,
                     ),
-                    subtitle: Text(
-                      mine.length == 1
-                          ? '1 sottomodulo, scaricabile'
-                          : '${mine.length} sottomoduli, scaricabili',
-                      style: const TextStyle(color: kTextDim, fontSize: 11),
-                    ),
-                    childrenPadding: const EdgeInsets.only(bottom: 6),
-                    children: [
-                      for (final s in mine) _subTile(t, s.code, s.name)
-                    ],
                   ),
+                  title: 'M${m.displayCode}  ${m.name}',
+                  subtitle: _groupCount(subs, hits.length, filtering),
+                  expanded: filtering || shown.length == 1,
+                  children: [for (final s in hits) _subTile(t, s.code, s.name)],
                 ),
-              for (final (m, subs) in modules)
-                Card(
-                  color: kCard,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    initiallyExpanded: modules.length == 1,
-                    leading: Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: moduleColor(m.number),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    title: Text(
-                      'M${m.displayCode}  ${m.name}',
-                      style: const TextStyle(color: kText, fontSize: 13),
-                    ),
-                    subtitle: Text(
-                      subs.length == 1
-                          ? '1 sottomodulo'
-                          : '${subs.length} sottomoduli',
-                      style: const TextStyle(color: kTextDim, fontSize: 11),
-                    ),
-                    childrenPadding: const EdgeInsets.only(bottom: 6),
-                    children: [
-                      for (final s in subs) _subTile(t, s.code, s.name)
-                    ],
-                  ),
-                ),
-              if (other.isNotEmpty)
-                Card(
-                  color: kCard,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ExpansionTile(
-                    leading: const Icon(Icons.folder_outlined,
-                        color: kTextDim, size: 20),
-                    title: const Text(
-                      'Altro',
-                      style: TextStyle(color: kText, fontSize: 13),
-                    ),
-                    childrenPadding: const EdgeInsets.only(bottom: 6),
-                    children: [for (final c in other) _subTile(t, c, '')],
-                  ),
+              if (others.isNotEmpty)
+                _group(
+                  key: ValueKey('${t.id}/altro/$filtering'),
+                  leading: const Icon(Icons.folder_outlined,
+                      color: kTextDim, size: 20),
+                  title: 'Altro',
+                  expanded: filtering,
+                  children: [for (final c in others) _subTile(t, c, '')],
                 ),
             ],
           );
         },
       );
+
+  /// «12 sottomoduli», «3 di 12» col filtro; all'istruttore anche quanti ne
+  /// può scaricare.
+  String _groupCount(List<SubmoduleInfo> subs, int hits, bool filtering) {
+    final n = subs.length;
+    final base = filtering && hits != n
+        ? '$hits di $n'
+        : n == 1
+            ? '1 sottomodulo'
+            : '$n sottomoduli';
+    if (widget.instructorId == null || _onlyMine) return base;
+    final dl = subs.where((s) => _mine(s.code)).length;
+    return dl == 0 ? base : '$base · $dl scaricabili';
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<CourseTypeInfo>>(
@@ -368,33 +400,69 @@ class _MaterialTabState extends State<MaterialTab> {
                     ),
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                child: types.length == 1
-                    ? Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          sel.name,
-                          style: const TextStyle(
-                            color: kText,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
+              if (types.length > 1)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final t in types)
+                        ChoiceChip(
+                          label: Text(t.code),
+                          tooltip: t.name,
+                          selected: t.id == sel.id,
+                          onSelected: (_) => setState(() => _sel = t.id),
                         ),
-                      )
-                    : Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final t in types)
-                            ChoiceChip(
-                              label: Text(t.code),
-                              tooltip: t.name,
-                              selected: t.id == sel.id,
-                              onSelected: (_) => setState(() => _sel = t.id),
-                            ),
-                        ],
+                    ],
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                child: Text(
+                  sel.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: kText,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _q,
+                        onChanged: (_) => setState(() {}),
+                        style: const TextStyle(color: kText, fontSize: 13),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Cerca codice o titolo',
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          suffixIcon: _q.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Cancella',
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () => setState(_q.clear),
+                                ),
+                        ),
                       ),
+                    ),
+                    if (widget.instructorId != null) ...[
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        label: const Text('Le mie materie'),
+                        selected: _onlyMine,
+                        onSelected: (v) => setState(() => _onlyMine = v),
+                      ),
+                    ],
+                  ],
+                ),
               ),
               Expanded(child: _list(sel)),
             ],
