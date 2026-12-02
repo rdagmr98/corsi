@@ -296,7 +296,7 @@ class _MaterialTabState extends State<MaterialTab> {
                 subs,
                 [
                   for (final s in subs)
-                    if (_match(s.code, s.name)) s
+                    if (_match(s.code, '${s.name} ${m.name}')) s
                 ]
               ),
           ]..removeWhere((e) => e.$3.isEmpty);
@@ -441,7 +441,7 @@ class _MaterialTabState extends State<MaterialTab> {
                         style: const TextStyle(color: kText, fontSize: 13),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: 'Cerca codice o titolo',
+                          hintText: 'Cerca codice, titolo o modulo',
                           prefixIcon: const Icon(Icons.search, size: 20),
                           suffixIcon: _q.text.isEmpty
                               ? null
