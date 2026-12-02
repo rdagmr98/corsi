@@ -73,7 +73,17 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-11-29 (sessione 67)
+## STATO SESSIONE — aggiornato 2026-12-02 (sessione 68)
+
+### Sessione 68 (2026-12-02) — viewer del materiale protetto, download per materia, animazioni
+- Decisione utente: zoom solo nel viewer, niente screenshot né registrazione, istruttori vedono tutto con le proprie materie in evidenza e possono scaricarle. Supera il «niente download/stampa» della s61.
+- `lib/widgets/pinch_zoom.dart`: `PinchZoom.locks` (ValueNotifier) > 0 = zoom dell'app a identità e spento, lo alza il viewer. Zoom del viewer 1-4x: Ctrl+rotellina, Ctrl +/-/0, pinch.
+- Screenshot e registrazione non si bloccano sul web: solo deterrenti. Filigrana nome+data sulle pagine, menu contestuale e Ctrl+P/S bloccati a viewer aperto, `@media print { body { display: none } }` in `web/index.html`.
+- `lib/screens/shared/material_tab.dart`: `instructorId` (da `app.dart`), `_mine(code)` dalla griglia AMC, stella e card «Le mie materie». Download (`showPdfViewer(download:)`): TM e direttore tutto, istruttore solo le sue materie, frequentatore nulla.
+- Animazioni: `PdfDoc.animations(i)` in `lib/utils/pdfjs.dart` legge i WebP/GIF allegati come FileAttachment (li mette `igura` del materiale CAAE quando c'è `img/<nome>.webp`), il viewer li sovrappone al poster con `Image.memory`. Acrobat li apre dalla graffetta, la stampa resta sul poster. Vault [[CAAE/Animazioni nei PDF]].
+- Test 78 + 1 saltato (bench esclusi).
+
+## STATO SESSIONE — sessione 67
 
 ### Sessione 67 (2026-11-29) — latenza scheda Presenze TM/DIR (`72fb4e4`)
 - Causa: `AttendanceService.getRecordsForAttendee`/`getAllRecords` riconvertivano tutti i record di `records.json` (~4400) a ogni chiamata, chiamati per frequentatore x modulo: 3° BTC ~14 s.
