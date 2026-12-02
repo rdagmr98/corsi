@@ -6,6 +6,10 @@ class PinchZoom extends StatefulWidget {
   const PinchZoom({super.key, required this.child});
   final Widget child;
 
+  /// Lettori PDF aperti: lo zoom lo fanno loro, solo sulle pagine, e quello
+  /// dell'app resta spento finché non si chiudono.
+  static final locks = ValueNotifier(0);
+
   @override
   State<PinchZoom> createState() => _PinchZoomState();
 }
@@ -20,7 +24,19 @@ class _PinchZoomState extends State<PinchZoom> {
   Duration _lastTapTime = Duration.zero;
 
   @override
+  void initState() {
+    super.initState();
+    PinchZoom.locks.addListener(_onLock);
+  }
+
+  void _onLock() {
+    if (PinchZoom.locks.value > 0) _ctrl.value = Matrix4.identity();
+    setState(() {});
+  }
+
+  @override
   void dispose() {
+    PinchZoom.locks.removeListener(_onLock);
     _ctrl.dispose();
     super.dispose();
   }
@@ -42,7 +58,7 @@ class _PinchZoomState extends State<PinchZoom> {
       _pointers = 0;
       _multi = false;
     }
-    if (!tap) return;
+    if (!tap || PinchZoom.locks.value > 0) return;
     final last = _lastTapPos;
     if (last != null &&
         e.timeStamp - _lastTapTime < const Duration(milliseconds: 300) &&
@@ -74,6 +90,8 @@ class _PinchZoomState extends State<PinchZoom> {
           transformationController: _ctrl,
           minScale: 1,
           maxScale: 4,
+          scaleEnabled: PinchZoom.locks.value == 0,
+          panEnabled: PinchZoom.locks.value == 0,
           child: widget.child,
         ),
       );

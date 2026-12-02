@@ -1,39 +1,64 @@
 import 'dart:async';
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/auth_provider.dart';
 import '../services/gh_db_service.dart';
 import '../theme.dart';
+import '../utils/file_download.dart';
 import '../utils/pdfjs.dart';
+import 'pinch_zoom.dart';
 
 /// PDF del repo dati ([path]) a tutto schermo: le pagine si disegnano man mano
-/// che si scorre, zoom a pulsanti (uguale su mobile e PC). Indice e ricerca in
-/// un pannello: fisso a sinistra su desktop, a scomparsa su mobile.
+/// che si scorre, zoom solo sulle pagine (pulsanti, due dita, Ctrl+rotella).
+/// Indice e ricerca in un pannello: fisso a sinistra su desktop, a scomparsa
+/// su mobile. Filigrana con nome e data su ogni pagina; [download] mostra il
+/// pulsante per scaricare il PDF.
 Future<void> showPdfViewer(
   BuildContext context, {
   required String path,
   required String title,
-}) =>
-    showDialog<void>(
-      context: context,
-      builder: (_) => Dialog.fullscreen(
-        child: _PdfViewer(path: path, title: title),
-      ),
-    );
+  bool download = false,
+}) {
+  final user = ProviderScope.containerOf(context, listen: false)
+      .read(authProvider)
+      .currentUser;
+  final d = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final mark =
+      '${user?.fullName ?? ''}  ${two(d.day)}/${two(d.month)}/${d.year}'.trim();
+  return showDialog<void>(
+    context: context,
+    builder: (_) => Dialog.fullscreen(
+      child: _PdfViewer(
+          path: path, title: title, download: download, watermark: mark),
+    ),
+  );
+}
 
 class _PdfViewer extends StatefulWidget {
-  const _PdfViewer({required this.path, required this.title});
+  const _PdfViewer({
+    required this.path,
+    required this.title,
+    required this.download,
+    required this.watermark,
+  });
 
   final String path;
   final String title;
+  final bool download;
+  final String watermark;
 
   @override
   State<_PdfViewer> createState() => _PdfViewerState();
 }
 
-const _zooms = [1.0, 1.5, 2.0, 3.0];
+const _zooms = [1.0, 1.5, 2.0, 3.0, 4.0];
 
 typedef _Hit = ({int page, String text, Rect rect});
 
@@ -41,8 +66,9 @@ class _PdfViewerState extends State<_PdfViewer>
     with SingleTickerProviderStateMixin {
   /// Documento e rapporto altezza/larghezza di ogni pagina (layout stabile
   /// prima del disegno, serve anche al numero di pagina).
+  late final Future<Uint8List> _bytes = GhDbService().getBinary(widget.path);
   late final Future<(PdfDoc, List<double>)> _doc = () async {
-    final doc = await PdfDoc.open(await GhDbService().getBinary(widget.path));
+    final doc = await PdfDoc.open(await _bytes);
     return (
       doc,
       await Future.wait([for (var i = 1; i <= doc.pages; i++) doc.aspect(i)]),
@@ -54,11 +80,21 @@ class _PdfViewerState extends State<_PdfViewer>
   // ponytail: tiene in memoria tutte le pagine già viste (~0,4 MB l'una),
   // cache a finestra se i PDF superano le 100 pagine.
   final _jpegs = <int, Future<Uint8List>>{};
+  final _anims = <int, Future<List<(Uint8List, Rect)>>>{};
   final _scroll = ScrollController();
+  final _hscroll = ScrollController();
+  final _area = GlobalKey();
   final _scaffold = GlobalKey<ScaffoldState>();
   late final _tabs = TabController(length: 2, vsync: this);
   final _query = TextEditingController();
-  var _zoom = 0;
+  var _scale = 1.0;
+  double? _wantX, _wantY; // scorrimento da applicare dopo il cambio di zoom
+  // Due dita: l'ingrandimento si vede subito come trasformazione e diventa
+  // zoom vero (pagine ridisegnate) quando si staccano.
+  final _ptrs = <int, Offset>{};
+  double? _pinch0;
+  var _pinchK = 1.0;
+  var _focal = Offset.zero;
   var _page = 1;
   var _pw = 0.0;
   var _panel = true; // solo desktop
@@ -72,16 +108,61 @@ class _PdfViewerState extends State<_PdfViewer>
   var _hl = ''; // testo cercato (minuscolo), evidenziato nelle pagine
   List<_Hit> _hits = const [];
 
+  // Deterrenti, in cattura sulla finestra prima di Flutter: Ctrl+rotella e
+  // Ctrl +/-/0 ingrandiscono le pagine e non la finestra; Ctrl+P/S e il menu
+  // del tasto destro non fanno nulla. Uno screenshot sul web non si può
+  // impedire: il freno vero è la filigrana col nome.
+  late final _guards = <String, JSFunction>{
+    'wheel': ((JSObject e) {
+      if (!_ctrl(e)) return;
+      _stop(e);
+      final box = _area.currentContext?.findRenderObject() as RenderBox?;
+      _setScale(
+        _scale * math.exp(-(e['deltaY'] as JSNumber).toDartDouble / 300),
+        box?.globalToLocal(Offset((e['clientX'] as JSNumber).toDartDouble,
+            (e['clientY'] as JSNumber).toDartDouble)),
+      );
+    }).toJS,
+    'keydown': ((JSObject e) {
+      if (!_ctrl(e)) return;
+      final k = (e['key'] as JSString).toDart.toLowerCase();
+      if (!const {'+', '=', '-', '_', '0', 'p', 's'}.contains(k)) return;
+      _stop(e);
+      if (k == '+' || k == '=') _step(1);
+      if (k == '-' || k == '_') _step(-1);
+      if (k == '0') _setScale(1);
+    }).toJS,
+    'contextmenu': ((JSObject e) => _stop(e)).toJS,
+  };
+
+  static bool _ctrl(JSObject e) =>
+      (e['ctrlKey'] as JSBoolean).toDart || (e['metaKey'] as JSBoolean).toDart;
+
+  static void _stop(JSObject e) {
+    e.callMethod<JSAny?>('preventDefault'.toJS);
+    e.callMethod<JSAny?>('stopImmediatePropagation'.toJS);
+  }
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_trackPage);
+    PinchZoom.locks.value++;
+    final opts = JSObject()
+      ..['capture'] = true.toJS
+      ..['passive'] = false.toJS;
+    _guards.forEach((t, fn) => globalContext.callMethod<JSAny?>(
+        'addEventListener'.toJS, t.toJS, fn, opts));
   }
 
   @override
   void dispose() {
+    _guards.forEach((t, fn) => globalContext.callMethod<JSAny?>(
+        'removeEventListener'.toJS, t.toJS, fn, true.toJS));
+    PinchZoom.locks.value--;
     _doc.then((d) => d.$1.close(), onError: (_) {});
     _scroll.dispose();
+    _hscroll.dispose();
     _tabs.dispose();
     _query.dispose();
     _debounce?.cancel();
@@ -99,15 +180,65 @@ class _PdfViewerState extends State<_PdfViewer>
     if (p + 1 != _page) setState(() => _page = p + 1);
   }
 
-  void _setZoom(int z) {
-    final k = _zooms[z] / _zooms[_zoom];
-    final y = _scroll.hasClients ? _scroll.offset : 0.0;
-    setState(() => _zoom = z);
+  /// Zoom [s] (1-4) tenendo fermo il punto [focal] dell'area delle pagine
+  /// (default: centro in alto). Lo scorrimento si corregge dopo il layout.
+  void _setScale(double s, [Offset? focal]) {
+    s = s.clamp(1.0, 4.0);
+    if ((s - _scale).abs() < 1e-3) return;
+    final k = s / _scale;
+    final f = focal ?? Offset.zero;
+    final first = _wantY == null;
+    final y = _wantY ?? (_scroll.hasClients ? _scroll.offset : 0.0);
+    final x = _wantX ?? (_hscroll.hasClients ? _hscroll.offset : 0.0);
+    _wantY = (y + f.dy) * k - f.dy;
+    _wantX = (x + f.dx) * k - f.dx;
+    setState(() => _scale = s);
+    if (!first) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.jumpTo((y * k).clamp(0, _scroll.position.maxScrollExtent));
+      for (final (c, v) in [(_scroll, _wantY), (_hscroll, _wantX)]) {
+        if (c.hasClients) c.jumpTo(v!.clamp(0, c.position.maxScrollExtent));
       }
+      _wantX = _wantY = null;
     });
+  }
+
+  void _step(int dir) => _setScale(dir > 0
+      ? _zooms.firstWhere((z) => z > _scale + .01, orElse: () => _scale)
+      : _zooms.lastWhere((z) => z < _scale - .01, orElse: () => 1));
+
+  double _dist() {
+    final p = _ptrs.values.take(2).toList();
+    return (p[0] - p[1]).distance;
+  }
+
+  void _down(PointerDownEvent e) {
+    _ptrs[e.pointer] = e.localPosition;
+    if (_ptrs.length != 2) return;
+    final p = _ptrs.values.toList();
+    setState(() {
+      _pinch0 = math.max(_dist(), 1);
+      _focal = (p[0] + p[1]) / 2;
+    });
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (!_ptrs.containsKey(e.pointer)) return;
+    _ptrs[e.pointer] = e.localPosition;
+    if (_pinch0 != null && _ptrs.length >= 2) {
+      setState(
+          () => _pinchK = (_dist() / _pinch0!).clamp(1 / _scale, 4 / _scale));
+    }
+  }
+
+  void _up(PointerEvent e) {
+    _ptrs.remove(e.pointer);
+    if (_pinch0 == null || _ptrs.length >= 2) return;
+    final k = _pinchK;
+    setState(() {
+      _pinch0 = null;
+      _pinchK = 1;
+    });
+    _setScale(_scale * k, _focal);
   }
 
   /// Porta in vista la pagina [p] (da 0), all'altezza [frac] della pagina.
@@ -132,8 +263,8 @@ class _PdfViewerState extends State<_PdfViewer>
       return;
     }
     setState(() => _busy = true);
-    final texts = _texts ??= await (_textsF ??= Future.wait(
-        [for (var i = 1; i <= doc.pages; i++) doc.textItems(i)]));
+    final texts = _texts ??= await (_textsF ??=
+        Future.wait([for (var i = 1; i <= doc.pages; i++) doc.textItems(i)]));
     // ponytail: confronto per blocco di testo (cella, riga): un termine
     // spezzato su due blocchi non si trova.
     final hits = <_Hit>[
@@ -176,7 +307,25 @@ class _PdfViewerState extends State<_PdfViewer>
               ),
       );
 
-  /// Pagina con i risultati della ricerca evidenziati.
+  /// Animazioni della pagina, sopra la loro figura ferma (WebP/GIF animati).
+  Widget _animations(PdfDoc doc, int i, double w, double h) =>
+      FutureBuilder<List<(Uint8List, Rect)>>(
+        future: _anims[i] ??=
+            doc.animations(i + 1).catchError((_) => <(Uint8List, Rect)>[]),
+        builder: (_, s) => Stack(children: [
+          for (final (bytes, r) in s.data ?? const <(Uint8List, Rect)>[])
+            Positioned(
+              left: r.left * w,
+              top: r.top * h,
+              width: r.width * w,
+              height: r.height * h,
+              child:
+                  Image.memory(bytes, fit: BoxFit.fill, gaplessPlayback: true),
+            ),
+        ]),
+      );
+
+  /// Pagina con animazioni, risultati della ricerca evidenziati e filigrana.
   Widget _pageView(PdfDoc doc, int i) {
     final w = _pw, h = _pw * _aspects[i];
     final marks = [
@@ -186,6 +335,7 @@ class _PdfViewerState extends State<_PdfViewer>
     ];
     return Stack(children: [
       Positioned.fill(child: _pageImage(doc, i)),
+      Positioned.fill(child: _animations(doc, i, w, h)),
       for (final r in marks)
         Positioned(
           left: r.left * w - 2,
@@ -196,17 +346,46 @@ class _PdfViewerState extends State<_PdfViewer>
             child: ColoredBox(color: Color(0x66FFC107)),
           ),
         ),
+      if (widget.watermark.isNotEmpty)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (var k = 0; k < 4; k++)
+                  Transform.rotate(
+                    angle: -0.4,
+                    child: Text(
+                      widget.watermark,
+                      maxLines: 1,
+                      softWrap: false,
+                      textScaler: TextScaler.noScaling,
+                      style: TextStyle(
+                        color: const Color(0x22000000),
+                        fontSize: w * 0.04,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
     ]);
   }
 
   Widget _outlineList(int pages) => FutureBuilder<List<PdfMark>>(
         future: _outline,
         builder: (_, s) {
-          if (!s.hasData) return const Center(child: CircularProgressIndicator());
+          if (!s.hasData)
+            return const Center(child: CircularProgressIndicator());
           // Senza segnalibri nel PDF: elenco delle pagine.
           final marks = s.data!.isNotEmpty
               ? s.data!
-              : [for (var i = 1; i <= pages; i++) (title: 'Pagina $i', page: i, level: 0)];
+              : [
+                  for (var i = 1; i <= pages; i++)
+                    (title: 'Pagina $i', page: i, level: 0)
+                ];
           final cur = marks.lastIndexWhere((m) => m.page <= _page);
           return ListView.builder(
             itemCount: marks.length,
@@ -217,15 +396,16 @@ class _PdfViewerState extends State<_PdfViewer>
                 selected: i == cur,
                 selectedColor: kPrimary,
                 selectedTileColor: kPrimary.withValues(alpha: 0.12),
-                contentPadding:
-                    EdgeInsets.only(left: 16 + 16.0 * math.min(m.level, 3), right: 12),
+                contentPadding: EdgeInsets.only(
+                    left: 16 + 16.0 * math.min(m.level, 3), right: 12),
                 title: Text(
                   m.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: m.level == 0 ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight:
+                        m.level == 0 ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
                 textColor: kText,
@@ -329,34 +509,55 @@ class _PdfViewerState extends State<_PdfViewer>
   Widget _pages(PdfDoc doc, List<double> aspects) => LayoutBuilder(
         builder: (context, box) {
           _aspects = aspects;
-          _pw = math.min(box.maxWidth - 16, 900) * _zooms[_zoom];
+          _pw = math.min(box.maxWidth - 16, 900) * _scale;
+          final pinching = _ptrs.length > 1;
           // Stesso albero a ogni zoom: la lista non perde la posizione.
           // Barra verticale sempre a bordo schermo: ascolta la lista
           // dentro lo scroll orizzontale (depth 1).
-          return Scrollbar(
-            controller: _scroll,
-            notificationPredicate: (n) => n.depth == 1,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: math.max(box.maxWidth, _pw + 16),
-                height: box.maxHeight,
-                // Niente barra automatica della lista (desktop):
-                // starebbe sul bordo della pagina ingrandita.
-                child: ScrollConfiguration(
-                  behavior:
-                      ScrollConfiguration.of(context).copyWith(scrollbars: false),
-                  child: ListView.builder(
-                    controller: _scroll,
-                    itemCount: aspects.length,
-                    itemExtentBuilder: (i, _) => _height(i),
-                    itemBuilder: (_, i) => Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Center(
-                        child: SizedBox(
-                          width: _pw,
-                          height: _pw * aspects[i],
-                          child: _pageView(doc, i),
+          final f = _focal;
+          return Listener(
+            key: _area,
+            onPointerDown: _down,
+            onPointerMove: _move,
+            onPointerUp: _up,
+            onPointerCancel: _up,
+            child: Transform(
+              transform: Matrix4.identity()
+                ..translateByDouble(f.dx, f.dy, 0, 1)
+                ..scaleByDouble(_pinchK, _pinchK, 1, 1)
+                ..translateByDouble(-f.dx, -f.dy, 0, 1),
+              child: Scrollbar(
+                controller: _scroll,
+                notificationPredicate: (n) => n.depth == 1,
+                child: SingleChildScrollView(
+                  controller: _hscroll,
+                  physics:
+                      pinching ? const NeverScrollableScrollPhysics() : null,
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(
+                    width: math.max(box.maxWidth, _pw + 16),
+                    height: box.maxHeight,
+                    // Niente barra automatica della lista (desktop):
+                    // starebbe sul bordo della pagina ingrandita.
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context)
+                          .copyWith(scrollbars: false),
+                      child: ListView.builder(
+                        controller: _scroll,
+                        physics: pinching
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
+                        itemCount: aspects.length,
+                        itemExtentBuilder: (i, _) => _height(i),
+                        itemBuilder: (_, i) => Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Center(
+                            child: SizedBox(
+                              width: _pw,
+                              height: _pw * aspects[i],
+                              child: _pageView(doc, i),
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -380,8 +581,8 @@ class _PdfViewerState extends State<_PdfViewer>
             ? Drawer(
                 width: math.min(360, MediaQuery.sizeOf(context).width * 0.88),
                 backgroundColor: kSurface,
-                child: SafeArea(
-                    child: _side(snap.data!.$1, snap.data!.$2.length)),
+                child:
+                    SafeArea(child: _side(snap.data!.$1, snap.data!.$2.length)),
               )
             : null,
         bottomNavigationBar: DecoratedBox(
@@ -424,15 +625,20 @@ class _PdfViewerState extends State<_PdfViewer>
                   IconButton(
                     tooltip: 'Riduci',
                     icon: const Icon(Icons.zoom_out, color: kText),
-                    onPressed: _zoom > 0 ? () => _setZoom(_zoom - 1) : null,
+                    onPressed: _scale > 1.01 ? () => _step(-1) : null,
                   ),
                   IconButton(
                     tooltip: 'Ingrandisci',
                     icon: const Icon(Icons.zoom_in, color: kText),
-                    onPressed: _zoom < _zooms.length - 1
-                        ? () => _setZoom(_zoom + 1)
-                        : null,
+                    onPressed: _scale < 3.99 ? () => _step(1) : null,
                   ),
+                  if (widget.download)
+                    IconButton(
+                      tooltip: 'Scarica il PDF',
+                      icon: const Icon(Icons.download, color: kText),
+                      onPressed: () async => downloadPdf(await _bytes,
+                          '${widget.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf'),
+                    ),
                 ],
                 IconButton(
                   tooltip: 'Chiudi',

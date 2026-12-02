@@ -13,25 +13,26 @@ Future<void>? _pdfJs;
 /// nascosto durante il caricamento: con un loader AMD (build di debug)
 /// pdf.js non esporrebbe `window.pdfjsLib`.
 Future<void> _loadPdfJs() => _pdfJs ??= () async {
-  final define = globalContext['define'];
-  globalContext['define'] = null;
-  final script = html.ScriptElement()..src = 'pdfjs/pdf.min.js';
-  html.document.head!.append(script);
-  try {
-    await Future.any([
-      script.onLoad.first,
-      script.onError.first.then((_) => throw Exception('pdf.js non caricato')),
-    ]);
-  } catch (_) {
-    _pdfJs = null;
-    rethrow;
-  } finally {
-    globalContext['define'] = define;
-  }
-  final lib = globalContext['pdfjsLib'] as JSObject;
-  (lib['GlobalWorkerOptions'] as JSObject)['workerSrc'] =
-      'pdfjs/pdf.worker.min.js'.toJS;
-}();
+      final define = globalContext['define'];
+      globalContext['define'] = null;
+      final script = html.ScriptElement()..src = 'pdfjs/pdf.min.js';
+      html.document.head!.append(script);
+      try {
+        await Future.any([
+          script.onLoad.first,
+          script.onError.first
+              .then((_) => throw Exception('pdf.js non caricato')),
+        ]);
+      } catch (_) {
+        _pdfJs = null;
+        rethrow;
+      } finally {
+        globalContext['define'] = define;
+      }
+      final lib = globalContext['pdfjsLib'] as JSObject;
+      (lib['GlobalWorkerOptions'] as JSObject)['workerSrc'] =
+          'pdfjs/pdf.worker.min.js'.toJS;
+    }();
 
 JSObject _obj(Map<String, JSAny?> m) {
   final o = JSObject();
@@ -62,8 +63,8 @@ class PdfDoc {
   Future<JSObject> _page(int i) =>
       _doc.callMethod<JSPromise<JSObject>>('getPage'.toJS, i.toJS).toDart;
 
-  JSObject _viewport(JSObject page, double scale) =>
-      page.callMethod<JSObject>('getViewport'.toJS, _obj({'scale': scale.toJS}));
+  JSObject _viewport(JSObject page, double scale) => page.callMethod<JSObject>(
+      'getViewport'.toJS, _obj({'scale': scale.toJS}));
 
   /// Altezza/larghezza della pagina [i] (da 1).
   Future<double> aspect(int i) async {
@@ -137,8 +138,8 @@ class PdfDoc {
     List<double> nums(JSAny? a) =>
         [for (final v in (a as JSArray<JSNumber>).toDart) v.toDartDouble];
     final m = nums(vp['transform']);
-    Offset pt(double x, double y) =>
-        Offset((m[0] * x + m[2] * y + m[4]) / w, (m[1] * x + m[3] * y + m[5]) / h);
+    Offset pt(double x, double y) => Offset(
+        (m[0] * x + m[2] * y + m[4]) / w, (m[1] * x + m[3] * y + m[5]) / h);
     final tc = await page
         .callMethod<JSPromise<JSObject>>('getTextContent'.toJS)
         .toDart;
@@ -151,6 +152,38 @@ class PdfDoc {
         s.toDart,
         Rect.fromPoints(pt(t[4], t[5]),
             pt(t[4] + _num(it, 'width'), t[5] + _num(it, 'height'))),
+      ));
+    }
+    return out;
+  }
+
+  /// Animazioni della pagina [i] (da 1): WebP/GIF allegati con un'annotazione
+  /// FileAttachment sopra la figura (`\figura` del materiale CAAE con
+  /// `img/<nome>.webp` accanto), ognuno con la sua area in frazioni della
+  /// pagina come [textItems].
+  Future<List<(Uint8List, Rect)>> animations(int i) async {
+    final page = await _page(i);
+    final vp = _viewport(page, 1);
+    final w = _num(vp, 'width'), h = _num(vp, 'height');
+    final anns = await page
+        .callMethod<JSPromise<JSArray<JSObject>>>('getAnnotations'.toJS)
+        .toDart;
+    final out = <(Uint8List, Rect)>[];
+    for (final a in anns.toDart) {
+      final f = a['file'];
+      if (f == null || !f.isA<JSObject>()) continue;
+      final name = ((f as JSObject)['filename'] as JSString?)?.toDart ?? '';
+      if (!RegExp(r'\.(webp|gif)$', caseSensitive: false).hasMatch(name))
+        continue;
+      final r = [
+        for (final v in (vp.callMethod<JSArray<JSNumber>>(
+                'convertToViewportRectangle'.toJS, a['rect']))
+            .toDart)
+          v.toDartDouble
+      ];
+      out.add((
+        (f['content'] as JSUint8Array).toDart,
+        Rect.fromPoints(Offset(r[0] / w, r[1] / h), Offset(r[2] / w, r[3] / h)),
       ));
     }
     return out;

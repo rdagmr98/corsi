@@ -63,7 +63,7 @@ final _router = GoRouter(
       routes: [
         GoRoute(path: 'insegnamento', builder: (c, _) => TeachingHistoryScreen(userId: _uid(c))),
         GoRoute(path: 'aggiornamenti', builder: (c, _) => UpdatesHistoryScreen(userId: _uid(c))),
-        GoRoute(path: 'materiale', builder: (_, __) => _detail('Materiale didattico', const MaterialTab())),
+        GoRoute(path: 'materiale', builder: (c, _) => _detail('Materiale didattico', MaterialTab(instructorId: _uid(c)))),
       ],
     ),
     GoRoute(

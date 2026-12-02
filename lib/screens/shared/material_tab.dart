@@ -8,6 +8,7 @@ import '../../services/gh_db_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
+import '../../services/schedule_service.dart';
 import '../../theme.dart';
 import '../../utils/file_download.dart';
 import '../../utils/snackbar.dart';
@@ -17,11 +18,15 @@ import '../../widgets/pdf_viewer.dart';
 /// repo dati. Il frequentatore ([attendeeId]) vede solo i tipi dei suoi corsi,
 /// gli altri ruoli tutti. Il Training Manager ([tm]) carica i PDF e stampa il
 /// registro MTOE-QU-02 (MTOE 2.2): ogni caricamento ne alza la revisione.
+/// L'istruttore ([instructorId]) vede tutto, con in cima le sue materie (griglie
+/// AMC), e scarica solo quelle; direttore e TM scaricano tutto, il
+/// frequentatore niente.
 class MaterialTab extends StatefulWidget {
-  const MaterialTab({super.key, this.attendeeId, this.tm});
+  const MaterialTab({super.key, this.attendeeId, this.tm, this.instructorId});
 
   final String? attendeeId;
   final AppUser? tm;
+  final String? instructorId;
 
   @override
   State<MaterialTab> createState() => _MaterialTabState();
@@ -179,16 +184,29 @@ class _MaterialTabState extends State<MaterialTab> {
         who: widget.tm!.fullName);
   }
 
+  /// Sottomodulo che l'istruttore è abilitato AMC a insegnare.
+  bool _mine(String code) {
+    final id = widget.instructorId;
+    if (id == null) return false;
+    final s = ScheduleService();
+    return s.qualifiedInstructorIds(code, 'teoria').contains(id) ||
+        s.qualifiedInstructorIds(code, 'pratica').contains(id);
+  }
+
   void _open(CourseTypeInfo t, String code, String title) => showPdfViewer(
         context,
         path: 'materiale/${t.id}/$code.pdf',
         title: title,
+        download: widget.attendeeId == null &&
+            (widget.instructorId == null || _mine(code)),
       );
 
   Widget _subTile(CourseTypeInfo t, String code, String name) => ListTile(
         dense: true,
-        leading: const Icon(Icons.picture_as_pdf_outlined,
-            color: kPrimary, size: 20),
+        leading: _mine(code)
+            ? const Icon(Icons.star, color: Colors.amber, size: 20)
+            : const Icon(Icons.picture_as_pdf_outlined,
+                color: kPrimary, size: 20),
         title: Text(
           name.isEmpty ? code : '$code  $name',
           style: const TextStyle(color: kText, fontSize: 13),
@@ -210,9 +228,46 @@ class _MaterialTabState extends State<MaterialTab> {
           if (modules.isEmpty && other.isEmpty) {
             return _msg('Nessun materiale caricato per questo corso');
           }
+          final mine = [
+            for (final (_, subs) in modules)
+              for (final s in subs)
+                if (_mine(s.code)) s,
+          ];
           return ListView(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             children: [
+              if (mine.isNotEmpty)
+                Card(
+                  color: kCard,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: const BorderSide(color: Colors.amber),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ExpansionTile(
+                    initiallyExpanded: true,
+                    leading:
+                        const Icon(Icons.star, color: Colors.amber, size: 20),
+                    title: const Text(
+                      'Le mie materie',
+                      style: TextStyle(
+                          color: kText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text(
+                      mine.length == 1
+                          ? '1 sottomodulo, scaricabile'
+                          : '${mine.length} sottomoduli, scaricabili',
+                      style: const TextStyle(color: kTextDim, fontSize: 11),
+                    ),
+                    childrenPadding: const EdgeInsets.only(bottom: 6),
+                    children: [
+                      for (final s in mine) _subTile(t, s.code, s.name)
+                    ],
+                  ),
+                ),
               for (final (m, subs) in modules)
                 Card(
                   color: kCard,
@@ -288,63 +343,62 @@ class _MaterialTabState extends State<MaterialTab> {
           final sel =
               types.firstWhere((t) => t.id == _sel, orElse: () => types.first);
           return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (widget.tm != null)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            FilledButton.icon(
-                              onPressed: () => _upload(sel),
-                              icon: const Icon(Icons.upload_file, size: 18),
-                              label: Text('Carica PDF ${sel.code}'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _printRegister,
-                              icon: const Icon(Icons.print_outlined, size: 18),
-                              label: const Text('Stampa registro MTOE-QU-02'),
-                            ),
-                          ],
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.tm != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: () => _upload(sel),
+                          icon: const Icon(Icons.upload_file, size: 18),
+                          label: Text('Carica PDF ${sel.code}'),
                         ),
-                      ),
+                        OutlinedButton.icon(
+                          onPressed: _printRegister,
+                          icon: const Icon(Icons.print_outlined, size: 18),
+                          label: const Text('Stampa registro MTOE-QU-02'),
+                        ),
+                      ],
                     ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                    child: types.length == 1
-                        ? Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              sel.name,
-                              style: const TextStyle(
-                                color: kText,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          )
-                        : Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: [
-                              for (final t in types)
-                                ChoiceChip(
-                                  label: Text(t.code),
-                                  tooltip: t.name,
-                                  selected: t.id == sel.id,
-                                  onSelected: (_) =>
-                                      setState(() => _sel = t.id),
-                                ),
-                            ],
-                          ),
                   ),
-                  Expanded(child: _list(sel)),
-                ],
-              );
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                child: types.length == 1
+                    ? Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          sel.name,
+                          style: const TextStyle(
+                            color: kText,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      )
+                    : Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final t in types)
+                            ChoiceChip(
+                              label: Text(t.code),
+                              tooltip: t.name,
+                              selected: t.id == sel.id,
+                              onSelected: (_) => setState(() => _sel = t.id),
+                            ),
+                        ],
+                      ),
+              ),
+              Expanded(child: _list(sel)),
+            ],
+          );
         },
       );
 }
