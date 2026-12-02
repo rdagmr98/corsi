@@ -529,7 +529,6 @@ class MamlButton extends StatelessWidget {
     required this.userId,
     required this.name,
     this.canPrint = false,
-    this.fab = false,
     this.onMissing,
     this.onManage,
   });
@@ -537,9 +536,6 @@ class MamlButton extends StatelessWidget {
   final String userId;
   final String name;
   final bool canPrint;
-
-  /// Pulsante tondo in basso a destra (mobile istruttore) invece dell'icona.
-  final bool fab;
   final VoidCallback? onMissing;
   final VoidCallback? onManage;
 
@@ -565,20 +561,6 @@ class MamlButton extends StatelessWidget {
               canPrint: canPrint,
               onManage: onManage,
             );
-      if (fab) {
-        return FloatingActionButton(
-          heroTag: null,
-          backgroundColor: kPrimary,
-          foregroundColor: Colors.white,
-          tooltip: tooltip,
-          onPressed: open,
-          child: Badge(
-            isLabelVisible: pendingOnly,
-            backgroundColor: kWarning,
-            child: const Icon(Icons.badge_outlined),
-          ),
-        );
-      }
       return IconButton(
         tooltip: tooltip,
         icon: Icon(
