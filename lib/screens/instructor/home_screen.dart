@@ -243,9 +243,6 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       if (!daaOk) {
         return 'DAAA (M10) scaduta il ${DateFormat('dd/MM/yyyy').format(daaExpiry)}';
       }
-      if (daaExpiry != null) {
-        return 'Currency regolare · DAAA ${DateFormat('dd/MM/yyyy').format(daaExpiry)}';
-      }
       if ((grace.teach && teachH < 6) || (grace.prof && profH < 35)) {
         return 'Currency regolare · deroga affiancamento';
       }
@@ -327,8 +324,6 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             _tutorCard(t),
             const SizedBox(height: 16),
           ],
-          Text('Currency', style: sectionStyle),
-          const SizedBox(height: 12),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -353,10 +348,17 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             const SizedBox(height: 12),
             _serviceStatusCard(me),
           ],
-          const SizedBox(height: 28),
-          Text('Oggi', style: sectionStyle),
-          Text(DateFormat('EEEE d MMMM', 'it').format(DateTime.now()),
-              style: const TextStyle(color: kTextDim, fontSize: 13)),
+          const SizedBox(height: 20),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text('Oggi', style: sectionStyle),
+              const SizedBox(width: 8),
+              Text(DateFormat('EEEE d MMMM', 'it').format(DateTime.now()),
+                  style: const TextStyle(color: kTextDim, fontSize: 13)),
+            ],
+          ),
           const SizedBox(height: 12),
           if (todayNotes.isNotEmpty) _notesBox(todayNotes),
           if (_today.isEmpty)
@@ -380,7 +382,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
                         ),
                       ),
               ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 20),
           Text('Prossime lezioni', style: sectionStyle),
           const SizedBox(height: 12),
           if (dates.isEmpty)
@@ -427,7 +429,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             const Icon(Icons.sticky_note_2_outlined, color: kWarning, size: 16),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(notes.map((n) => n.text).join(' · '),
+              child: Text(notes.map((n) => n.text).toSet().join(' · '),
                   style: const TextStyle(color: kWarning, fontSize: 12)),
             ),
           ],

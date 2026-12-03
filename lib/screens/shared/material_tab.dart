@@ -238,12 +238,12 @@ class _MaterialTabState extends State<MaterialTab> {
       ),
       trailing: dl
           ? IconButton(
-              tooltip: 'Scarica il PDF',
+              tooltip: 'Scarica',
               icon: const Icon(Icons.download_outlined,
                   color: kTextDim, size: 20),
               onPressed: () => _download(path, title),
             )
-          : const Icon(Icons.chevron_right, color: kTextDim, size: 18),
+          : null,
       onTap: () =>
           showPdfViewer(context, path: path, title: title, download: dl),
     );
@@ -328,7 +328,9 @@ class _MaterialTabState extends State<MaterialTab> {
                     ),
                   ),
                   title: 'M${m.displayCode}  ${m.name}',
-                  subtitle: _groupCount(subs, hits.length, filtering),
+                  subtitle: filtering && hits.length != subs.length
+                      ? '${hits.length} di ${subs.length}'
+                      : null,
                   expanded: filtering || shown.length == 1,
                   children: [for (final s in hits) _subTile(t, s.code, s.name)],
                 ),
@@ -345,20 +347,6 @@ class _MaterialTabState extends State<MaterialTab> {
           );
         },
       );
-
-  /// «12 sottomoduli», «3 di 12» col filtro; all'istruttore anche quanti ne
-  /// può scaricare.
-  String _groupCount(List<SubmoduleInfo> subs, int hits, bool filtering) {
-    final n = subs.length;
-    final base = filtering && hits != n
-        ? '$hits di $n'
-        : n == 1
-            ? '1 sottomodulo'
-            : '$n sottomoduli';
-    if (widget.instructorId == null || _onlyMine) return base;
-    final dl = subs.where((s) => _mine(s.code)).length;
-    return dl == 0 ? base : '$base · $dl scaricabili';
-  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<CourseTypeInfo>>(
@@ -391,47 +379,37 @@ class _MaterialTabState extends State<MaterialTab> {
                         FilledButton.icon(
                           onPressed: () => _upload(sel),
                           icon: const Icon(Icons.upload_file, size: 18),
-                          label: Text('Carica PDF ${sel.code}'),
+                          label: const Text('Carica PDF'),
                         ),
                         OutlinedButton.icon(
                           onPressed: _printRegister,
                           icon: const Icon(Icons.print_outlined, size: 18),
-                          label: const Text('Stampa registro MTOE-QU-02'),
+                          label: const Text('Registro MTOE-QU-02'),
                         ),
                       ],
                     ),
                   ),
                 ),
+              // Una riga sola che scorre: su telefono i 6 corsi non vanno a capo.
               if (types.length > 1)
-                Padding(
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                  child: Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
+                  child: Row(
                     children: [
                       for (final t in types)
-                        ChoiceChip(
-                          label: Text(t.code),
-                          tooltip: t.name,
-                          selected: t.id == sel.id,
-                          onSelected: (_) => setState(() => _sel = t.id),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(t.code),
+                            tooltip: t.name,
+                            selected: t.id == sel.id,
+                            onSelected: (_) => setState(() => _sel = t.id),
+                          ),
                         ),
                     ],
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                child: Text(
-                  sel.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: kText,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
                 child: Row(
@@ -443,7 +421,7 @@ class _MaterialTabState extends State<MaterialTab> {
                         style: const TextStyle(color: kText, fontSize: 13),
                         decoration: InputDecoration(
                           isDense: true,
-                          hintText: 'Cerca codice, titolo o modulo',
+                          hintText: 'Cerca',
                           prefixIcon: const Icon(Icons.search, size: 20),
                           suffixIcon: _q.text.isEmpty
                               ? null
@@ -458,7 +436,7 @@ class _MaterialTabState extends State<MaterialTab> {
                     if (widget.instructorId != null) ...[
                       const SizedBox(width: 8),
                       FilterChip(
-                        label: const Text('Le mie materie'),
+                        label: const Text('Le mie'),
                         selected: _onlyMine,
                         onSelected: (v) => setState(() => _onlyMine = v),
                       ),
