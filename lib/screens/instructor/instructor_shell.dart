@@ -3,6 +3,7 @@ import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/maml_scan_service.dart';
 import '../../theme.dart';
 import '../../widgets/change_password_dialog.dart';
 import '../../widgets/maml_scan_panel.dart';
@@ -46,22 +47,6 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
           ],
         )),
         actions: [
-          MamlButton(
-            userId: userId,
-            name: user?.fullName ?? '',
-            onMissing: () => showMamlScanSheet(
-              context,
-              userId: userId,
-              viewerId: userId,
-              name: user?.fullName ?? '',
-            ),
-            onManage: () => showMamlScanSheet(
-              context,
-              userId: userId,
-              viewerId: userId,
-              name: user?.fullName ?? '',
-            ),
-          ),
           IconButton(
             tooltip: 'Notifiche',
             onPressed: () => showNotifications(context, userId),
@@ -78,6 +63,18 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
             icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
             onSelected: (v) async {
               switch (v) {
+                case 'maml':
+                  final name = user?.fullName ?? '';
+                  void scan() => showMamlScanSheet(context,
+                      userId: userId, viewerId: userId, name: name);
+                  final rec = MamlScanService().record(userId);
+                  final file = (rec['approved'] ?? rec['pending']) as Map?;
+                  if (file == null) {
+                    scan();
+                  } else {
+                    showMamlViewer(context, file,
+                        title: 'MAML · $name', onManage: scan);
+                  }
                 case 'password':
                   showDialog(
                     context: context,
@@ -90,6 +87,20 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'maml',
+                child: Row(
+                  children: [
+                    Icon(Icons.badge_outlined, color: kTextDim, size: 20),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text('MAML',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: kText, fontSize: 13)),
+                    ),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'password',
                 child: Row(
