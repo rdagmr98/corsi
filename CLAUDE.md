@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-02 (sessione 68)
+## STATO SESSIONE — aggiornato 2026-12-03 (sessione 69)
+
+### Sessione 69 (2026-12-03) — PDF cifrati, MAML nel menu, biblioteca pulita
+- MAML nel menu account istruttore sopra Cambia password (`788e8b6`). Biblioteca e home istruttore con meno testo (`38c8e44`): niente conteggi né «scaricabili», chip corsi su una riga che scorre. Bocciate sia la proposta di agy sia la mia a fisarmoniche: meno testo, non altra struttura.
+- PDF del materiale cifrati (`8ac20a4`): IV 16 byte + AES-256-CBC, `pdfCrypt` in `lib/utils/pdfjs.dart`, chiave da `--dart-define=PDF_KEY` (solo CI, secret `PDF_KEY`; locale in `%LOCALAPPDATA%\corsi\pdf_key.txt`). `%PDF` in chiaro passa. La build committata in `build/web` è SENZA chiave: mai metterla nel repo.
+- PROSSIMO PASSO, in quest'ordine: l'utente imposta il secret `PDF_KEY` → redeploy CI → solo dopo cifrare in place `corsi-data/materiale` con `cifra()` di `Materiale Didattico\_engine\tex\sync_corsi.py`. Vault [[AVES Corsi/Corsi biblioteca agy e anti-diffusione 2026-12-03]].
+
+## STATO SESSIONE — sessione 68
 
 ### Sessione 68 (2026-12-02) — viewer del materiale protetto, download per materia, animazioni
 - Decisione utente: zoom solo nel viewer, niente screenshot né registrazione, istruttori vedono tutto con le proprie materie in evidenza e possono scaricarle. Supera il «niente download/stampa» della s61.
