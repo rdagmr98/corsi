@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:html' as html;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' show Offset, Rect;
 
@@ -41,6 +42,46 @@ JSObject _obj(Map<String, JSAny?> m) {
 }
 
 double _num(JSObject o, String k) => (o[k] as JSNumber).toDartDouble;
+
+/// PDF del materiale cifrati in corsi-data: IV di 16 byte + AES-256-CBC
+/// PKCS7, chiave `PDF_KEY` (64 hex, secret della build). Web Crypto, quindi
+/// fuori dal thread della UI. Un PDF in chiaro (`%PDF`) passa invariato.
+Future<Uint8List> pdfCrypt(Uint8List data, {bool encrypt = false}) async {
+  if (!encrypt && data.length > 4 && String.fromCharCodes(data, 0, 4) == '%PDF') {
+    return data;
+  }
+  const hex = String.fromEnvironment('PDF_KEY');
+  if (hex.length != 64) {
+    // ponytail: build senza chiave, il caricamento resta in chiaro.
+    if (encrypt) return data;
+    throw Exception('Chiave del materiale mancante');
+  }
+  final raw = Uint8List.fromList([
+    for (var i = 0; i < 64; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)
+  ]);
+  final op = encrypt ? 'encrypt' : 'decrypt';
+  final subtle = (globalContext['crypto'] as JSObject)['subtle'] as JSObject;
+  final key = await subtle.callMethodVarArgs<JSPromise<JSObject>>(
+      'importKey'.toJS, [
+    'raw'.toJS,
+    raw.toJS,
+    'AES-CBC'.toJS,
+    false.toJS,
+    [op.toJS].toJS,
+  ]).toDart;
+  final rnd = math.Random.secure();
+  final iv = encrypt
+      ? Uint8List.fromList([for (var i = 0; i < 16; i++) rnd.nextInt(256)])
+      : data.sublist(0, 16);
+  final out = await subtle.callMethodVarArgs<JSPromise<JSArrayBuffer>>(
+      op.toJS, [
+    _obj({'name': 'AES-CBC'.toJS, 'iv': iv.toJS}),
+    key,
+    (encrypt ? data : data.sublist(16)).toJS,
+  ]).toDart;
+  final res = out.toDart.asUint8List();
+  return encrypt ? Uint8List.fromList([...iv, ...res]) : res;
+}
 
 /// Documento pdf.js aperto; [close] libera il worker.
 class PdfDoc {

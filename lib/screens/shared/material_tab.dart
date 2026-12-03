@@ -11,6 +11,7 @@ import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
 import '../../utils/file_download.dart';
+import '../../utils/pdfjs.dart' show pdfCrypt;
 import '../../utils/snackbar.dart';
 import '../../widgets/pdf_viewer.dart';
 
@@ -134,7 +135,8 @@ class _MaterialTabState extends State<MaterialTab> {
     final key = '${t.id}/$code';
     try {
       final sha = (await db.fileShas(dir))['$code.pdf'];
-      await db.putBinary('$dir/$code.pdf', bytes, 'materiale $key', sha: sha);
+      await db.putBinary('$dir/$code.pdf', await pdfCrypt(bytes, encrypt: true),
+          'materiale $key', sha: sha);
       final entry = ReferenceService.materialEntry(
           _ref.materialRegister()[key], bytes, DateTime.now(), widget.tm!.id);
       await _ref.saveMaterialEntry(key, entry);
@@ -215,7 +217,7 @@ class _MaterialTabState extends State<MaterialTab> {
 
   Future<void> _download(String path, String title) async {
     try {
-      await downloadPdf(await GhDbService().getBinary(path),
+      await downloadPdf(await pdfCrypt(await GhDbService().getBinary(path)),
           '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf');
     } catch (e) {
       showAppError('$e'.replaceFirst('Exception: ', ''));

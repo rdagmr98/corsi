@@ -54,7 +54,8 @@ class _PdfViewerState extends State<_PdfViewer>
     with SingleTickerProviderStateMixin {
   /// Documento e rapporto altezza/larghezza di ogni pagina (layout stabile
   /// prima del disegno, serve anche al numero di pagina).
-  late final Future<Uint8List> _bytes = GhDbService().getBinary(widget.path);
+  late final Future<Uint8List> _bytes =
+      GhDbService().getBinary(widget.path).then(pdfCrypt);
   late final Future<(PdfDoc, List<double>)> _doc = () async {
     final doc = await PdfDoc.open(await _bytes);
     return (

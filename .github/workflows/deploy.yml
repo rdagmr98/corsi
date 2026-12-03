@@ -34,6 +34,7 @@ jobs:
           --no-tree-shake-icons
           --dart-define=READ_PAT=${{ secrets.READ_PAT }}
           --dart-define=APP_KEY=${{ secrets.APP_KEY }}
+          --dart-define=PDF_KEY=${{ secrets.PDF_KEY }}
           --base-href /corsi/
 
       - name: Setup Pages
