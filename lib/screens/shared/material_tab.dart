@@ -288,9 +288,6 @@ class _MaterialTabState extends State<MaterialTab> {
   @override
   void dispose() {
     _q.dispose();
-    for (final c in _tiles.values) {
-      c.dispose();
-    }
     super.dispose();
   }
 
@@ -335,23 +332,62 @@ class _MaterialTabState extends State<MaterialTab> {
         ],
       );
 
-  /// Sottomodulo: titolo a capo e un chip per contenuto, coi corsi che lo
-  /// usano e il livello. Con un solo contenuto si apre anche toccando la riga.
-  Widget _subRow(String code, String name, List<MaterialPdf> pdfs) {
-    final title = name.isEmpty ? code : '$code  $name';
-    final versions = materialVersions(pdfs);
-    return InkWell(
-      onTap: versions.length == 1
-          ? () => _openPdf(title, versions.single)
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-        child: Column(
+  /// Card cliccabile: con una versione apre il PDF, con più chiede quale.
+  Widget _tapCard(String title, List<List<MaterialPdf>> versions, Widget body,
+          {EdgeInsets margin = EdgeInsets.zero}) =>
+      Card(
+        color: kCard,
+        margin: margin,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        child: versions.length == 1
+            ? InkWell(
+                onTap: () => _openPdf(title, versions.single), child: body)
+            : PopupMenuButton<List<MaterialPdf>>(
+                tooltip: 'Scegli la versione',
+                onSelected: (v) => _openPdf(title, v),
+                itemBuilder: (_) => [
+                  for (final v in versions)
+                    PopupMenuItem(
+                        value: v, child: Text(materialVersionLabel(v))),
+                ],
+                child: body,
+              ),
+      );
+
+  /// Card mobile di un sottomodulo: foto a sinistra, titolo intero e chip
+  /// delle versioni a destra (su mobile il testo va a capo, mai tagliato).
+  Widget _subTile(MaterialRow r, Color color) {
+    final title = r.name.isEmpty ? r.code : '${r.code}  ${r.name}';
+    final versions = materialVersions(r.pdfs);
+    return _tapCard(
+      title,
+      versions,
+      margin: const EdgeInsets.only(bottom: 8),
+      Padding(
+        padding: const EdgeInsets.all(8),
+        child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(color: kText, fontSize: 13)),
-            const SizedBox(height: 6),
-            _chips(title, versions),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: SizedBox(
+                  width: 104,
+                  height: 70,
+                  child: _photo(versions.first.first.same, color, r.code)),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(color: kText, fontSize: 13)),
+                  const SizedBox(height: 6),
+                  _chips(title, versions),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -367,7 +403,8 @@ class _MaterialTabState extends State<MaterialTab> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-            height: 120, child: _photo(versions.first.first.same, color, r.code)),
+            height: 120,
+            child: _photo(versions.first.first.same, color, r.code)),
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
           child: Text(title,
@@ -382,23 +419,7 @@ class _MaterialTabState extends State<MaterialTab> {
         ),
       ],
     );
-    return Card(
-      color: kCard,
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: versions.length == 1
-          ? InkWell(onTap: () => _openPdf(title, versions.single), child: body)
-          : PopupMenuButton<List<MaterialPdf>>(
-              tooltip: 'Scegli la versione',
-              onSelected: (v) => _openPdf(title, v),
-              itemBuilder: (_) => [
-                for (final v in versions)
-                  PopupMenuItem(value: v, child: Text(materialVersionLabel(v))),
-              ],
-              child: body,
-            ),
-    );
+    return _tapCard(title, versions, body);
   }
 
   /// Griglia delle card di un modulo: altezza fissa per modulo, abbastanza
@@ -443,7 +464,6 @@ class _MaterialTabState extends State<MaterialTab> {
             const SizedBox(width: 10),
             Flexible(
               child: Text('$title  $name',
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                       color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
             ),
@@ -451,11 +471,84 @@ class _MaterialTabState extends State<MaterialTab> {
         ),
       );
 
-  /// Desktop: griglia di card per modulo (barra del colore, foto della prima
-  /// copertina, codice e nome); clic = card dei sottomoduli. La ricerca
-  /// testuale mostra i risultati di tutti i moduli, a sezioni.
+  /// Card dei sottomoduli: griglia su desktop, una per riga su mobile.
+  Widget _subs(List<MaterialRow> rows, Color color, bool wide,
+          {bool shrink = false}) =>
+      wide
+          ? _subGrid(rows, color, shrink: shrink)
+          : ListView.builder(
+              shrinkWrap: shrink,
+              physics: shrink ? const NeverScrollableScrollPhysics() : null,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              itemCount: rows.length,
+              itemBuilder: (_, i) => _subTile(rows[i], color),
+            );
+
+  /// Card di un modulo: barra del colore, foto della prima copertina, codice
+  /// e nome. Su mobile foto fissa e nome intero a capo.
+  Widget _modCard(
+          ({
+            String key,
+            String title,
+            String name,
+            Color color,
+            List<MaterialRow> rows
+          }) g,
+          bool wide) =>
+      Card(
+        color: kCard,
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        child: InkWell(
+          onTap: () => setState(() => _mod = g.key),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(height: 4, color: g.color),
+              if (wide)
+                Expanded(child: _modPhoto(g))
+              else
+                SizedBox(height: 90, child: _modPhoto(g)),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(g.title,
+                        style: const TextStyle(
+                            color: kText,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700)),
+                    if (g.name.isNotEmpty)
+                      Text(g.name,
+                          maxLines: wide ? 1 : null,
+                          overflow: wide ? TextOverflow.ellipsis : null,
+                          style:
+                              const TextStyle(color: kTextDim, fontSize: 12)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _modPhoto(
+          ({
+            String key,
+            String title,
+            String name,
+            Color color,
+            List<MaterialRow> rows
+          }) g) =>
+      _photo(g.rows.first.pdfs.first.same, g.color, g.title);
+
+  /// Griglia di card per modulo; clic = card dei sottomoduli. La ricerca
+  /// testuale mostra i risultati di tutti i moduli, a sezioni. Desktop e
+  /// mobile uguali, cambiano solo le misure.
   Widget _cards(List<(ModuleInfo, List<MaterialRow>)> shown,
-      List<MaterialPdf> others, bool searching) {
+      List<MaterialPdf> others, bool searching, bool wide) {
     final groups = [
       for (final (m, rows) in shown)
         (
@@ -481,7 +574,7 @@ class _MaterialTabState extends State<MaterialTab> {
         children: [
           for (final g in groups) ...[
             _modHeader(g.title, g.name, g.color),
-            _subGrid(g.rows, g.color, shrink: true),
+            _subs(g.rows, g.color, wide, shrink: true),
           ],
         ],
       );
@@ -494,54 +587,39 @@ class _MaterialTabState extends State<MaterialTab> {
         children: [
           _modHeader(open.title, open.name, open.color,
               back: () => setState(() => _mod = null)),
-          Expanded(child: _subGrid(open.rows, open.color)),
+          Expanded(child: _subs(open.rows, open.color, wide)),
         ],
       );
     }
-    return GridView(
+    if (wide) {
+      return GridView(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 300,
+          mainAxisExtent: 200,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+        ),
+        children: [for (final g in groups) _modCard(g, true)],
+      );
+    }
+    // Mobile: due per riga, alte quanto la più lunga (nomi interi a capo).
+    return ListView(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 300,
-        mainAxisExtent: 200,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-      ),
       children: [
-        for (final g in groups)
-          Card(
-            color: kCard,
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            child: InkWell(
-              onTap: () => setState(() => _mod = g.key),
-              child: Column(
+        for (var i = 0; i < groups.length; i += 2)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: IntrinsicHeight(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(height: 4, color: g.color),
+                  Expanded(child: _modCard(groups[i], false)),
+                  const SizedBox(width: 10),
                   Expanded(
-                      child: _photo(g.rows.first.pdfs.first.same, g.color,
-                          g.title)),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(g.title,
-                            style: const TextStyle(
-                                color: kText,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700)),
-                        if (g.name.isNotEmpty)
-                          Text(g.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: kTextDim, fontSize: 12)),
-                      ],
-                    ),
-                  ),
+                      child: i + 1 < groups.length
+                          ? _modCard(groups[i + 1], false)
+                          : const SizedBox()),
                 ],
               ),
             ),
@@ -549,46 +627,6 @@ class _MaterialTabState extends State<MaterialTab> {
       ],
     );
   }
-
-  /// Senza filtri un modulo aperto alla volta: da telefono aprire M8 chiude
-  /// M7 invece di lasciarlo lungo sopra. Un controller per chiave di gruppo.
-  final _tiles = <String, ExpansibleController>{};
-
-  Widget _group({
-    required String key,
-    required Widget leading,
-    required String title,
-    required bool expanded,
-    required bool exclusive,
-    required List<Widget> children,
-  }) =>
-      Card(
-        key: ValueKey(key),
-        color: kCard,
-        margin: const EdgeInsets.only(bottom: 6),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        clipBehavior: Clip.antiAlias,
-        child: ExpansionTile(
-          controller: exclusive
-              ? _tiles.putIfAbsent(key, ExpansibleController.new)
-              : null,
-          onExpansionChanged: !exclusive
-              ? null
-              : (open) {
-                  if (!open) return;
-                  for (final MapEntry(key: k, value: c) in _tiles.entries) {
-                    if (k != key) c.collapse();
-                  }
-                },
-          initiallyExpanded: expanded,
-          leading: leading,
-          title:
-              Text(title, style: const TextStyle(color: kText, fontSize: 13)),
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          childrenPadding: const EdgeInsets.only(bottom: 6),
-          children: children,
-        ),
-      );
 
   Widget _list(List<(CourseTypeInfo, List<String>)> data, bool wide) {
     final (modules, other) = groupMaterialByModule([
@@ -598,8 +636,8 @@ class _MaterialTabState extends State<MaterialTab> {
     if (modules.isEmpty && other.isEmpty) {
       return _msg('Nessun materiale caricato');
     }
-    // Solo la ricerca testuale apre i moduli: «Le mie», attivo di base per
-    // l'istruttore, lascia la fisarmonica chiusa.
+    // Solo la ricerca testuale passa ai risultati di tutti i moduli: «Le mie»,
+    // attivo di base per l'istruttore, filtra la griglia dei moduli.
     final searching = _q.text.trim().isNotEmpty;
     final shown = [
       for (final (m, rows) in modules)
@@ -622,43 +660,7 @@ class _MaterialTabState extends State<MaterialTab> {
           ? 'Nessuna tua materia'
           : 'Nessun sottomodulo trovato');
     }
-    if (wide) return _cards(shown, others, searching);
-    // Con la ricerca i moduli si aprono da soli: la chiave cambia e
-    // l'ExpansionTile riparte da initiallyExpanded.
-    final k = '$searching/$_type/$_onlyMine';
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      children: [
-        for (final (m, subs) in shown)
-          _group(
-            key: '${m.displayCode}/$k',
-            exclusive: !searching,
-            leading: Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(
-                color: moduleColor(m.number),
-                shape: BoxShape.circle,
-              ),
-            ),
-            title: 'M${m.displayCode}  ${m.name}',
-            expanded: searching || shown.length == 1,
-            children: [for (final r in subs) _subRow(r.code, r.name, r.pdfs)],
-          ),
-        if (others.isNotEmpty)
-          _group(
-            key: 'altro/$k',
-            exclusive: !searching,
-            leading:
-                const Icon(Icons.folder_outlined, color: kTextDim, size: 20),
-            title: 'Altro',
-            expanded: searching,
-            children: [
-              for (final p in others) _subRow(p.code, '', [p])
-            ],
-          ),
-      ],
-    );
+    return _cards(shown, others, searching, wide);
   }
 
   @override
