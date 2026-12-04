@@ -17,7 +17,7 @@ App: `rdagmr98.github.io/corsi/` | Repo app: `rdagmr98/corsi` | Repo dati: `rdag
 
 ## Release workflow
 ```
-flutter build web --release --no-tree-shake-icons --base-href "/corsi/"
+flutter build web --release --no-tree-shake-icons --pwa-strategy=none --base-href "/corsi/"
 git add lib/...
 git commit -m "..."
 git push origin main      ← autorizzato, farlo sempre senza chiedere
@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-03 (sessione 69)
+## STATO SESSIONE — aggiornato 2026-12-04 (sessione 70)
+
+### Sessione 70 (2026-12-04) — Materiale per moduli, fix «Invalid PDF structure»
+- «Invalid PDF structure» da desktop: era il service worker cache-first di Flutter che teneva la build vecchia (PDF cifrati letti senza chiave). Build ora con `--pwa-strategy=none` (CI, comando sopra, Regole vault): l'utente ricarica una volta con Ctrl+Shift+R, poi basta il ricaricamento normale.
+- Materiale riorganizzato per moduli (bocciati i tab per corso in alto): fisarmonica per modulo → sottomodulo → chip `CORSO · liv. N` (stesso sottomodulo, livello diverso per corso). Filtro corso in un menu, ricerca, «Le mie» per l'istruttore. Raggruppamento in `groupMaterialByModule` (`lib/models/reference_models.dart`), test in `test/material_group_test.dart`.
+
+## STATO SESSIONE — sessione 69 (2026-12-03)
 
 ### Sessione 69 (2026-12-03) — PDF cifrati, MAML nel menu, biblioteca pulita
 - MAML nel menu account istruttore sopra Cambia password (`788e8b6`). Biblioteca e home istruttore con meno testo (`38c8e44`): niente conteggi né «scaricabili», chip corsi su una riga che scorre. Bocciate sia la proposta di agy sia la mia a fisarmoniche: meno testo, non altra struttura.

@@ -16,12 +16,14 @@ import '../../utils/snackbar.dart';
 import '../../widgets/pdf_viewer.dart';
 
 /// Materiale didattico: PDF in `materiale/<tipo corso>/<sottomodulo>.pdf` del
-/// repo dati. Il frequentatore ([attendeeId]) vede solo i tipi dei suoi corsi,
-/// gli altri ruoli tutti. Il Training Manager ([tm]) carica i PDF e stampa il
-/// registro MTOE-QU-02 (MTOE 2.2): ogni caricamento ne alza la revisione.
-/// L'istruttore ([instructorId]) vede tutto e scarica solo le sue materie
-/// (griglie AMC), che può anche filtrare; direttore e TM scaricano tutto, il
-/// frequentatore niente. Ricerca per codice o titolo nel corso scelto.
+/// repo dati, mostrato per modulo e sottomodulo; ogni sottomodulo ha un chip
+/// per corso col livello di conoscenza, così le differenze fra syllabus si
+/// vedono in riga. Il frequentatore ([attendeeId]) vede solo i tipi dei suoi
+/// corsi, gli altri ruoli tutti. Il Training Manager ([tm]) carica i PDF e
+/// stampa il registro MTOE-QU-02 (MTOE 2.2): ogni caricamento ne alza la
+/// revisione. L'istruttore ([instructorId]) vede tutto e scarica solo le sue
+/// materie (griglie AMC), che può anche filtrare; direttore e TM scaricano
+/// tutto, il frequentatore niente.
 class MaterialTab extends StatefulWidget {
   const MaterialTab({super.key, this.attendeeId, this.tm, this.instructorId});
 
@@ -35,9 +37,11 @@ class MaterialTab extends StatefulWidget {
 
 class _MaterialTabState extends State<MaterialTab> {
   final _ref = ReferenceService();
-  late final Future<List<CourseTypeInfo>> _types = _loadTypes();
+  late Future<List<(CourseTypeInfo, List<String>)>> _data = _load();
 
-  Future<List<CourseTypeInfo>> _loadTypes() async {
+  /// Corsi visibili con i file della loro cartella; il TM vede anche i corsi
+  /// ancora senza materiale, per caricarlo.
+  Future<List<(CourseTypeInfo, List<String>)>> _load() async {
     final visible = widget.attendeeId == null
         ? null
         : {
@@ -48,17 +52,25 @@ class _MaterialTabState extends State<MaterialTab> {
               if (c.extensionTypeId != null) c.extensionTypeId!,
             ],
           };
-    final dirs = (await GhDbService().listDir('materiale')).toSet();
-    return [
+    final db = GhDbService();
+    final dirs = (await db.listDir('materiale')).toSet();
+    final types = [
       for (final t in _ref.getCourseTypes())
         if ((widget.tm != null || dirs.contains(t.id)) &&
             (visible?.contains(t.id) ?? true))
           t,
     ];
+    final files = await Future.wait([
+      for (final t in types)
+        dirs.contains(t.id)
+            ? db.listDir('materiale/${t.id}')
+            : Future.value(const <String>[]),
+    ]);
+    return [for (var i = 0; i < types.length; i++) (types[i], files[i])];
   }
 
-  final _files = <String, Future<List<String>>>{};
-  String? _sel;
+  /// Corso scelto nel filtro; null = tutti.
+  String? _type;
 
   Widget _msg(String text) => Center(
         child: Padding(
@@ -71,40 +83,62 @@ class _MaterialTabState extends State<MaterialTab> {
         ),
       );
 
-  Future<void> _upload(CourseTypeInfo t) async {
+  Future<void> _upload(List<CourseTypeInfo> types) async {
     final bytes = await pickBytesFile(accept: 'application/pdf,.pdf');
     if (bytes == null || !mounted) return;
     if (bytes.length < 5 || String.fromCharCodes(bytes.take(5)) != '%PDF-') {
       showAppError('Il file scelto non è un PDF');
       return;
     }
-    final subs = [for (final m in t.modules) ...m.submodules];
-    final code = await showDialog<String>(
+    const label = TextStyle(color: kTextDim, fontSize: 12);
+    final pick = await showDialog<(CourseTypeInfo, String)>(
       context: context,
       builder: (ctx) {
+        var t =
+            types.firstWhere((t) => t.id == _type, orElse: () => types.first);
         String? sel;
         return StatefulBuilder(
           builder: (ctx, set) => AlertDialog(
-            title: Text('Carica PDF · ${t.code}'),
+            title: const Text('Carica PDF'),
             content: SizedBox(
               width: wideDialogW(ctx, 520),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Sottomodulo',
-                      style: TextStyle(color: kTextDim, fontSize: 12)),
+                  const Text('Corso', style: label),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<CourseTypeInfo>(
+                    isExpanded: true,
+                    initialValue: t,
+                    items: [
+                      for (final x in types)
+                        DropdownMenuItem(
+                          value: x,
+                          child: Text('${x.code}  ${x.name}',
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => set(() {
+                      t = v!;
+                      sel = null;
+                    }),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Sottomodulo', style: label),
                   const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
+                    key: ValueKey(t.id),
                     isExpanded: true,
                     initialValue: sel,
                     items: [
-                      for (final s in subs)
-                        DropdownMenuItem(
-                          value: s.code,
-                          child: Text('${s.code}  ${s.name}',
-                              overflow: TextOverflow.ellipsis),
-                        ),
+                      for (final m in t.modules)
+                        for (final s in m.submodules)
+                          DropdownMenuItem(
+                            value: s.code,
+                            child: Text('${s.code}  ${s.name}',
+                                overflow: TextOverflow.ellipsis),
+                          ),
                     ],
                     onChanged: (v) => set(() => sel = v),
                   ),
@@ -112,7 +146,7 @@ class _MaterialTabState extends State<MaterialTab> {
                   const Text(
                     'Se il sottomodulo ha già un PDF viene sostituito e la '
                     'sua revisione nel registro sale di uno.',
-                    style: TextStyle(color: kTextDim, fontSize: 12),
+                    style: label,
                   ),
                 ],
               ),
@@ -122,14 +156,16 @@ class _MaterialTabState extends State<MaterialTab> {
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('Annulla')),
               FilledButton(
-                  onPressed: sel == null ? null : () => Navigator.pop(ctx, sel),
+                  onPressed:
+                      sel == null ? null : () => Navigator.pop(ctx, (t, sel!)),
                   child: const Text('Carica')),
             ],
           ),
         );
       },
     );
-    if (code == null) return;
+    if (pick == null) return;
+    final (t, code) = pick;
     final db = GhDbService();
     final dir = 'materiale/${t.id}';
     final key = '${t.id}/$code';
@@ -146,7 +182,7 @@ class _MaterialTabState extends State<MaterialTab> {
     } catch (e) {
       showAppError('$e'.replaceFirst('Exception: ', ''));
     }
-    if (mounted) setState(() => _files.remove(t.id));
+    if (mounted) setState(() => _data = _load());
   }
 
   /// Registro MTOE-QU-02: una riga per PDF registrato, per corso e sottomodulo.
@@ -215,37 +251,43 @@ class _MaterialTabState extends State<MaterialTab> {
             name.toLowerCase().contains(q));
   }
 
-  Future<void> _download(String path, String title) async {
-    try {
-      await downloadPdf(await pdfCrypt(await GhDbService().getBinary(path)),
-          '${title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.pdf');
-    } catch (e) {
-      showAppError('$e'.replaceFirst('Exception: ', ''));
-    }
-  }
-
-  Widget _subTile(CourseTypeInfo t, String code, String name) {
-    final title = name.isEmpty ? code : '$code $name';
-    final path = 'materiale/${t.id}/$code.pdf';
-    final dl = _canDownload(code);
-    return ListTile(
-      dense: true,
-      leading:
-          const Icon(Icons.picture_as_pdf_outlined, color: kPrimary, size: 20),
-      title: Text(
-        name.isEmpty ? code : '$code  $name',
-        style: const TextStyle(color: kText, fontSize: 13),
+  /// Sottomodulo: titolo a capo e un chip per corso col livello. Con un solo
+  /// PDF si apre anche toccando la riga.
+  Widget _subRow(String code, String name, List<MaterialPdf> pdfs) {
+    final title = name.isEmpty ? code : '$code  $name';
+    void open(MaterialPdf p) => showPdfViewer(context,
+        path: 'materiale/${p.type.id}/${p.code}.pdf',
+        title: '$title · ${p.type.code}',
+        download: _canDownload(p.code));
+    return InkWell(
+      onTap: pdfs.length == 1 ? () => open(pdfs.single) : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(color: kText, fontSize: 13)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final p in pdfs)
+                  ActionChip(
+                    avatar: const Icon(Icons.picture_as_pdf_outlined,
+                        color: kPrimary, size: 16),
+                    label: Text(p.level == null
+                        ? p.type.code
+                        : '${p.type.code} · liv. ${p.level}'),
+                    labelStyle: const TextStyle(fontSize: 12),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => open(p),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
-      trailing: dl
-          ? IconButton(
-              tooltip: 'Scarica',
-              icon: const Icon(Icons.download_outlined,
-                  color: kTextDim, size: 20),
-              onPressed: () => _download(path, title),
-            )
-          : null,
-      onTap: () =>
-          showPdfViewer(context, path: path, title: title, download: dl),
     );
   }
 
@@ -253,7 +295,6 @@ class _MaterialTabState extends State<MaterialTab> {
     required Key key,
     required Widget leading,
     required String title,
-    String? subtitle,
     required bool expanded,
     required List<Widget> children,
   }) =>
@@ -268,89 +309,80 @@ class _MaterialTabState extends State<MaterialTab> {
           leading: leading,
           title:
               Text(title, style: const TextStyle(color: kText, fontSize: 13)),
-          subtitle: subtitle == null
-              ? null
-              : Text(subtitle,
-                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           childrenPadding: const EdgeInsets.only(bottom: 6),
           children: children,
         ),
       );
 
-  Widget _list(CourseTypeInfo t) => FutureBuilder<List<String>>(
-        future: _files[t.id] ??= GhDbService().listDir('materiale/${t.id}'),
-        builder: (context, snap) {
-          if (snap.hasError) {
-            return _msg('${snap.error}'.replaceFirst('Exception: ', ''));
-          }
-          if (!snap.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final (modules, other) = groupMaterial(t.modules, snap.data!);
-          if (modules.isEmpty && other.isEmpty) {
-            return _msg('Nessun materiale caricato per questo corso');
-          }
-          final filtering = _onlyMine || _q.text.trim().isNotEmpty;
-          final shown = [
-            for (final (m, subs) in modules)
-              (
-                m,
-                subs,
-                [
-                  for (final s in subs)
-                    if (_match(s.code, '${s.name} ${m.name}')) s
-                ]
+  Widget _list(List<(CourseTypeInfo, List<String>)> data) {
+    final (modules, other) = groupMaterialByModule([
+      for (final e in data)
+        if (_type == null || e.$1.id == _type) e,
+    ]);
+    if (modules.isEmpty && other.isEmpty) {
+      return _msg('Nessun materiale caricato');
+    }
+    final filtering = _onlyMine || _q.text.trim().isNotEmpty;
+    final shown = [
+      for (final (m, subs) in modules)
+        (
+          m,
+          [
+            for (final e in subs)
+              if (_match(e.$1.code, '${e.$1.name} ${m.name}')) e
+          ]
+        ),
+    ]..removeWhere((e) => e.$2.isEmpty);
+    final others = [
+      for (final p in other)
+        if (_match(p.code, '')) p
+    ];
+    if (shown.isEmpty && others.isEmpty) {
+      return _msg(_onlyMine && _q.text.trim().isEmpty
+          ? 'Nessuna tua materia'
+          : 'Nessun sottomodulo trovato');
+    }
+    // Con un filtro attivo i moduli si aprono da soli: la chiave cambia e
+    // l'ExpansionTile riparte da initiallyExpanded.
+    final k = '$filtering/$_type';
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      children: [
+        for (final (m, subs) in shown)
+          _group(
+            key: ValueKey('${m.displayCode}/$k'),
+            leading: Container(
+              width: 10,
+              height: 10,
+              decoration: BoxDecoration(
+                color: moduleColor(m.number),
+                shape: BoxShape.circle,
               ),
-          ]..removeWhere((e) => e.$3.isEmpty);
-          final others = [
-            for (final c in other)
-              if (_match(c, '')) c
-          ];
-          if (shown.isEmpty && others.isEmpty) {
-            return _msg(_onlyMine && _q.text.trim().isEmpty
-                ? 'Nessuna tua materia in questo corso'
-                : 'Nessun sottomodulo trovato');
-          }
-          // Con un filtro attivo i gruppi si aprono da soli: la chiave cambia e
-          // l'ExpansionTile riparte da initiallyExpanded.
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            ),
+            title: 'M${m.displayCode}  ${m.name}',
+            expanded: filtering || shown.length == 1,
             children: [
-              for (final (m, subs, hits) in shown)
-                _group(
-                  key: ValueKey('${t.id}/${m.number}/$filtering'),
-                  leading: Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: moduleColor(m.number),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  title: 'M${m.displayCode}  ${m.name}',
-                  subtitle: filtering && hits.length != subs.length
-                      ? '${hits.length} di ${subs.length}'
-                      : null,
-                  expanded: filtering || shown.length == 1,
-                  children: [for (final s in hits) _subTile(t, s.code, s.name)],
-                ),
-              if (others.isNotEmpty)
-                _group(
-                  key: ValueKey('${t.id}/altro/$filtering'),
-                  leading: const Icon(Icons.folder_outlined,
-                      color: kTextDim, size: 20),
-                  title: 'Altro',
-                  expanded: filtering,
-                  children: [for (final c in others) _subTile(t, c, '')],
-                ),
+              for (final (s, pdfs) in subs) _subRow(s.code, s.name, pdfs)
             ],
-          );
-        },
-      );
+          ),
+        if (others.isNotEmpty)
+          _group(
+            key: ValueKey('altro/$k'),
+            leading:
+                const Icon(Icons.folder_outlined, color: kTextDim, size: 20),
+            title: 'Altro',
+            expanded: filtering,
+            children: [for (final p in others) _subRow(p.code, '', [p])],
+          ),
+      ],
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<CourseTypeInfo>>(
-        future: _types,
+  Widget build(BuildContext context) =>
+      FutureBuilder<List<(CourseTypeInfo, List<String>)>>(
+        future: _data,
         builder: (context, snap) {
           if (snap.hasError) {
             return _msg('${snap.error}'.replaceFirst('Exception: ', ''));
@@ -358,12 +390,12 @@ class _MaterialTabState extends State<MaterialTab> {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final types = snap.data!;
-          if (types.isEmpty) {
+          final data = snap.data!;
+          if (data.isEmpty) {
             return _msg('Nessun materiale caricato per i tuoi corsi');
           }
-          final sel =
-              types.firstWhere((t) => t.id == _sel, orElse: () => types.first);
+          final types = [for (final (t, _) in data) t];
+          final sel = types.where((t) => t.id == _type).firstOrNull;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -377,7 +409,7 @@ class _MaterialTabState extends State<MaterialTab> {
                       runSpacing: 6,
                       children: [
                         FilledButton.icon(
-                          onPressed: () => _upload(sel),
+                          onPressed: () => _upload(types),
                           icon: const Icon(Icons.upload_file, size: 18),
                           label: const Text('Carica PDF'),
                         ),
@@ -390,28 +422,8 @@ class _MaterialTabState extends State<MaterialTab> {
                     ),
                   ),
                 ),
-              // Una riga sola che scorre: su telefono i 6 corsi non vanno a capo.
-              if (types.length > 1)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                  child: Row(
-                    children: [
-                      for (final t in types)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            label: Text(t.code),
-                            tooltip: t.name,
-                            selected: t.id == sel.id,
-                            onSelected: (_) => setState(() => _sel = t.id),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                 child: Row(
                   children: [
                     Expanded(
@@ -433,6 +445,30 @@ class _MaterialTabState extends State<MaterialTab> {
                         ),
                       ),
                     ),
+                    // Il corso è un filtro, non una scheda: di base si vedono
+                    // tutti, con le differenze di livello nei chip di riga.
+                    if (types.length > 1) ...[
+                      const SizedBox(width: 8),
+                      PopupMenuButton<String>(
+                        tooltip: 'Corso',
+                        initialValue: _type ?? '',
+                        onSelected: (v) =>
+                            setState(() => _type = v.isEmpty ? null : v),
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: '', child: Text('Tutti i corsi')),
+                          for (final t in types)
+                            PopupMenuItem(
+                                value: t.id,
+                                child: Text('${t.code}  ${t.name}')),
+                        ],
+                        child: Chip(
+                          avatar: const Icon(Icons.filter_list, size: 18),
+                          label: Text(sel?.code ?? 'Tutti'),
+                          backgroundColor: sel == null ? null : kPrimary,
+                        ),
+                      ),
+                    ],
                     if (widget.instructorId != null) ...[
                       const SizedBox(width: 8),
                       FilterChip(
@@ -444,7 +480,7 @@ class _MaterialTabState extends State<MaterialTab> {
                   ],
                 ),
               ),
-              Expanded(child: _list(sel)),
+              Expanded(child: _list(data)),
             ],
           );
         },

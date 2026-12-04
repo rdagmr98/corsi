@@ -1,3 +1,5 @@
+import '../services/conferimento.dart';
+
 class PracticalTask {
   final int id;
   // Numero del task come riportato nel programma addestrativo ufficiale (riparte da 1
@@ -382,5 +384,45 @@ class InstructorCurrencyRules {
       for (final c in codes)
         if (!seen.contains(c)) c,
     ]..sort(),
+  );
+}
+
+/// Un PDF del materiale: corso, codice del file e livello del sottomodulo in
+/// quel corso (null per i file che non sono sottomoduli).
+typedef MaterialPdf = ({CourseTypeInfo type, String code, int? level});
+
+/// Materiale di più corsi per modulo e sottomodulo: per ogni sottomodulo i
+/// corsi che ne hanno il PDF, ciascuno col suo livello. I moduli dei diversi
+/// corsi si uniscono per [ModuleInfo.displayCode]; i file che non sono
+/// sottomoduli del loro corso vanno nel secondo elenco.
+(List<(ModuleInfo, List<(SubmoduleInfo, List<MaterialPdf>)>)>, List<MaterialPdf>)
+    groupMaterialByModule(List<(CourseTypeInfo, List<String>)> dirs) {
+  final mods =
+      <String, (ModuleInfo, Map<String, (SubmoduleInfo, List<MaterialPdf>)>)>{};
+  final other = <MaterialPdf>[];
+  for (final (t, files) in dirs) {
+    final (found, rest) = groupMaterial(t.modules, files);
+    for (final (m, subs) in found) {
+      final e = mods.putIfAbsent(m.displayCode, () => (m, {}));
+      for (final s in subs) {
+        e.$2
+            .putIfAbsent(s.code, () => (s, []))
+            .$2
+            .add((type: t, code: s.code, level: s.level));
+      }
+    }
+    other.addAll([for (final c in rest) (type: t, code: c, level: null)]);
+  }
+  return (
+    [
+      for (final (m, subs) in mods.values)
+        (
+          m,
+          subs.values.toList()
+            ..sort((a, b) => Conferimento.compareCode(a.$1.code, b.$1.code)),
+        ),
+    ]..sort((a, b) =>
+        Conferimento.compareCode(a.$1.displayCode, b.$1.displayCode)),
+    other,
   );
 }
