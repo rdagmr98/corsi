@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -246,7 +247,43 @@ class _MaterialTabState extends State<MaterialTab> {
   }
 
   final _q = TextEditingController();
-  var _onlyMine = false;
+  // L'istruttore parte dalle sue materie (richiesta utente), può togliere il filtro.
+  late var _onlyMine = widget.instructorId != null;
+
+  /// Desktop: modulo aperto (displayCode, 'altro'); null = griglia dei moduli.
+  String? _mod;
+
+  /// Foto di copertina per impronta (`materiale/copertine/<impronta>.jpg`,
+  /// scritta da `sync_corsi.py`); null se il PDF non ha impronta o foto.
+  static final _covers = <String, Future<Uint8List?>>{};
+
+  Future<Uint8List?> _cover(String? same) => same == null
+      ? Future.value(null)
+      : _covers.putIfAbsent(
+          same,
+          () => GhDbService()
+              .getBinary('materiale/copertine/$same.jpg')
+              .then<Uint8List?>((b) => b)
+              .catchError((_) => null));
+
+  /// Foto della copertina; senza, un box del colore del modulo col codice.
+  Widget _photo(String? same, Color color, String label) =>
+      FutureBuilder<Uint8List?>(
+        future: _cover(same),
+        builder: (_, s) => s.data != null
+            ? Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true)
+            : Container(
+                color: color.withValues(alpha: 0.15),
+                alignment: Alignment.center,
+                child: s.connectionState == ConnectionState.done
+                    ? Text(label,
+                        style: TextStyle(
+                            color: color,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700))
+                    : null,
+              ),
+      );
 
   @override
   void dispose() {
@@ -277,17 +314,36 @@ class _MaterialTabState extends State<MaterialTab> {
             name.toLowerCase().contains(q));
   }
 
+  void _openPdf(String title, List<MaterialPdf> v) => showPdfViewer(context,
+      path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
+      title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
+      download: v.any((p) => _canDownload(p.sub)));
+
+  Widget _chips(String title, List<List<MaterialPdf>> versions) => Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final v in versions)
+            ActionChip(
+              avatar: const Icon(Icons.picture_as_pdf_outlined,
+                  color: kPrimary, size: 16),
+              label: Text(materialVersionLabel(v)),
+              labelStyle: const TextStyle(fontSize: 12),
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _openPdf(title, v),
+            ),
+        ],
+      );
+
   /// Sottomodulo: titolo a capo e un chip per contenuto, coi corsi che lo
   /// usano e il livello. Con un solo contenuto si apre anche toccando la riga.
   Widget _subRow(String code, String name, List<MaterialPdf> pdfs) {
     final title = name.isEmpty ? code : '$code  $name';
     final versions = materialVersions(pdfs);
-    void open(List<MaterialPdf> v) => showPdfViewer(context,
-        path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
-        title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
-        download: v.any((p) => _canDownload(p.sub)));
     return InkWell(
-      onTap: versions.length == 1 ? () => open(versions.single) : null,
+      onTap: versions.length == 1
+          ? () => _openPdf(title, versions.single)
+          : null,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
         child: Column(
@@ -295,24 +351,202 @@ class _MaterialTabState extends State<MaterialTab> {
           children: [
             Text(title, style: const TextStyle(color: kText, fontSize: 13)),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final v in versions)
-                  ActionChip(
-                    avatar: const Icon(Icons.picture_as_pdf_outlined,
-                        color: kPrimary, size: 16),
-                    label: Text(materialVersionLabel(v)),
-                    labelStyle: const TextStyle(fontSize: 12),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => open(v),
-                  ),
-              ],
-            ),
+            _chips(title, versions),
           ],
         ),
       ),
+    );
+  }
+
+  /// Card desktop di un sottomodulo: foto di copertina, codice e nome, chip
+  /// delle versioni. Un clic apre il PDF; con più versioni chiede quale.
+  Widget _subCard(MaterialRow r, Color color) {
+    final title = r.name.isEmpty ? r.code : '${r.code}  ${r.name}';
+    final versions = materialVersions(r.pdfs);
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+            height: 120, child: _photo(versions.first.first.same, color, r.code)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+          child: Text(title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kText, fontSize: 13)),
+        ),
+        const Spacer(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          child: _chips(title, versions),
+        ),
+      ],
+    );
+    return Card(
+      color: kCard,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      child: versions.length == 1
+          ? InkWell(onTap: () => _openPdf(title, versions.single), child: body)
+          : PopupMenuButton<List<MaterialPdf>>(
+              tooltip: 'Scegli la versione',
+              onSelected: (v) => _openPdf(title, v),
+              itemBuilder: (_) => [
+                for (final v in versions)
+                  PopupMenuItem(value: v, child: Text(materialVersionLabel(v))),
+              ],
+              child: body,
+            ),
+    );
+  }
+
+  /// Griglia delle card di un modulo: altezza fissa per modulo, abbastanza
+  /// per una riga di chip per versione (il caso peggiore a 260 px).
+  Widget _subGrid(List<MaterialRow> rows, Color color, {bool shrink = false}) {
+    var n = 1;
+    for (final r in rows) {
+      final v = materialVersions(r.pdfs).length;
+      if (v > n) n = v;
+    }
+    return GridView.builder(
+      shrinkWrap: shrink,
+      physics: shrink ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 260,
+        mainAxisExtent: 200.0 + 40 * n,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+      ),
+      itemCount: rows.length,
+      itemBuilder: (_, i) => _subCard(rows[i], color),
+    );
+  }
+
+  Widget _modHeader(String title, String name, Color color,
+          {VoidCallback? back}) =>
+      Padding(
+        padding: EdgeInsets.fromLTRB(back == null ? 16 : 4, 8, 12, 4),
+        child: Row(
+          children: [
+            if (back != null)
+              IconButton(
+                  tooltip: 'Tutti i moduli',
+                  icon: const Icon(Icons.arrow_back, size: 20),
+                  onPressed: back),
+            Container(
+                width: 10,
+                height: 10,
+                decoration:
+                    BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text('$title  $name',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+
+  /// Desktop: griglia di card per modulo (barra del colore, foto della prima
+  /// copertina, codice e nome); clic = card dei sottomoduli. La ricerca
+  /// testuale mostra i risultati di tutti i moduli, a sezioni.
+  Widget _cards(List<(ModuleInfo, List<MaterialRow>)> shown,
+      List<MaterialPdf> others, bool searching) {
+    final groups = [
+      for (final (m, rows) in shown)
+        (
+          key: m.displayCode,
+          title: 'M${m.displayCode}',
+          name: m.name,
+          color: moduleColor(m.number),
+          rows: rows,
+        ),
+      if (others.isNotEmpty)
+        (
+          key: 'altro',
+          title: 'Altro',
+          name: '',
+          color: kTextDim,
+          rows: [
+            for (final p in others) (code: p.code, name: '', pdfs: [p])
+          ],
+        ),
+    ];
+    if (searching) {
+      return ListView(
+        children: [
+          for (final g in groups) ...[
+            _modHeader(g.title, g.name, g.color),
+            _subGrid(g.rows, g.color, shrink: true),
+          ],
+        ],
+      );
+    }
+    // Un modulo svuotato da un filtro riporta alla griglia.
+    final open = groups.where((g) => g.key == _mod).firstOrNull;
+    if (open != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _modHeader(open.title, open.name, open.color,
+              back: () => setState(() => _mod = null)),
+          Expanded(child: _subGrid(open.rows, open.color)),
+        ],
+      );
+    }
+    return GridView(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 300,
+        mainAxisExtent: 200,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+      ),
+      children: [
+        for (final g in groups)
+          Card(
+            color: kCard,
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: InkWell(
+              onTap: () => setState(() => _mod = g.key),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(height: 4, color: g.color),
+                  Expanded(
+                      child: _photo(g.rows.first.pdfs.first.same, g.color,
+                          g.title)),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(g.title,
+                            style: const TextStyle(
+                                color: kText,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700)),
+                        if (g.name.isNotEmpty)
+                          Text(g.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: kTextDim, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -356,7 +590,7 @@ class _MaterialTabState extends State<MaterialTab> {
         ),
       );
 
-  Widget _list(List<(CourseTypeInfo, List<String>)> data) {
+  Widget _list(List<(CourseTypeInfo, List<String>)> data, bool wide) {
     final (modules, other) = groupMaterialByModule([
       for (final e in data)
         if (_type == null || e.$1.id == _type) e,
@@ -364,7 +598,9 @@ class _MaterialTabState extends State<MaterialTab> {
     if (modules.isEmpty && other.isEmpty) {
       return _msg('Nessun materiale caricato');
     }
-    final filtering = _onlyMine || _q.text.trim().isNotEmpty;
+    // Solo la ricerca testuale apre i moduli: «Le mie», attivo di base per
+    // l'istruttore, lascia la fisarmonica chiusa.
+    final searching = _q.text.trim().isNotEmpty;
     final shown = [
       for (final (m, rows) in modules)
         (
@@ -386,16 +622,17 @@ class _MaterialTabState extends State<MaterialTab> {
           ? 'Nessuna tua materia'
           : 'Nessun sottomodulo trovato');
     }
-    // Con un filtro attivo i moduli si aprono da soli: la chiave cambia e
+    if (wide) return _cards(shown, others, searching);
+    // Con la ricerca i moduli si aprono da soli: la chiave cambia e
     // l'ExpansionTile riparte da initiallyExpanded.
-    final k = '$filtering/$_type';
+    final k = '$searching/$_type/$_onlyMine';
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       children: [
         for (final (m, subs) in shown)
           _group(
             key: '${m.displayCode}/$k',
-            exclusive: !filtering,
+            exclusive: !searching,
             leading: Container(
               width: 10,
               height: 10,
@@ -405,17 +642,17 @@ class _MaterialTabState extends State<MaterialTab> {
               ),
             ),
             title: 'M${m.displayCode}  ${m.name}',
-            expanded: filtering || shown.length == 1,
+            expanded: searching || shown.length == 1,
             children: [for (final r in subs) _subRow(r.code, r.name, r.pdfs)],
           ),
         if (others.isNotEmpty)
           _group(
             key: 'altro/$k',
-            exclusive: !filtering,
+            exclusive: !searching,
             leading:
                 const Icon(Icons.folder_outlined, color: kTextDim, size: 20),
             title: 'Altro',
-            expanded: filtering,
+            expanded: searching,
             children: [
               for (final p in others) _subRow(p.code, '', [p])
             ],
@@ -441,30 +678,28 @@ class _MaterialTabState extends State<MaterialTab> {
           }
           final types = [for (final (t, _) in data) t];
           final sel = types.where((t) => t.id == _type).firstOrNull;
+          final wide = MediaQuery.sizeOf(context).width >= 900;
+          final tmButtons = [
+            FilledButton.icon(
+              onPressed: () => _upload(types),
+              icon: const Icon(Icons.upload_file, size: 18),
+              label: const Text('Carica PDF'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _printRegister,
+              icon: const Icon(Icons.print_outlined, size: 18),
+              label: const Text('Registro MTOE-QU-02'),
+            ),
+          ];
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (widget.tm != null)
+              if (widget.tm != null && !wide)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        FilledButton.icon(
-                          onPressed: () => _upload(types),
-                          icon: const Icon(Icons.upload_file, size: 18),
-                          label: const Text('Carica PDF'),
-                        ),
-                        OutlinedButton.icon(
-                          onPressed: _printRegister,
-                          icon: const Icon(Icons.print_outlined, size: 18),
-                          label: const Text('Registro MTOE-QU-02'),
-                        ),
-                      ],
-                    ),
+                    child: Wrap(spacing: 8, runSpacing: 6, children: tmButtons),
                   ),
                 ),
               Padding(
@@ -522,10 +757,15 @@ class _MaterialTabState extends State<MaterialTab> {
                         onSelected: (v) => setState(() => _onlyMine = v),
                       ),
                     ],
+                    if (widget.tm != null && wide)
+                      for (final b in tmButtons) ...[
+                        const SizedBox(width: 8),
+                        b,
+                      ],
                   ],
                 ),
               ),
-              Expanded(child: _list(data)),
+              Expanded(child: _list(data, wide)),
             ],
           );
         },
