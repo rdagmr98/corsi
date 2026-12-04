@@ -174,6 +174,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
                     maxAttendees: maxAttendees,
                     schedule: types[idx].schedule,
                     modules: types[idx].modules,
+                    vfiCombinations: types[idx].vfiCombinations,
                   );
                 }
                 Navigator.pop(ctx);
@@ -362,6 +363,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
       maxAttendees: ct.maxAttendees,
       schedule: ct.schedule,
       modules: newModules,
+      vfiCombinations: ct.vfiCombinations,
     );
     try {
       await _refService.saveCourseTypes(types);
@@ -572,6 +574,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
                     maxAttendees: ct.maxAttendees,
                     schedule: ct.schedule,
                     modules: newModules,
+                    vfiCombinations: ct.vfiCombinations,
                   );
                   Navigator.pop(ctx);
                   try {
