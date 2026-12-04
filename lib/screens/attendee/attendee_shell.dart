@@ -50,20 +50,17 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
               fontSize: 12,
             ),
           ),
-          trailing: const Icon(Icons.chevron_right_rounded, color: kWarning),
+          trailing: const Icon(Icons.chevron_right_rounded, color: kTextDim),
           onTap: () => context.go(
             '/attendee/questionario/${Uri.encodeComponent(q.courseId)}/${q.module}',
           ),
         ),
     ];
     return Material(
-      color: kWarning.withValues(alpha: 0.14),
+      color: kSurface,
       child: Container(
         decoration: const BoxDecoration(
-          border: Border(
-            left: BorderSide(color: kWarning, width: 4),
-            bottom: BorderSide(color: kBorder),
-          ),
+          border: Border(bottom: BorderSide(color: kBorder)),
         ),
         child: tiles.length == 1
             ? tiles.first
@@ -73,8 +70,8 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
                 collapsedShape: const Border(),
                 leading:
                     const Icon(Icons.rate_review_outlined, color: kWarning),
-                iconColor: kWarning,
-                collapsedIconColor: kWarning,
+                iconColor: kTextDim,
+                collapsedIconColor: kTextDim,
                 title: Text(
                   '${tiles.length} questionari di qualità percepita da compilare',
                   style: const TextStyle(
@@ -119,11 +116,7 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
           children: [
             const Text(
               'Frequentatore',
-              style: TextStyle(
-                color: kWarning,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
+              style: TextStyle(color: kTextDim, fontSize: 11),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,

@@ -170,9 +170,3 @@ Widget splitBar(double pT, double pP, {double height = 4}) => ClipRRect(
 /// Dialog con molto contenuto: su desktop segue la finestra (70%), mai sotto [min]; su telefono lo stringe il dialog stesso.
 double wideDialogW(BuildContext context, double min) =>
     (MediaQuery.sizeOf(context).width * 0.7).clamp(min, double.infinity);
-
-/// Costanti visive per le card mobile (stile Materiale: superficie rialzata,
-/// raggio uniforme, barra colorata superiore del modulo/stato).
-const kCardAlt = Color(0xFF1F3650);
-const kCardRadius = 14.0;
-const kAccentBarHeight = 4.0;

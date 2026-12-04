@@ -97,7 +97,8 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       _notes = _courseService
           .getCoursesForInstructor(widget.userId)
           .expand((c) => _scheduleService.getNotesForCourse(c.id))
-          .where((n) => !n.date.isBefore(DateTime(now.year, now.month, now.day)))
+          .where(
+              (n) => !n.date.isBefore(DateTime(now.year, now.month, now.day)))
           .toList();
     });
   }
@@ -230,13 +231,56 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   static String _cap(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
+  /// Registrazione presenze di un blocco: un pulsante per ogni ora ancora da
+  /// registrare (uno solo, "Registra presenze", se ne resta una), spunta
+  /// sulle ore già registrate.
+  Widget? _registerActions(List<ScheduledLesson> g) {
+    final todo = g.where((l) => !l.confirmed).toList();
+    if (todo.isEmpty) return null;
+    final style = FilledButton.styleFrom(
+      backgroundColor: kPrimary,
+      foregroundColor: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      minimumSize: const Size(0, 36),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final l in g)
+          if (l.confirmed)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.check, color: kAccent, size: 16),
+                const SizedBox(width: 4),
+                Text('${l.timeSlot}ª ora', style: dimTextStyle),
+              ],
+            )
+          else
+            FilledButton(
+              style: style,
+              onPressed: () => _confirmLesson(l),
+              child: Text(todo.length == 1
+                  ? 'Registra presenze'
+                  : 'Registra ${l.timeSlot}ª ora'),
+            ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final uid = widget.userId;
     final teachH = _gradeService.getConfirmedLessonHoursRollingYear(uid) +
         _gradeService.getManualTeachingHoursRollingYear(uid);
     final profH = _gradeService.getProfessionalUpdateHoursLast2Years(uid);
-    final me = _userService.findById(uid) ?? ref.watch(authProvider).currentUser;
+    final me =
+        _userService.findById(uid) ?? ref.watch(authProvider).currentUser;
     final daaExpiry = me?.daaExpiry;
     final grace =
         me == null ? (teach: false, prof: false) : _gradeService.ojtGrace(me);
@@ -293,23 +337,16 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     for (final l in _upcoming) {
       byDate.putIfAbsent(dayKey.format(l.date), () => []).add(l);
     }
-    for (final g in byDate.values) {
-      g.sort((a, b) => a.timeSlot.compareTo(b.timeSlot));
-    }
     final dates = {
       ...byDate.keys,
       ...notesByDate.keys.where((d) => d != todayKey),
     }.toList()
       ..sort();
-    // Aperto all'avvio solo il primo giorno, gli altri al tap.
-    final open = _open ??= {if (dates.isNotEmpty) dates.first};
+    // Aperto all'avvio solo il primo giorno con lezioni, gli altri al tap.
+    final firstDay = dates.where((d) => byDate.containsKey(d)).firstOrNull;
+    final open = _open ??= {if (firstDay != null) firstDay};
     final todayNotes = notesByDate[todayKey] ?? [];
-
-    final sectionStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
-          color: kText,
-          fontWeight: FontWeight.w800,
-          letterSpacing: -0.3,
-        );
+    final todayBlocks = groupLessonBlocks(_today);
 
     String fmt(double h) =>
         h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
@@ -321,19 +358,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       double required,
       bool ok,
       String route,
-      IconData icon,
     ) =>
         StatusCard(
           title: title,
           subtitle: subtitle,
           value: '${fmt(hours)} h',
-          badge: ok ? 'GO' : 'NO GO',
           footer: ok
               ? 'Minimo ${fmt(required)} h'
               : 'Mancano ${fmt(required - hours)} h',
-          color: ok ? kAccent : kError,
-          icon: icon,
-          progress: (hours / required).clamp(0.0, 1.0),
+          color: ok ? kTextDim : kError,
           onTap: () => context.go(route),
         );
 
@@ -342,11 +375,11 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       color: kPrimary,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 88),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
           if (ackDue) ...[
             _amendmentCard(amend!),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
           ],
           if (confDue) ...[
             _ackCard(
@@ -360,7 +393,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
               ].join('\n'),
               onAck: () => _userService.ackConferimento(uid, confDec),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
           ],
           // Affiancamenti in corso di cui sono tutor: convalido i periodi.
           for (final t in _userService.getAllUsers().where((x) =>
@@ -368,91 +401,54 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
               x.ojtAt != null &&
               x.ojtEndAt == null)) ...[
             _tutorCard(t),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
           ],
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(child: Text('Currency', style: sectionStyle)),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: statusColor.withValues(alpha: 0.6)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      overallGo
-                          ? (daaOk
-                              ? Icons.verified_rounded
-                              : Icons.warning_amber_rounded)
-                          : Icons.error_outline_rounded,
-                      color: statusColor,
-                      size: 14,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      overallGo ? 'GO' : 'NO GO',
-                      style: TextStyle(
-                        color: statusColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              const Text('Currency', style: sectionTitleStyle),
+              const SizedBox(width: 10),
+              GoBadge(overallGo ? 'GO' : 'NO GO', statusColor),
             ],
           ),
-          if (note != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              note,
-              style: TextStyle(
-                color: statusColor,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+          if (note != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child:
+                  Text(note, style: dimTextStyle.copyWith(color: statusColor)),
             ),
-          ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: currency(
-                    'Insegnamento',
-                    'Ultimi 365 giorni',
-                    teachH,
-                    6,
-                    teachOk,
-                    '/instructor/insegnamento',
-                    Icons.school_outlined,
-                  ),
+                  child: currency('Insegnamento', 'Ultimi 365 giorni', teachH,
+                      6, teachOk, '/instructor/insegnamento'),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: currency(
-                    'Aggiornamento',
-                    'Ultimi 2 anni',
-                    profH,
-                    35,
-                    profOk,
-                    '/instructor/aggiornamenti',
-                    Icons.auto_stories_outlined,
-                  ),
+                  child: currency('Aggiornamento', 'Ultimi 2 anni', profH, 35,
+                      profOk, '/instructor/aggiornamenti'),
                 ),
               ],
             ),
           ),
           if (daaExpiry != null) ...[
             const SizedBox(height: 12),
-            _daaCard(daaExpiry, daaOk),
+            PlainCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Aggiornamento biennale DAAA (M10)',
+                      style: mainTextStyle),
+                  Text(
+                    '${daaOk ? 'Scade' : 'Scaduto'} il ${DateFormat('dd/MM/yyyy').format(daaExpiry)}',
+                    style:
+                        dimTextStyle.copyWith(color: daaOk ? kTextDim : kError),
+                  ),
+                ],
+              ),
+            ),
           ],
           if (me != null &&
               (me.goOverride ||
@@ -463,284 +459,97 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           ],
           const SizedBox(height: 24),
           Wrap(
-            spacing: 10,
-            runSpacing: 4,
+            spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Oggi', style: sectionStyle),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                decoration: BoxDecoration(
-                  color: kPrimary.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: kPrimary.withValues(alpha: 0.35)),
-                ),
-                child: Text(
-                  _cap(DateFormat('EEEE d MMMM', 'it').format(now)),
-                  style: const TextStyle(
-                    color: kText,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+              const Text('Oggi', style: sectionTitleStyle),
+              Text(DateFormat('EEEE d MMMM', 'it').format(now),
+                  style: dimTextStyle),
             ],
           ),
-          const SizedBox(height: 12),
-          if (todayNotes.isNotEmpty) _notesBox(todayNotes),
-          if (_today.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-              decoration: BoxDecoration(
-                color: kSurface,
-                borderRadius: BorderRadius.circular(kCardRadius),
-                border: Border.all(color: kBorder),
-              ),
-              child: const Row(
+          const SizedBox(height: 10),
+          if (_today.isEmpty && todayNotes.isEmpty)
+            const Text('Nessuna lezione oggi', style: dimTextStyle)
+          else
+            PlainCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.event_available_outlined,
-                      color: kTextDim, size: 20),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Nessuna lezione oggi',
-                      style: TextStyle(
-                        color: kTextDim,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
+                  if (todayNotes.isNotEmpty) notesRow(todayNotes),
+                  for (final g in todayBlocks) ...[
+                    if (todayNotes.isNotEmpty || g != todayBlocks.first)
+                      rowDivider,
+                    describer.block(g,
+                        featured: true, action: _registerActions(g)),
+                  ],
                 ],
               ),
-            )
-          else
-            for (final l in _today)
-              describer.tile(
-                l,
-                featured: true,
-                action: l.confirmed
-                    ? null
-                    : SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: () => _confirmLesson(l),
-                          icon: const Icon(Icons.how_to_reg, size: 18),
-                          label: const Text('Registra presenze'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: kPrimary,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                        ),
-                      ),
-              ),
+            ),
           const SizedBox(height: 24),
-          Text('Prossime lezioni', style: sectionStyle),
-          const SizedBox(height: 12),
+          const Text('Prossime lezioni', style: sectionTitleStyle),
+          const SizedBox(height: 10),
           if (dates.isEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
-              decoration: BoxDecoration(
-                color: kSurface,
-                borderRadius: BorderRadius.circular(kCardRadius),
-                border: Border.all(color: kBorder),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.calendar_today_outlined,
-                      color: kTextDim, size: 18),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Nessuna lezione programmata',
-                      style: TextStyle(color: kTextDim, fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-            )
+            const Text('Nessuna lezione programmata', style: dimTextStyle)
           else
-            for (final d in dates)
-              CollapsibleDay(
-                date: DateTime.parse(d),
-                isToday: false,
-                accent: kPrimary,
-                summary: _summary(byDate[d] ?? []),
-                hasNotes: notesByDate[d]?.isNotEmpty ?? false,
-                expanded: open.contains(d),
-                onToggle: () => setState(() {
-                  if (!open.remove(d)) open.add(d);
-                }),
+            PlainCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (notesByDate[d] != null) _notesBox(notesByDate[d]!),
-                  for (final l in byDate[d] ?? <ScheduledLesson>[])
-                    describer.tile(l),
+                  for (final d in dates) ...[
+                    if (d != dates.first) rowDivider,
+                    lessonDay(
+                      d,
+                      byDate[d] ?? [],
+                      notesByDate[d] ?? [],
+                      describer,
+                      expanded: open.contains(d),
+                      onToggle: () => setState(() {
+                        if (!open.remove(d)) open.add(d);
+                      }),
+                    ),
+                  ],
                 ],
               ),
+            ),
         ],
       ),
     );
   }
-
-  String _summary(List<ScheduledLesson> lessons) {
-    if (lessons.isEmpty) return '';
-    final modules =
-        lessons.map((l) => 'M${_refService.moduleLabel(l.moduleNumber)}').toSet();
-    return '${lessons.length} ${lessons.length == 1 ? 'ora' : 'ore'} · ${modules.join(' · ')}';
-  }
-
-  Widget _notesBox(List<SlotNote> notes) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: kWarning.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kWarning.withValues(alpha: 0.4)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 1),
-              child: Icon(Icons.sticky_note_2_outlined,
-                  color: kWarning, size: 16),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                notes.map((n) => n.text).toSet().join(' · '),
-                style: const TextStyle(
-                  color: kWarning,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-
-  Widget _alertShell({required Color color, required Widget child}) => Card(
-        color: kCard,
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(kCardRadius),
-          side: BorderSide(color: color.withValues(alpha: 0.5)),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.alphaBlend(color.withValues(alpha: 0.12), kCard),
-                kCard,
-              ],
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(height: kAccentBarHeight, color: color),
-              Padding(padding: const EdgeInsets.all(14), child: child),
-            ],
-          ),
-        ),
-      );
 
   Widget _serviceStatusCard(AppUser me) {
     final ojt = me.ojtSummary;
-    final color = me.goOverride ? kWarning : kError;
-    return _alertShell(
-      color: color,
+    return PlainCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.info_outline_rounded, color: color, size: 18),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Stato di servizio',
-                  style: TextStyle(
-                    color: kText,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+          const Text('Stato di servizio', style: mainTextStyle),
           if (me.currencyLostAt != null)
             Text(
               'Perdita currency: ${DateFormat('dd/MM/yyyy').format(me.currencyLostAt!)}',
-              style: const TextStyle(
-                color: kError,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+              style: dimTextStyle.copyWith(color: kError),
             ),
-          if (ojt != null) ...[
-            if (me.currencyLostAt != null) const SizedBox(height: 4),
+          if (ojt != null)
             Text(
               '$ojt${me.goOverride ? ' (GO attivo)' : ''}',
-              style: const TextStyle(
-                color: kWarning,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+              style: dimTextStyle.copyWith(color: kWarning),
             ),
-            if (me.ojtNote?.trim().isNotEmpty == true) ...[
-              const SizedBox(height: 2),
-              Text(
-                me.ojtNote!,
-                style: TextStyle(
-                  color: kText.withValues(alpha: 0.8),
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ],
+          if (me.ojtNote?.trim().isNotEmpty == true)
+            Text(me.ojtNote!, style: dimTextStyle),
         ],
       ),
     );
   }
 
-  /// Presa visione dell'ultimo emendamento del MTOE (niente modulo cartaceo).
-  Widget _tutorCard(AppUser t) => _alertShell(
-        color: kWarning,
+  /// Affiancamento di cui sono tutor: convalido i periodi.
+  Widget _tutorCard(AppUser t) => PlainCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.how_to_reg, color: kWarning, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Tutor di ${t.fullName}',
-                    style: const TextStyle(
-                      color: kText,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              AppUser.ojtKindLabel(t.ojtKind) ?? 'Affiancamento',
-              style: TextStyle(
-                color: kText.withValues(alpha: 0.78),
-                fontSize: 12,
-              ),
-            ),
+            Text('Tutor di ${t.fullName}', style: mainTextStyle),
+            Text(AppUser.ojtKindLabel(t.ojtKind) ?? 'Affiancamento',
+                style: dimTextStyle),
             OjtPeriodsPanel(
               userId: t.id,
               viewerId: widget.userId,
@@ -758,6 +567,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     return d == null ? ymd : DateFormat('dd/MM/yyyy').format(d);
   }
 
+  /// Presa visione dell'ultimo emendamento del MTOE (niente modulo cartaceo).
   Widget _amendmentCard(Map<String, dynamic> a) {
     final n = (a['n'] as num).toInt();
     return _ackCard(
@@ -774,44 +584,24 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     String? warn,
     required Future<void> Function() onAck,
   }) {
-    return _alertShell(
-      color: kError,
+    return PlainCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(Icons.menu_book, color: kError, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: kText,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(body, style: const TextStyle(color: kText, fontSize: 13)),
-          if (warn != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              warn,
-              style: const TextStyle(
-                color: kError,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
+          Text(title, style: mainTextStyle),
+          const SizedBox(height: 4),
+          Text(body, style: const TextStyle(color: kText, fontSize: 14)),
+          if (warn != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(warn, style: dimTextStyle.copyWith(color: kError)),
             ),
-          ],
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
-            child: ElevatedButton.icon(
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                  backgroundColor: kPrimary, foregroundColor: Colors.white),
               onPressed: () async {
                 try {
                   await onAck();
@@ -820,69 +610,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
                 }
                 if (mounted) setState(() {});
               },
-              icon: const Icon(Icons.check, size: 16),
-              label: const Text('Prendi visione'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _daaCard(DateTime expiry, bool ok) {
-    final color = ok ? kAccent : kError;
-    return _alertShell(
-      color: color,
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(Icons.verified_user, color: color, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Aggiornamento biennale DAAA (M10)',
-                  style: TextStyle(
-                    color: kText,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Scade: ${DateFormat('dd/MM/yyyy').format(expiry)}',
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: color.withValues(alpha: 0.55)),
-            ),
-            child: Text(
-              ok ? 'GO' : 'SCADUTA',
-              style: TextStyle(
-                color: color,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-              ),
+              child: const Text('Prendi visione'),
             ),
           ),
         ],

@@ -1,10 +1,77 @@
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
-/// Card di stato della home, nello stile delle card Materiale (barra colorata
-/// superiore, tinta leggera, numero grande), tutta tappabile: valore in
-/// evidenza, stato opzionale (GO/NO GO), barra opzionale e riga di dettaglio.
-/// Currency istruttore, presenze e voti frequentatore.
+/// Stile mobile istruttore/frequentatore: una superficie sola (kCard, bordo
+/// kBorder, raggio 12), colore solo per lo stato, testo a tre livelli.
+const sectionTitleStyle =
+    TextStyle(color: kText, fontSize: 17, fontWeight: FontWeight.w600);
+const mainTextStyle =
+    TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w500);
+const dimTextStyle = TextStyle(color: kTextDim, fontSize: 12);
+const rowDivider = Divider(height: 1, thickness: 1, color: kBorder);
+
+/// Card piatta delle schermate mobile; con [onTap] tutta tappabile.
+class PlainCard extends StatelessWidget {
+  const PlainCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.margin = EdgeInsets.zero,
+    this.padding = const EdgeInsets.all(14),
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final EdgeInsets margin;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = Padding(padding: padding, child: child);
+    return Card(
+      color: kCard,
+      elevation: 0,
+      margin: margin,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: kBorder),
+      ),
+      child: onTap == null ? body : InkWell(onTap: onTap, child: body),
+    );
+  }
+}
+
+/// Unica etichetta a pillola ammessa: lo stato GO / NO GO.
+class GoBadge extends StatelessWidget {
+  const GoBadge(this.label, this.color, {super.key});
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.7)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                color: color, fontSize: 11, fontWeight: FontWeight.w700)),
+      );
+}
+
+/// Pallino 8 px del colore del modulo, accanto al codice.
+Widget moduleDot(int module) => Container(
+      width: 8,
+      height: 8,
+      margin: const EdgeInsets.only(right: 6),
+      decoration:
+          BoxDecoration(color: moduleColor(module), shape: BoxShape.circle),
+    );
+
+/// Card di stato della home (currency istruttore, presenze e voti del
+/// frequentatore), tutta tappabile: titolo, numero, periodo, riga di stato.
 class StatusCard extends StatelessWidget {
   const StatusCard({
     super.key,
@@ -15,182 +82,69 @@ class StatusCard extends StatelessWidget {
     required this.color,
     required this.onTap,
     this.badge,
-    this.icon,
-    this.progress,
+    this.valueColor = kText,
   });
 
   final String title;
   final String subtitle;
   final String value;
   final String footer;
+
+  /// Colore della riga di stato ([footer]) e del [badge].
   final Color color;
   final VoidCallback onTap;
   final String? badge;
-  final IconData? icon;
-  final double? progress;
+  final Color valueColor;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: kCard,
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(kCardRadius),
-        side: BorderSide(color: color.withValues(alpha: 0.45)),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Color.alphaBlend(color.withValues(alpha: 0.13), kCard),
-                kCard,
-              ],
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return PlainCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(height: kAccentBarHeight, color: color),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        if (icon != null) ...[
-                          Icon(icon, color: color, size: 15),
-                          const SizedBox(width: 5),
-                        ],
-                        // Una parola sola: si riduce invece di spezzarsi a metà.
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              title,
-                              style: const TextStyle(
-                                color: kText,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        color: kText.withValues(alpha: 0.72),
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
+              // Una parola sola: si riduce invece di spezzarsi a metà.
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(title, style: mainTextStyle),
                 ),
               ),
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              value,
-                              style: TextStyle(
-                                color: color,
-                                fontSize: 26,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.5,
-                                height: 1.05,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (badge != null) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: color.withValues(alpha: 0.55),
-                              ),
-                            ),
-                            child: Text(
-                              badge!,
-                              style: TextStyle(
-                                color: color,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (progress != null) ...[
-                      const SizedBox(height: 8),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: progress!.clamp(0.0, 1.0),
-                          minHeight: 4,
-                          backgroundColor: kSurface,
-                          color: color,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    Container(
-                      height: 1,
-                      color: kBorder.withValues(alpha: 0.65),
-                    ),
-                    const SizedBox(height: 7),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            footer,
-                            style: const TextStyle(
-                              color: kText,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: color.withValues(alpha: 0.9),
-                          size: 18,
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
+              const Icon(Icons.chevron_right, color: kTextDim, size: 18),
             ],
           ),
-        ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    value,
+                    style: TextStyle(
+                      color: valueColor,
+                      fontSize: 28,
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+              ),
+              if (badge != null) ...[
+                const SizedBox(width: 6),
+                GoBadge(badge!, color),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(subtitle, style: dimTextStyle),
+          Text(footer, style: dimTextStyle.copyWith(color: color)),
+        ],
       ),
     );
   }

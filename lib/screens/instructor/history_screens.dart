@@ -3,13 +3,16 @@ import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/grade_models.dart';
+import '../../models/reference_models.dart';
 import '../../providers/auth_provider.dart';
+import '../../services/course_service.dart';
 import '../../services/grade_service.dart';
 import '../../services/notification_service.dart';
+import '../../services/reference_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../utils/web_back.dart';
-import '../../widgets/instructor_lessons_by_course.dart';
+import '../../widgets/status_card.dart';
 
 /// Storico insegnamento (dalla card currency della home): lezioni confermate
 /// per corso e modulo, più le ore di insegnamento esterno registrate.
@@ -40,7 +43,7 @@ class _TeachingHistoryScreenState extends ConsumerState<TeachingHistoryScreen> {
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: const BackButton(onPressed: webBack),
-        title: const CaaeTitle(Text('Ore di insegnamento')),
+        title: const CaaeTitle(Text('Insegnamento')),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -61,26 +64,159 @@ class _TeachingHistoryScreenState extends ConsumerState<TeachingHistoryScreen> {
                   : null,
               _grace(widget.userId).teach,
             ),
-            const SizedBox(height: 18),
-            InstructorLessonsByCourse(instructorId: widget.userId),
+            ..._lessonsByCourse(widget.userId),
             if (external.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              const Text(
-                'Insegnamento esterno',
-                style: TextStyle(
-                  color: kText,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              const SizedBox(height: 24),
+              const Text('Insegnamento esterno', style: sectionTitleStyle),
               const SizedBox(height: 10),
-              for (final u in external.reversed) _updateTile(u),
+              _updatesCard(external.reversed.toList(), showType: false),
             ],
           ],
         ),
       ),
     );
   }
+}
+
+/// Lezioni confermate: una card per corso, un modulo per riga (al tap le
+/// lezioni). Ore dello stesso giorno, sottomodulo e tipo in una riga sola.
+/// Contano le ore degli ultimi 365 giorni; le più vecchie restano attenuate.
+List<Widget> _lessonsByCourse(String instructorId) {
+  final byCourse = GradeService().getConfirmedLessonsByCourse(instructorId);
+  final cutoff = DateTime.now().subtract(const Duration(days: 365));
+  final courses = CourseService();
+  final refs = ReferenceService();
+  final fmt = DateFormat('dd/MM/yyyy');
+  final entries = byCourse.entries.toList()
+    ..sort((a, b) => b.value.first.date.compareTo(a.value.first.date));
+
+  Widget lessonRows(List<ConfirmedLesson> ls) {
+    // Le lezioni arrivano dalla più recente: l'ordine dei gruppi lo segue.
+    final groups = <String, List<ConfirmedLesson>>{};
+    for (final l in ls) {
+      groups.putIfAbsent('${l.date}|${l.code}|${l.type}', () => []).add(l);
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 0, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final g in groups.values)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${fmt.format(g.first.date)} · '
+                    '${g.first.type == 'pratica' ? 'Pratica' : 'Teoria'} · ${g.length} h',
+                    style: mainTextStyle.copyWith(
+                        color: g.first.date.isAfter(cutoff) ? kText : kTextDim),
+                  ),
+                  Text(
+                    g.first.topic.isEmpty || g.first.topic == g.first.code
+                        ? g.first.code
+                        : '${g.first.code} ${g.first.topic}',
+                    style: dimTextStyle,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  if (entries.isEmpty) {
+    return const [
+      SizedBox(height: 16),
+      Text('Nessuna lezione confermata', style: dimTextStyle),
+    ];
+  }
+  List<Widget> section(MapEntry<String, List<ConfirmedLesson>> e) {
+    final course = courses.findById(e.key);
+    final type = course == null
+        ? null
+        : refs.getEffectiveCourseType(course.courseTypeId,
+            course.extensionTypeId, course.mamlCombinationId);
+    final moduleNames = {
+      for (final m in type?.modules ?? <ModuleInfo>[]) m.number: m.name
+    };
+    final recent = e.value.where((l) => l.date.isAfter(cutoff)).length;
+    final older = e.value.length - recent;
+    final byModule = <int, List<ConfirmedLesson>>{};
+    for (final l in e.value) {
+      byModule.putIfAbsent(l.module, () => []).add(l);
+    }
+    final modules = byModule.keys.toList()..sort();
+    int recentIn(int m) =>
+        byModule[m]!.where((l) => l.date.isAfter(cutoff)).length;
+    return [
+      const SizedBox(height: 24),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+              child: Text(course?.title ?? 'Corso', style: sectionTitleStyle)),
+          const SizedBox(width: 8),
+          Text('$recent h', style: sectionTitleStyle),
+        ],
+      ),
+      if (older > 0)
+        Text('Più $older h oltre i 365 giorni', style: dimTextStyle),
+      const SizedBox(height: 10),
+      PlainCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final m in modules) ...[
+              if (m != modules.first) rowDivider,
+              ExpansionTile(
+                // Niente linee dell'ExpansionTile: le righe le separa il Divider.
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
+                iconColor: kTextDim,
+                collapsedIconColor: kTextDim,
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(children: [
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: moduleDot(m),
+                          ),
+                          TextSpan(
+                            text: m == 0
+                                ? 'Altro'
+                                : 'M${refs.moduleLabel(m)} ${moduleNames[m] ?? ''}',
+                          ),
+                        ]),
+                        style: mainTextStyle,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${recentIn(m)} h',
+                      // Solo ore oltre i 365 giorni: attenuate come le loro righe.
+                      style: mainTextStyle.copyWith(
+                          color: recentIn(m) > 0 ? kText : kTextDim),
+                    ),
+                  ],
+                ),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [lessonRows(byModule[m]!)],
+              ),
+            ],
+          ],
+        ),
+      ),
+    ];
+  }
+
+  return [for (final e in entries) ...section(e)];
 }
 
 /// Storico aggiornamenti (dalla card currency della home) con l'invio di
@@ -137,40 +273,13 @@ class _UpdatesHistoryScreenState extends ConsumerState<UpdatesHistoryScreen> {
               null,
               _grace(widget.userId).prof,
             ),
-            const SizedBox(height: 20),
-            const Text(
-              'Registrazioni',
-              style: TextStyle(
-                color: kText,
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            const SizedBox(height: 24),
+            const Text('Registrazioni', style: sectionTitleStyle),
             const SizedBox(height: 10),
             if (updates.isEmpty)
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-                decoration: BoxDecoration(
-                  color: kSurface,
-                  borderRadius: BorderRadius.circular(kCardRadius),
-                  border: Border.all(color: kBorder),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.history_outlined, color: kTextDim, size: 20),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Nessun record',
-                        style: TextStyle(color: kTextDim, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
-              )
+              const Text('Nessuna registrazione', style: dimTextStyle)
             else
-              for (final u in updates.reversed) _updateTile(u),
+              _updatesCard(updates.reversed.toList()),
           ],
         ),
       ),
@@ -326,7 +435,7 @@ class _UpdatesHistoryScreenState extends ConsumerState<UpdatesHistoryScreen> {
 String _fmt(double h) =>
     h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
 
-/// Totale in testa alla pagina: ore fatte sul minimo e barra di avanzamento.
+/// Totale in testa alla pagina: ore fatte, stato GO/NO GO e minimo richiesto.
 Widget _total(
   double hours,
   double required,
@@ -335,247 +444,77 @@ Widget _total(
   bool grace,
 ) {
   final ok = hours >= required || grace; // in OJT la currency resta GO
-  final color = ok ? kAccent : kError;
-  return Card(
-    color: kCard,
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(kCardRadius),
-      side: BorderSide(color: color.withValues(alpha: 0.45)),
-    ),
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(color.withValues(alpha: 0.14), kCard),
-            kCard,
+  return PlainCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '${_fmt(hours)} h',
+              style: const TextStyle(
+                  color: kText, fontSize: 28, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(width: 10),
+            GoBadge(ok ? 'GO' : 'NO GO', ok ? kAccent : kError),
           ],
         ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(height: kAccentBarHeight, color: color),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${_fmt(hours)} h',
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.6,
-                            height: 1.05,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: color.withValues(alpha: 0.6)),
-                      ),
-                      child: Text(
-                        ok ? 'GO' : 'NO GO',
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Minimo ${_fmt(required)} h $period',
-                  style: const TextStyle(
-                    color: kText,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                if (detail != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    style: TextStyle(
-                      color: kText.withValues(alpha: 0.78),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: (hours / required).clamp(0.0, 1.0),
-                    backgroundColor: kSurface,
-                    color: color,
-                    minHeight: 7,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+        Text('Minimo ${_fmt(required)} h $period', style: dimTextStyle),
+        if (detail != null) Text(detail, style: dimTextStyle),
+      ],
     ),
   );
 }
 
-Widget _updateTile(InstructorUpdate u) {
-  final IconData icon;
-  final Color iconColor;
-  final String typeTag;
-  if (u.isCurrencyLoss) {
-    icon = Icons.event_busy;
-    iconColor = kError;
-    typeTag = 'Perdita currency';
-  } else if (u.isOjt) {
-    icon = Icons.how_to_reg;
-    iconColor = kWarning;
-    typeTag = 'Affiancamento';
-  } else if (u.isTeaching) {
-    icon = Icons.school;
-    iconColor = kPrimary;
-    typeTag = 'Insegnamento';
-  } else {
-    icon = Icons.update;
-    iconColor = kAccent;
-    typeTag = 'Aggiornamento';
-  }
-
-  final borderColor =
-      u.isPending ? kWarning.withValues(alpha: 0.55) : iconColor.withValues(alpha: 0.35);
-
-  return Card(
-    color: kCard,
-    margin: const EdgeInsets.only(bottom: 8),
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(12),
-      side: BorderSide(color: borderColor),
-    ),
+/// Registrazioni in una card, una per riga: descrizione, data (e tipo se
+/// [showType] e non è un aggiornamento professionale), ore a destra.
+Widget _updatesCard(List<InstructorUpdate> updates, {bool showType = true}) {
+  String? typeLabel(InstructorUpdate u) => u.isCurrencyLoss
+      ? 'Perdita currency'
+      : u.isOjt
+          ? 'Affiancamento'
+          : u.isTeaching
+              ? 'Insegnamento'
+              : null;
+  return PlainCard(
+    padding: EdgeInsets.zero,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(height: 3, color: u.isPending ? kWarning : iconColor),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      u.description,
-                      style: const TextStyle(
-                        color: kText,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
+        for (final u in updates) ...[
+          if (u != updates.first) rowDivider,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u.description, style: mainTextStyle),
+                      Text(
+                        [
                           DateFormat('dd/MM/yyyy').format(u.date),
-                          style: TextStyle(
-                            color: kText.withValues(alpha: 0.78),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: iconColor.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            typeTag,
-                            style: TextStyle(
-                              color: iconColor,
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (u.isPending)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: kWarning.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kWarning.withValues(alpha: 0.55)),
-                  ),
-                  child: const Text(
-                    'In attesa',
-                    style: TextStyle(
-                      color: kWarning,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                )
-              else if (!u.isCurrencyLoss && !u.isOjt)
-                Text(
-                  '${_fmt(u.hours)} h',
-                  style: TextStyle(
-                    color: iconColor,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
+                          if (showType && typeLabel(u) != null) typeLabel(u)!,
+                        ].join(' · '),
+                        style: dimTextStyle.copyWith(
+                            color: u.isCurrencyLoss ? kError : kTextDim),
+                      ),
+                      if (u.isPending)
+                        Text('In attesa di convalida',
+                            style: dimTextStyle.copyWith(color: kWarning)),
+                    ],
                   ),
                 ),
-            ],
+                if (!u.isCurrencyLoss && !u.isOjt) ...[
+                  const SizedBox(width: 10),
+                  Text('${_fmt(u.hours)} h', style: mainTextStyle),
+                ],
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     ),
   );

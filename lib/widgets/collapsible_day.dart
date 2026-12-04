@@ -1,13 +1,67 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/schedule_models.dart';
+import '../services/reference_service.dart';
 import '../theme.dart';
+import 'lesson_tile.dart';
+import 'status_card.dart';
 
-/// Giorno del calendario mobile: riga con badge data e riepilogo che al tap
-/// apre le lezioni del giorno.
+/// Giorno delle prossime lezioni (home istruttore e frequentatore): ore
+/// consecutive uguali in un blocco; giorno senza lezioni = la nota (es. ponte)
+/// come riepilogo.
+Widget lessonDay(
+  String day,
+  List<ScheduledLesson> lessons,
+  List<SlotNote> notes,
+  LessonDescriber describer, {
+  required bool expanded,
+  required VoidCallback onToggle,
+}) {
+  final refs = ReferenceService();
+  final modules =
+      lessons.map((l) => 'M${refs.moduleLabel(l.moduleNumber)}').toSet();
+  final n = lessons.length;
+  return CollapsibleDay(
+    date: DateTime.parse(day),
+    summary: n == 0
+        ? notes.map((x) => x.text).toSet().join(' · ')
+        : '$n ${n == 1 ? 'ora' : 'ore'} · ${modules.join(' · ')}',
+    hasNotes: n > 0 && notes.isNotEmpty,
+    expanded: expanded,
+    onToggle: onToggle,
+    children: n == 0
+        ? const []
+        : [
+            if (notes.isNotEmpty) notesRow(notes),
+            for (final g in groupLessonBlocks(lessons)) describer.block(g),
+          ],
+  );
+}
+
+/// Note del direttore del giorno, una riga nella card.
+Widget notesRow(List<SlotNote> notes) => Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child:
+                Icon(Icons.sticky_note_2_outlined, color: kTextDim, size: 16),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(notes.map((n) => n.text).toSet().join(' · '),
+                style: const TextStyle(color: kText, fontSize: 14)),
+          ),
+        ],
+      ),
+    );
+
+/// Giorno del calendario mobile: riga (data e riepilogo) dentro la card delle
+/// prossime lezioni; al tap apre sotto le lezioni del giorno.
 class CollapsibleDay extends StatelessWidget {
   final DateTime date;
-  final bool isToday;
-  final Color accent;
   final String summary;
   final bool hasNotes;
   final bool allConfirmed;
@@ -18,8 +72,6 @@ class CollapsibleDay extends StatelessWidget {
   const CollapsibleDay({
     super.key,
     required this.date,
-    required this.isToday,
-    required this.accent,
     required this.summary,
     required this.expanded,
     required this.onToggle,
@@ -33,186 +85,51 @@ class CollapsibleDay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final past = !isToday && date.isBefore(DateTime.now());
-    final active = isToday || expanded;
-    final dayNum = DateFormat('d', 'it').format(date);
-    final monthShort = DateFormat('MMM', 'it').format(date).toUpperCase();
-    final fullLabel = _cap(DateFormat('EEEE d MMMM', 'it').format(date));
-    final badgeFg = accent == kWarning ? Colors.black : Colors.white;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final canOpen = children.isNotEmpty;
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
         children: [
-          Material(
-            color: expanded ? kCardAlt : kCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(
-                color: active ? accent.withValues(alpha: 0.55) : kBorder,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onToggle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                child: Row(
-                  children: [
-                    Container(
-                      constraints: const BoxConstraints(minWidth: 46),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isToday
-                            ? accent
-                            : accent.withValues(alpha: past ? 0.08 : 0.16),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(
-                          color: accent.withValues(alpha: past ? 0.2 : 0.45),
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            dayNum,
-                            style: TextStyle(
-                              color: isToday
-                                  ? badgeFg
-                                  : (past ? kTextDim : kText),
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              height: 1.05,
-                            ),
-                          ),
-                          Text(
-                            monthShort,
-                            style: TextStyle(
-                              color: isToday
-                                  ? badgeFg
-                                  : (past ? kTextDim : accent),
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              height: 1.15,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 2,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (isToday)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 1.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    'OGGI',
-                                    style: TextStyle(
-                                      color: badgeFg,
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                              Text(
-                                fullLabel,
-                                style: TextStyle(
-                                  color: past ? kTextDim : kText,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                          if (summary.isNotEmpty) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              summary,
-                              style: TextStyle(
-                                color: past
-                                    ? kTextDim
-                                    : kText.withValues(alpha: 0.78),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (hasNotes)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: kWarning.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Icon(
-                            Icons.sticky_note_2_outlined,
-                            color: kWarning,
-                            size: 14,
-                          ),
-                        ),
-                      ),
-                    if (allConfirmed)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 6),
-                        child: Icon(
-                          Icons.check_circle,
-                          color: kAccent,
-                          size: 17,
-                        ),
-                      ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      expanded ? Icons.expand_less : Icons.expand_more,
-                      color: active ? accent : kTextDim,
-                      size: 20,
-                    ),
-                  ],
-                ),
-              ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_cap(DateFormat('EEEE d MMMM', 'it').format(date)),
+                    style: mainTextStyle),
+                if (summary.isNotEmpty) Text(summary, style: dimTextStyle),
+              ],
             ),
           ),
-          if (expanded)
-            Container(
-              margin: const EdgeInsets.only(top: 8, left: 6),
-              padding: const EdgeInsets.only(left: 10),
-              decoration: BoxDecoration(
-                border: Border(
-                  left: BorderSide(
-                    color: accent.withValues(alpha: 0.35),
-                    width: 2,
-                  ),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: children,
-              ),
+          if (hasNotes)
+            const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child:
+                  Icon(Icons.sticky_note_2_outlined, color: kTextDim, size: 16),
+            ),
+          if (allConfirmed)
+            const Padding(
+              padding: EdgeInsets.only(left: 6),
+              child: Icon(Icons.check_circle, color: kAccent, size: 16),
+            ),
+          if (canOpen)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Icon(expanded ? Icons.expand_less : Icons.expand_more,
+                  color: kTextDim, size: 20),
             ),
         ],
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        canOpen ? InkWell(onTap: onToggle, child: header) : header,
+        if (expanded && canOpen)
+          for (final c in children) ...[
+            const Divider(height: 1, thickness: 1, color: kBorder, indent: 14),
+            c,
+          ],
+      ],
     );
   }
 }
