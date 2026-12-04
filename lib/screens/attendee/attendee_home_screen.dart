@@ -8,11 +8,13 @@ import '../../providers/auth_provider.dart';
 import '../../services/attendance_service.dart';
 import '../../services/course_service.dart';
 import '../../services/grade_service.dart';
+import '../../services/material_index.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
 import '../../widgets/collapsible_day.dart';
 import '../../widgets/lesson_tile.dart';
+import '../../widgets/pdf_viewer.dart';
 import '../../widgets/status_card.dart';
 
 /// Home frequentatore come quella istruttore (modello AVES Tecnici): presenze
@@ -36,6 +38,15 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
   List<Course> _courses = [];
   Course? _selected;
   Set<String>? _open; // giorni espansi (yyyy-MM-dd)
+  MaterialIndex? _material; // foto e PDF delle lezioni
+
+  @override
+  void initState() {
+    super.initState();
+    MaterialIndex.cached().then((m) {
+      if (mounted) setState(() => _material = m);
+    });
+  }
 
   @override
   void didChangeDependencies() {
@@ -87,7 +98,9 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
     final dayKey = DateFormat('yyyy-MM-dd');
     final todayKey = dayKey.format(today);
     final upcoming = lessons.where((l) => !l.date.isBefore(today)).toList();
-    final describer = LessonDescriber(upcoming);
+    final describer = LessonDescriber(upcoming,
+        index: _material,
+        openPdf: (path, title) => showPdfViewer(context, path: path, title: title));
     final byDate = <String, List<ScheduledLesson>>{};
     for (final l in upcoming) {
       byDate.putIfAbsent(dayKey.format(l.date), () => []).add(l);
@@ -115,7 +128,7 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
       color: kWarning,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88), // spazio per il pulsante Materiale
         children: [
           if (_courses.length > 1) ...[
             DropdownButton<String>(

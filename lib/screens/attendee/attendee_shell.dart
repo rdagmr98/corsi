@@ -109,8 +109,6 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
             icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
             onSelected: (v) async {
               switch (v) {
-                case 'materiale':
-                  context.go('/attendee/materiale');
                 case 'password':
                   showDialog(
                     context: context,
@@ -123,21 +121,6 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
               }
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: 'materiale',
-                child: Row(
-                  children: [
-                    Icon(Icons.menu_book_outlined, color: kTextDim, size: 20),
-                    SizedBox(width: 12),
-                    Flexible(
-                      child: Text('Materiale didattico',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
-                    ),
-                  ],
-                ),
-              ),
-              PopupMenuDivider(),
               PopupMenuItem(
                 value: 'password',
                 child: Row(
@@ -171,6 +154,15 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
             ],
           ),
         ],
+      ),
+      // Materiale come per l'istruttore: pulsante tondo, non nel menu account.
+      floatingActionButton: FloatingActionButton(
+        heroTag: null,
+        backgroundColor: kPrimary,
+        foregroundColor: Colors.white,
+        tooltip: 'Materiale didattico',
+        onPressed: () => context.go('/attendee/materiale'),
+        child: const Icon(Icons.menu_book_outlined),
       ),
       body: Column(
         children: [

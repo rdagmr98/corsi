@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 
 import '../../models/reference_models.dart';
@@ -8,6 +5,7 @@ import '../../models/user_models.dart';
 import '../../services/conferimento.dart';
 import '../../services/course_service.dart';
 import '../../services/gh_db_service.dart';
+import '../../services/material_index.dart';
 import '../../services/notification_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
@@ -16,6 +14,7 @@ import '../../theme.dart';
 import '../../utils/file_download.dart';
 import '../../utils/pdfjs.dart' show pdfCrypt;
 import '../../utils/snackbar.dart';
+import '../../widgets/cover_photo.dart';
 import '../../widgets/pdf_viewer.dart';
 
 /// Materiale didattico: PDF in `materiale/<tipo corso>/<sottomodulo>.pdf` del
@@ -42,9 +41,7 @@ class _MaterialTabState extends State<MaterialTab> {
   final _ref = ReferenceService();
   late Future<List<(CourseTypeInfo, List<String>)>> _data = _load();
 
-  /// `tipo/file.pdf` → impronta del contenuto, da `materiale/impronte.json`
-  /// (sha del blob → impronta, lo scrive `sync_corsi.py`): un PDF ricaricato
-  /// dall'app ha un altro sha e torna a sé.
+  /// `tipo/file.pdf` → impronta del contenuto ([MaterialIndex]).
   var _same = <String, String>{};
 
   /// Corsi visibili con i file della loro cartella; il TM vede anche i corsi
@@ -60,35 +57,13 @@ class _MaterialTabState extends State<MaterialTab> {
               if (c.extensionTypeId != null) c.extensionTypeId!,
             ],
           };
-    final db = GhDbService();
-    final dirs = (await db.listDir('materiale')).toSet();
-    final types = [
-      for (final t in _ref.getCourseTypes())
-        if ((widget.tm != null || dirs.contains(t.id)) &&
-            (visible?.contains(t.id) ?? true))
-          t,
-    ];
-    final index = dirs.contains('impronte.json')
-        ? db
-            .getBinary('materiale/impronte.json')
-            .then((b) =>
-                (jsonDecode(utf8.decode(b)) as Map).cast<String, String>())
-            .catchError((_) => const <String, String>{})
-        : Future.value(const <String, String>{});
-    final files = await Future.wait([
-      for (final t in types)
-        dirs.contains(t.id)
-            ? db.fileShas('materiale/${t.id}')
-            : Future.value(const <String, String>{}),
-    ]);
-    final idx = await index;
-    _same = {
-      for (var i = 0; i < types.length; i++)
-        for (final MapEntry(:key, :value) in files[i].entries)
-          if (idx[value] case final f?) '${types[i].id}/$key': f,
-    };
+    final idx = await MaterialIndex.load();
+    _same = idx.same;
     return [
-      for (var i = 0; i < types.length; i++) (types[i], files[i].keys.toList())
+      for (final t in _ref.getCourseTypes())
+        if ((widget.tm != null || idx.files.containsKey(t.id)) &&
+            (visible?.contains(t.id) ?? true))
+          (t, idx.files[t.id] ?? const <String>[]),
     ];
   }
 
@@ -253,37 +228,8 @@ class _MaterialTabState extends State<MaterialTab> {
   /// Desktop: modulo aperto (displayCode, 'altro'); null = griglia dei moduli.
   String? _mod;
 
-  /// Foto di copertina per impronta (`materiale/copertine/<impronta>.jpg`,
-  /// scritta da `sync_corsi.py`); null se il PDF non ha impronta o foto.
-  static final _covers = <String, Future<Uint8List?>>{};
-
-  Future<Uint8List?> _cover(String? same) => same == null
-      ? Future.value(null)
-      : _covers.putIfAbsent(
-          same,
-          () => GhDbService()
-              .getBinary('materiale/copertine/$same.jpg')
-              .then<Uint8List?>((b) => b)
-              .catchError((_) => null));
-
-  /// Foto della copertina; senza, un box del colore del modulo col codice.
   Widget _photo(String? same, Color color, String label) =>
-      FutureBuilder<Uint8List?>(
-        future: _cover(same),
-        builder: (_, s) => s.data != null
-            ? Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true)
-            : Container(
-                color: color.withValues(alpha: 0.15),
-                alignment: Alignment.center,
-                child: s.connectionState == ConnectionState.done
-                    ? Text(label,
-                        style: TextStyle(
-                            color: color,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700))
-                    : null,
-              ),
-      );
+      CoverPhoto(same, color, label);
 
   @override
   void dispose() {

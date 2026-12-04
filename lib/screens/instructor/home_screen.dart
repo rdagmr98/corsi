@@ -9,6 +9,7 @@ import '../../services/attendance_service.dart';
 import '../../services/course_service.dart';
 import '../../services/gh_db_service.dart';
 import '../../services/grade_service.dart';
+import '../../services/material_index.dart';
 import '../../services/notification_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
@@ -18,6 +19,7 @@ import '../../utils/snackbar.dart';
 import '../../widgets/collapsible_day.dart';
 import '../../widgets/lesson_tile.dart';
 import '../../widgets/ojt_periods_panel.dart';
+import '../../widgets/pdf_viewer.dart';
 import '../../widgets/status_card.dart';
 import '../master/currency_dashboard_widgets.dart' show initialsOf;
 
@@ -43,11 +45,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   List<ScheduledLesson> _upcoming = [];
   List<SlotNote> _notes = [];
   Set<String>? _open; // giorni espansi (yyyy-MM-dd)
+  MaterialIndex? _material; // foto e PDF delle lezioni
 
   @override
   void initState() {
     super.initState();
     _generateDayBeforeReminders();
+    MaterialIndex.cached().then((m) {
+      if (mounted) setState(() => _material = m);
+    });
   }
 
   @override
@@ -249,7 +255,10 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       return 'Currency regolare';
     }
 
-    final describer = LessonDescriber([..._today, ..._upcoming], showCourse: true);
+    final describer = LessonDescriber([..._today, ..._upcoming],
+        showCourse: true,
+        index: _material,
+        openPdf: (path, title) => showPdfViewer(context, path: path, title: title));
     final dayKey = DateFormat('yyyy-MM-dd');
     final todayKey = dayKey.format(DateTime.now());
     final notesByDate = <String, List<SlotNote>>{};

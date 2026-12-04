@@ -3,9 +3,11 @@ import '../models/course_models.dart';
 import '../models/reference_models.dart';
 import '../models/schedule_models.dart';
 import '../services/course_service.dart';
+import '../services/material_index.dart';
 import '../services/reference_service.dart';
 import '../services/schedule_service.dart';
 import '../theme.dart';
+import 'cover_photo.dart';
 
 /// Righe lezione (istruttore e frequentatore): compatte con numero dell'ora, orario e
 /// modulo; al tap argomento per esteso e avanzamento "T n/tot h" del sottomodulo.
@@ -27,7 +29,13 @@ class LessonDescriber {
   /// vede solo il corso scelto in home.
   final bool showCourse;
 
-  LessonDescriber(Iterable<ScheduledLesson> lessons, {this.showCourse = false}) {
+  /// Materiale: foto di copertina del sottomodulo a sinistra della lezione; un
+  /// tocco sulla foto apre il PDF con [openPdf] (path nel repo dati, titolo).
+  /// Senza, un box del colore del modulo.
+  final MaterialIndex? index;
+  final void Function(String path, String title)? openPdf;
+
+  LessonDescriber(Iterable<ScheduledLesson> lessons, {this.showCourse = false, this.index, this.openPdf}) {
     final courseService = CourseService();
     final ids = lessons.map((l) => l.courseId).toSet().toList()..sort();
     const palette = [kPrimary, kAccent, kWarning, Colors.purple, Colors.teal];
@@ -95,6 +103,29 @@ class LessonDescriber {
       l.isTheory ? 'Teoria' : 'Pratica',
     ].join(' · ');
     const detailStyle = TextStyle(color: kTextDim, fontSize: 12);
+    final c = _courses[cid];
+    final pdf = c == null
+        ? null
+        : index?.pdfFor([c.courseTypeId, if (c.extensionTypeId != null) c.extensionTypeId!], l.submoduleCode);
+    Widget photo = ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: 60,
+        height: 42,
+        child: CoverPhoto(pdf == null ? null : index!.same['${pdf.$1}/${pdf.$2}.pdf'], moduleColor(l.moduleNumber),
+            'M${_refService.moduleLabel(l.moduleNumber)}',
+            size: 13),
+      ),
+    );
+    if (pdf != null && openPdf != null) {
+      photo = Tooltip(
+        message: 'Apri il materiale',
+        child: InkWell(
+          onTap: () => openPdf!('materiale/${pdf.$1}/${pdf.$2}.pdf', '${l.submoduleCode}  $topic'),
+          child: photo,
+        ),
+      );
+    }
 
     return Card(
       key: ValueKey(l.id),
@@ -117,6 +148,7 @@ class LessonDescriber {
             tilePadding: const EdgeInsets.symmetric(horizontal: 12),
             childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            leading: photo,
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
