@@ -51,4 +51,22 @@ void main() {
     expect([for (final (m, _) in mods) m.displayCode], ['1', '3', '4', '13']);
     expect([for (final p in other) '${p.type.id}/${p.code}'], ['b1/1.10', 'b1/x']);
   });
+
+  test('stesso contenuto in più corsi = una voce, etichetta coi livelli', () {
+    final b1 = _t('b1', [_l('1.1', 2), _l('5.1', 2)]);
+    final b2 = _t('b2', [_l('1.1', 2), _l('5.1', 3)]);
+    final mil = _t('mil', [_l('1.1', 3)]);
+    final (mods, _) = groupMaterialByModule([
+      (b1, ['1.1.pdf', '5.1.pdf']),
+      (b2, ['1.1.pdf', '5.1.pdf']),
+      (mil, ['1.1.pdf']),
+    ], {'b1/1.1.pdf': 'A', 'b2/1.1.pdf': 'A', 'mil/1.1.pdf': 'A', 'b1/5.1.pdf': 'B'});
+    final rows = {for (final (_, rs) in mods) for (final r in rs) r.code: r};
+    String labels(List<MaterialPdf> p) =>
+        materialVersions(p).map(materialVersionLabel).join(' | ');
+    expect(labels(rows['1.1']!.pdfs), 'B1 liv. 2 · B2 liv. 2 · MIL liv. 3');
+    expect(labels(rows['1.1']!.pdfs.take(2).toList()), 'B1 · B2 · liv. 2');
+    // senza impronta (5.1 di b2) il PDF fa storia a sé
+    expect(labels(rows['5.1']!.pdfs), 'B1 · liv. 2 | B2 · liv. 3');
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../models/reference_models.dart';
@@ -39,6 +41,11 @@ class _MaterialTabState extends State<MaterialTab> {
   final _ref = ReferenceService();
   late Future<List<(CourseTypeInfo, List<String>)>> _data = _load();
 
+  /// `tipo/file.pdf` → impronta del contenuto, da `materiale/impronte.json`
+  /// (sha del blob → impronta, lo scrive `sync_corsi.py`): un PDF ricaricato
+  /// dall'app ha un altro sha e torna a sé.
+  var _same = <String, String>{};
+
   /// Corsi visibili con i file della loro cartella; il TM vede anche i corsi
   /// ancora senza materiale, per caricarlo.
   Future<List<(CourseTypeInfo, List<String>)>> _load() async {
@@ -60,13 +67,28 @@ class _MaterialTabState extends State<MaterialTab> {
             (visible?.contains(t.id) ?? true))
           t,
     ];
+    final index = dirs.contains('impronte.json')
+        ? db
+            .getBinary('materiale/impronte.json')
+            .then((b) =>
+                (jsonDecode(utf8.decode(b)) as Map).cast<String, String>())
+            .catchError((_) => const <String, String>{})
+        : Future.value(const <String, String>{});
     final files = await Future.wait([
       for (final t in types)
         dirs.contains(t.id)
-            ? db.listDir('materiale/${t.id}')
-            : Future.value(const <String>[]),
+            ? db.fileShas('materiale/${t.id}')
+            : Future.value(const <String, String>{}),
     ]);
-    return [for (var i = 0; i < types.length; i++) (types[i], files[i])];
+    final idx = await index;
+    _same = {
+      for (var i = 0; i < types.length; i++)
+        for (final MapEntry(:key, :value) in files[i].entries)
+          if (idx[value] case final f?) '${types[i].id}/$key': f,
+    };
+    return [
+      for (var i = 0; i < types.length; i++) (types[i], files[i].keys.toList())
+    ];
   }
 
   /// Corso scelto nel filtro; null = tutti.
@@ -172,7 +194,8 @@ class _MaterialTabState extends State<MaterialTab> {
     try {
       final sha = (await db.fileShas(dir))['$code.pdf'];
       await db.putBinary('$dir/$code.pdf', await pdfCrypt(bytes, encrypt: true),
-          'materiale $key', sha: sha);
+          'materiale $key',
+          sha: sha);
       final entry = ReferenceService.materialEntry(
           _ref.materialRegister()[key], bytes, DateTime.now(), widget.tm!.id);
       await _ref.saveMaterialEntry(key, entry);
@@ -228,6 +251,9 @@ class _MaterialTabState extends State<MaterialTab> {
   @override
   void dispose() {
     _q.dispose();
+    for (final c in _tiles.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -251,16 +277,17 @@ class _MaterialTabState extends State<MaterialTab> {
             name.toLowerCase().contains(q));
   }
 
-  /// Sottomodulo: titolo a capo e un chip per corso col livello. Con un solo
-  /// PDF si apre anche toccando la riga.
+  /// Sottomodulo: titolo a capo e un chip per contenuto, coi corsi che lo
+  /// usano e il livello. Con un solo contenuto si apre anche toccando la riga.
   Widget _subRow(String code, String name, List<MaterialPdf> pdfs) {
     final title = name.isEmpty ? code : '$code  $name';
-    void open(MaterialPdf p) => showPdfViewer(context,
-        path: 'materiale/${p.type.id}/${p.code}.pdf',
-        title: '$title · ${p.type.code}',
-        download: _canDownload(p.sub));
+    final versions = materialVersions(pdfs);
+    void open(List<MaterialPdf> v) => showPdfViewer(context,
+        path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
+        title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
+        download: v.any((p) => _canDownload(p.sub)));
     return InkWell(
-      onTap: pdfs.length == 1 ? () => open(pdfs.single) : null,
+      onTap: versions.length == 1 ? () => open(versions.single) : null,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
         child: Column(
@@ -272,16 +299,14 @@ class _MaterialTabState extends State<MaterialTab> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final p in pdfs)
+                for (final v in versions)
                   ActionChip(
                     avatar: const Icon(Icons.picture_as_pdf_outlined,
                         color: kPrimary, size: 16),
-                    label: Text(p.level == null
-                        ? p.type.code
-                        : '${p.type.code} · liv. ${p.level}'),
+                    label: Text(materialVersionLabel(v)),
                     labelStyle: const TextStyle(fontSize: 12),
                     visualDensity: VisualDensity.compact,
-                    onPressed: () => open(p),
+                    onPressed: () => open(v),
                   ),
               ],
             ),
@@ -291,20 +316,36 @@ class _MaterialTabState extends State<MaterialTab> {
     );
   }
 
+  /// Senza filtri un modulo aperto alla volta: da telefono aprire M8 chiude
+  /// M7 invece di lasciarlo lungo sopra. Un controller per chiave di gruppo.
+  final _tiles = <String, ExpansibleController>{};
+
   Widget _group({
-    required Key key,
+    required String key,
     required Widget leading,
     required String title,
     required bool expanded,
+    required bool exclusive,
     required List<Widget> children,
   }) =>
       Card(
-        key: key,
+        key: ValueKey(key),
         color: kCard,
         margin: const EdgeInsets.only(bottom: 6),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         clipBehavior: Clip.antiAlias,
         child: ExpansionTile(
+          controller: exclusive
+              ? _tiles.putIfAbsent(key, ExpansibleController.new)
+              : null,
+          onExpansionChanged: !exclusive
+              ? null
+              : (open) {
+                  if (!open) return;
+                  for (final MapEntry(key: k, value: c) in _tiles.entries) {
+                    if (k != key) c.collapse();
+                  }
+                },
           initiallyExpanded: expanded,
           leading: leading,
           title:
@@ -319,7 +360,7 @@ class _MaterialTabState extends State<MaterialTab> {
     final (modules, other) = groupMaterialByModule([
       for (final e in data)
         if (_type == null || e.$1.id == _type) e,
-    ]);
+    ], _same);
     if (modules.isEmpty && other.isEmpty) {
       return _msg('Nessun materiale caricato');
     }
@@ -330,7 +371,9 @@ class _MaterialTabState extends State<MaterialTab> {
           m,
           [
             for (final r in rows)
-              if (_match(r.code, '${r.name} ${m.name}', r.pdfs)) r
+              if (_match(
+                  r.code, '${r.name} M${m.displayCode} ${m.name}', r.pdfs))
+                r
           ]
         ),
     ]..removeWhere((e) => e.$2.isEmpty);
@@ -351,7 +394,8 @@ class _MaterialTabState extends State<MaterialTab> {
       children: [
         for (final (m, subs) in shown)
           _group(
-            key: ValueKey('${m.displayCode}/$k'),
+            key: '${m.displayCode}/$k',
+            exclusive: !filtering,
             leading: Container(
               width: 10,
               height: 10,
@@ -362,18 +406,19 @@ class _MaterialTabState extends State<MaterialTab> {
             ),
             title: 'M${m.displayCode}  ${m.name}',
             expanded: filtering || shown.length == 1,
-            children: [
-              for (final r in subs) _subRow(r.code, r.name, r.pdfs)
-            ],
+            children: [for (final r in subs) _subRow(r.code, r.name, r.pdfs)],
           ),
         if (others.isNotEmpty)
           _group(
-            key: ValueKey('altro/$k'),
+            key: 'altro/$k',
+            exclusive: !filtering,
             leading:
                 const Icon(Icons.folder_outlined, color: kTextDim, size: 20),
             title: 'Altro',
             expanded: filtering,
-            children: [for (final p in others) _subRow(p.code, '', [p])],
+            children: [
+              for (final p in others) _subRow(p.code, '', [p])
+            ],
           ),
       ],
     );

@@ -358,13 +358,41 @@ class InstructorCurrencyRules {
 }
 
 /// Un PDF del materiale: corso, codice del file, sottomodulo del corso a cui
-/// appartiene (per l'abilitazione AMC) e il suo livello in quel corso.
+/// appartiene (per l'abilitazione AMC), il suo livello in quel corso e
+/// l'impronta del contenuto (null se non nota: il PDF fa storia a sé).
 typedef MaterialPdf = ({
   CourseTypeInfo type,
   String code,
   String sub,
   int? level,
+  String? same,
 });
+
+/// PDF di una riga raggruppati per contenuto: lo stesso fascicolo usato in
+/// più corsi (es. M1 di TB1 e TB2, cambia solo il codice in copertina) è una
+/// voce sola.
+List<List<MaterialPdf>> materialVersions(List<MaterialPdf> pdfs) {
+  final out = <String, List<MaterialPdf>>{};
+  for (final p in pdfs) {
+    out.putIfAbsent(p.same ?? '${p.type.id}/${p.code}', () => []).add(p);
+  }
+  return out.values.toList();
+}
+
+/// Etichetta di una voce: "TB1 · TB2 · liv. 2", con livelli diversi
+/// "TB1 liv. 2 · TB2 liv. 3".
+String materialVersionLabel(List<MaterialPdf> v) {
+  final levels = {for (final p in v) p.level};
+  if (levels.length == 1) {
+    final l = levels.single;
+    return [for (final p in v) p.type.code, if (l != null) 'liv. $l']
+        .join(' · ');
+  }
+  return [
+    for (final p in v)
+      p.level == null ? p.type.code : '${p.type.code} liv. ${p.level}'
+  ].join(' · ');
+}
 
 /// Riga del materiale: codice del file, nome del sottomodulo, PDF per corso.
 typedef MaterialRow = ({String code, String name, List<MaterialPdf> pdfs});
@@ -412,8 +440,10 @@ int compareMaterialCode(String a, String b) {
 /// i corsi e, per ogni corso, il livello del suo sottomodulo (null se il suo
 /// riferimento non lo ha). I moduli si uniscono per [ModuleInfo.displayCode];
 /// i file che non sono di nessun sottomodulo vanno nel secondo elenco.
+/// [same]: `tipo/file.pdf` → impronta del contenuto.
 (List<(ModuleInfo, List<MaterialRow>)>, List<MaterialPdf>)
-    groupMaterialByModule(List<(CourseTypeInfo, List<String>)> dirs) {
+    groupMaterialByModule(List<(CourseTypeInfo, List<String>)> dirs,
+        [Map<String, String> same = const {}]) {
   final all = [for (final (t, _) in dirs) ...t.modules];
   final mods = <String, (ModuleInfo, Map<String, MaterialRow>)>{};
   final other = <MaterialPdf>[];
@@ -423,8 +453,13 @@ int compareMaterialCode(String a, String b) {
       final code = f.substring(0, f.length - 4);
       final n = _normCode(code);
       final own = _subFor(t.modules, n);
-      final MaterialPdf pdf =
-          (type: t, code: code, sub: own?.$2.code ?? code, level: own?.$2.level);
+      final MaterialPdf pdf = (
+        type: t,
+        code: code,
+        sub: own?.$2.code ?? code,
+        level: own?.$2.level,
+        same: same['${t.id}/$f'],
+      );
       final hit = _subFor(t.modules, n, exact: true) ??
           _subFor(all, n, exact: true) ??
           own ??
