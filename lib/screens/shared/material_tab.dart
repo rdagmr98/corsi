@@ -243,9 +243,9 @@ class _MaterialTabState extends State<MaterialTab> {
   bool _canDownload(String code) =>
       widget.attendeeId == null && (widget.instructorId == null || _mine(code));
 
-  bool _match(String code, String name) {
+  bool _match(String code, String name, List<MaterialPdf> pdfs) {
     final q = _q.text.trim().toLowerCase();
-    return (!_onlyMine || _mine(code)) &&
+    return (!_onlyMine || pdfs.any((p) => _mine(p.sub))) &&
         (q.isEmpty ||
             code.toLowerCase().contains(q) ||
             name.toLowerCase().contains(q));
@@ -258,7 +258,7 @@ class _MaterialTabState extends State<MaterialTab> {
     void open(MaterialPdf p) => showPdfViewer(context,
         path: 'materiale/${p.type.id}/${p.code}.pdf',
         title: '$title · ${p.type.code}',
-        download: _canDownload(p.code));
+        download: _canDownload(p.sub));
     return InkWell(
       onTap: pdfs.length == 1 ? () => open(pdfs.single) : null,
       child: Padding(
@@ -325,18 +325,18 @@ class _MaterialTabState extends State<MaterialTab> {
     }
     final filtering = _onlyMine || _q.text.trim().isNotEmpty;
     final shown = [
-      for (final (m, subs) in modules)
+      for (final (m, rows) in modules)
         (
           m,
           [
-            for (final e in subs)
-              if (_match(e.$1.code, '${e.$1.name} ${m.name}')) e
+            for (final r in rows)
+              if (_match(r.code, '${r.name} ${m.name}', r.pdfs)) r
           ]
         ),
     ]..removeWhere((e) => e.$2.isEmpty);
     final others = [
       for (final p in other)
-        if (_match(p.code, '')) p
+        if (_match(p.code, '', [p])) p
     ];
     if (shown.isEmpty && others.isEmpty) {
       return _msg(_onlyMine && _q.text.trim().isEmpty
@@ -363,7 +363,7 @@ class _MaterialTabState extends State<MaterialTab> {
             title: 'M${m.displayCode}  ${m.name}',
             expanded: filtering || shown.length == 1,
             children: [
-              for (final (s, pdfs) in subs) _subRow(s.code, s.name, pdfs)
+              for (final r in subs) _subRow(r.code, r.name, r.pdfs)
             ],
           ),
         if (others.isNotEmpty)

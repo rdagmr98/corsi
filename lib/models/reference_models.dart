@@ -1,5 +1,3 @@
-import '../services/conferimento.dart';
-
 class PracticalTask {
   final int id;
   // Numero del task come riportato nel programma addestrativo ufficiale (riparte da 1
@@ -359,70 +357,99 @@ class InstructorCurrencyRules {
       );
 }
 
-/// Sottomoduli di [modules] con un file in [files] (nome = codice + `.pdf`),
-/// raggruppati per modulo, più i file che non corrispondono a nessun codice.
-(List<(ModuleInfo, List<SubmoduleInfo>)>, List<String>) groupMaterial(
-  List<ModuleInfo> modules,
-  List<String> files,
-) {
-  final codes = {
-    for (final f in files)
-      if (f.toLowerCase().endsWith('.pdf')) f.substring(0, f.length - 4),
-  };
-  final found = <(ModuleInfo, List<SubmoduleInfo>)>[];
-  for (final m in modules) {
-    final subs = m.submodules.where((s) => codes.contains(s.code)).toList();
-    if (subs.isNotEmpty) found.add((m, subs));
+/// Un PDF del materiale: corso, codice del file, sottomodulo del corso a cui
+/// appartiene (per l'abilitazione AMC) e il suo livello in quel corso.
+typedef MaterialPdf = ({
+  CourseTypeInfo type,
+  String code,
+  String sub,
+  int? level,
+});
+
+/// Riga del materiale: codice del file, nome del sottomodulo, PDF per corso.
+typedef MaterialRow = ({String code, String name, List<MaterialPdf> pdfs});
+
+// "4.1.2.a" e "4.1.2a" sono lo stesso codice.
+String _normCode(String c) => c.replaceAll(RegExp(r'\.(?=[A-Za-z])'), '');
+
+// [b] è [a] o una sua parte: 4.1 → 4.1.2a, 1.2 → 1.2a (non 1.1 → 1.10).
+bool _partOf(String a, String b) =>
+    b == a || (b.startsWith(a) && !RegExp(r'\d').hasMatch(b[a.length]));
+
+/// Ordine naturale dei codici: 1.2 < 1.2a < 1.10 < 11A.5.1.
+int compareMaterialCode(String a, String b) {
+  final re = RegExp(r'\d+|[A-Za-z]+');
+  final ta = [for (final m in re.allMatches(a)) m[0]!];
+  final tb = [for (final m in re.allMatches(b)) m[0]!];
+  for (var i = 0; i < ta.length && i < tb.length; i++) {
+    final x = int.tryParse(ta[i]), y = int.tryParse(tb[i]);
+    final c = x != null && y != null ? x.compareTo(y) : ta[i].compareTo(tb[i]);
+    if (c != 0) return c;
   }
-  final seen = {
-    for (final (_, subs) in found)
-      for (final s in subs) s.code,
-  };
-  return (
-    found,
-    [
-      for (final c in codes)
-        if (!seen.contains(c)) c,
-    ]..sort(),
-  );
+  return ta.length.compareTo(tb.length);
 }
 
-/// Un PDF del materiale: corso, codice del file e livello del sottomodulo in
-/// quel corso (null per i file che non sono sottomoduli).
-typedef MaterialPdf = ({CourseTypeInfo type, String code, int? level});
-
-/// Materiale di più corsi per modulo e sottomodulo: per ogni sottomodulo i
-/// corsi che ne hanno il PDF, ciascuno col suo livello. I moduli dei diversi
-/// corsi si uniscono per [ModuleInfo.displayCode]; i file che non sono
-/// sottomoduli del loro corso vanno nel secondo elenco.
-(List<(ModuleInfo, List<(SubmoduleInfo, List<MaterialPdf>)>)>, List<MaterialPdf>)
-    groupMaterialByModule(List<(CourseTypeInfo, List<String>)> dirs) {
-  final mods =
-      <String, (ModuleInfo, Map<String, (SubmoduleInfo, List<MaterialPdf>)>)>{};
-  final other = <MaterialPdf>[];
-  for (final (t, files) in dirs) {
-    final (found, rest) = groupMaterial(t.modules, files);
-    for (final (m, subs) in found) {
-      final e = mods.putIfAbsent(m.displayCode, () => (m, {}));
-      for (final s in subs) {
-        e.$2
-            .putIfAbsent(s.code, () => (s, []))
-            .$2
-            .add((type: t, code: s.code, level: s.level));
+/// Sottomodulo di [modules] per il codice di file [f] (normalizzato): uguale
+/// oppure, se non [exact], che lo contiene (1.2 per 1.2a) o contenuto in lui
+/// (13.4.a per 13.4).
+(ModuleInfo, SubmoduleInfo)? _subFor(List<ModuleInfo> modules, String f,
+    {bool exact = false}) {
+  (ModuleInfo, SubmoduleInfo)? near;
+  for (final m in modules) {
+    for (final s in m.submodules) {
+      final c = _normCode(s.code);
+      if (c == f) return (m, s);
+      if (!exact && near == null && (_partOf(c, f) || _partOf(f, c))) {
+        near = (m, s);
       }
     }
-    other.addAll([for (final c in rest) (type: t, code: c, level: null)]);
+  }
+  return near;
+}
+
+/// Materiale di più corsi per modulo: una riga per file (lo stesso file di
+/// più corsi è una riga sola), col nome del sottomodulo più preciso fra tutti
+/// i corsi e, per ogni corso, il livello del suo sottomodulo (null se il suo
+/// riferimento non lo ha). I moduli si uniscono per [ModuleInfo.displayCode];
+/// i file che non sono di nessun sottomodulo vanno nel secondo elenco.
+(List<(ModuleInfo, List<MaterialRow>)>, List<MaterialPdf>)
+    groupMaterialByModule(List<(CourseTypeInfo, List<String>)> dirs) {
+  final all = [for (final (t, _) in dirs) ...t.modules];
+  final mods = <String, (ModuleInfo, Map<String, MaterialRow>)>{};
+  final other = <MaterialPdf>[];
+  for (final (t, files) in dirs) {
+    for (final f in files) {
+      if (!f.toLowerCase().endsWith('.pdf')) continue;
+      final code = f.substring(0, f.length - 4);
+      final n = _normCode(code);
+      final own = _subFor(t.modules, n);
+      final MaterialPdf pdf =
+          (type: t, code: code, sub: own?.$2.code ?? code, level: own?.$2.level);
+      final hit = _subFor(t.modules, n, exact: true) ??
+          _subFor(all, n, exact: true) ??
+          own ??
+          _subFor(all, n);
+      if (hit == null) {
+        other.add(pdf);
+        continue;
+      }
+      mods
+          .putIfAbsent(hit.$1.displayCode, () => (hit.$1, {}))
+          .$2
+          .putIfAbsent(n, () => (code: code, name: hit.$2.name, pdfs: []))
+          .pdfs
+          .add(pdf);
+    }
   }
   return (
     [
-      for (final (m, subs) in mods.values)
+      for (final (m, rows) in mods.values)
         (
           m,
-          subs.values.toList()
-            ..sort((a, b) => Conferimento.compareCode(a.$1.code, b.$1.code)),
+          rows.values.toList()
+            ..sort((a, b) => compareMaterialCode(a.code, b.code)),
         ),
-    ]..sort((a, b) =>
-        Conferimento.compareCode(a.$1.displayCode, b.$1.displayCode)),
+    ]..sort((a, b) => compareMaterialCode(a.$1.displayCode, b.$1.displayCode)),
     other,
   );
 }

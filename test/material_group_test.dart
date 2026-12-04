@@ -1,46 +1,8 @@
 import 'package:corsi/models/reference_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-SubmoduleInfo _s(String code) =>
-    SubmoduleInfo(code: code, name: 'n', theoryHours: 1, practicalHours: 0);
-
-void main() {
-  testByModule();
-  test(
-      'groupMaterial: file per sottomodulo, moduli vuoti esclusi, resto in Altro',
-      () {
-    final modules = [
-      ModuleInfo(
-          number: 50,
-          name: 'a',
-          theoryHours: 1,
-          practicalHours: 0,
-          submodules: [_s('50.1'), _s('50.2')]),
-      ModuleInfo(
-          number: 51,
-          name: 'b',
-          theoryHours: 1,
-          practicalHours: 0,
-          submodules: [_s('51.1')]),
-      ModuleInfo(
-          number: 53,
-          name: 'c',
-          theoryHours: 1,
-          practicalHours: 0,
-          submodules: [_s('53.1'), _s('53.2')]),
-    ];
-    final (found, other) = groupMaterial(
-        modules, ['53.2.pdf', '50.1.PDF', 'note.txt', '99.9.pdf', '53.1.pdf']);
-    expect([
-      for (final (m, subs) in found)
-        '${m.number}:${subs.map((s) => s.code).join(',')}'
-    ], [
-      '50:50.1',
-      '53:53.1,53.2'
-    ]);
-    expect(other, ['99.9']);
-  });
-}
+SubmoduleInfo _l(String code, int level) => SubmoduleInfo(
+    code: code, name: 'n$code', theoryHours: 1, practicalHours: 0, level: level);
 
 CourseTypeInfo _t(String id, List<SubmoduleInfo> subs) => CourseTypeInfo(
     id: id,
@@ -51,31 +13,42 @@ CourseTypeInfo _t(String id, List<SubmoduleInfo> subs) => CourseTypeInfo(
     schedule: const ScheduleTemplate(
         mondayThursday: [], friday: [], hoursPerWeek: 0),
     modules: [
-      ModuleInfo(
-          number: 5,
-          name: 'm',
-          theoryHours: 1,
-          practicalHours: 0,
-          submodules: subs)
+      for (final n in {for (final s in subs) int.parse(s.code.split('.')[0])})
+        ModuleInfo(
+            number: n,
+            name: 'm$n',
+            theoryHours: 1,
+            practicalHours: 0,
+            submodules: [
+              for (final s in subs)
+                if (s.code.startsWith('$n.')) s
+            ])
     ]);
 
-SubmoduleInfo _l(String code, int level) => SubmoduleInfo(
-    code: code, name: 'n', theoryHours: 1, practicalHours: 0, level: level);
-
-void testByModule() {
-  test('groupMaterialByModule: moduli uniti fra corsi, un PDF per corso col suo livello',
+void main() {
+  test('groupMaterialByModule: file in sottomodulo anche se più fine o assente nel corso',
       () {
-    final b1 = _t('b1', [_l('5.1', 2), _l('5.3', 1)]);
-    final b2 = _t('b2', [_l('5.1', 3), _l('5.2', 2)]);
+    final b1 = _t('b1', [_l('1.1', 2), _l('1.2', 2), _l('3.1', 1), _l('3.13', 3), _l('4.1', 2)]);
+    final b2 = _t('b2', [_l('1.2', 3), _l('3.1', 2)]);
+    final d = _t('d', [_l('4.1.2.a', 2), _l('13.4.a', 3), _l('13.4.b', 2)]);
     final (mods, other) = groupMaterialByModule([
-      (b1, ['5.3.pdf', '5.1.pdf', 'x.pdf']),
-      (b2, ['5.2.pdf', '5.1.pdf']),
+      (b1, ['1.2b.pdf', '1.10.pdf', '1.2a.pdf', '4.1.2a.pdf', '3.13.pdf', 'x.pdf']),
+      (b2, ['1.2a.pdf', '3.13.pdf', '3.1.pdf']),
+      (d, ['4.1.2a.pdf', '13.4.pdf']),
     ]);
-    expect(mods.length, 1);
-    expect([
-      for (final (s, pdfs) in mods.single.$2)
-        '${s.code}:${pdfs.map((p) => '${p.type.id}${p.level}').join(',')}'
-    ], ['5.1:b12,b23', '5.2:b22', '5.3:b11']);
-    expect([for (final p in other) '${p.type.id}/${p.code}'], ['b1/x']);
+    expect({
+      for (final (m, rows) in mods)
+        m.displayCode: [
+          for (final r in rows)
+            '${r.code} ${r.name}:${r.pdfs.map((p) => '${p.type.id}${p.level ?? '-'}').join(',')}'
+        ]
+    }, {
+      '1': ['1.2a n1.2:b12,b23', '1.2b n1.2:b12'],
+      '3': ['3.1 n3.1:b22', '3.13 n3.13:b13,b2-'],
+      '4': ['4.1.2a n4.1.2.a:b12,d2'],
+      '13': ['13.4 n13.4.a:d3'],
+    });
+    expect([for (final (m, _) in mods) m.displayCode], ['1', '3', '4', '13']);
+    expect([for (final p in other) '${p.type.id}/${p.code}'], ['b1/1.10', 'b1/x']);
   });
 }
