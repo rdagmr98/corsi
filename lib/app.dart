@@ -33,7 +33,8 @@ Widget _detail(String title, Widget body) => Scaffold(
       appBar: AppBar(
         backgroundColor: kSurface,
         leading: const BackButton(onPressed: webBack),
-        title: CaaeTitle(Text(title)),
+        // Su mobile il titolo non si taglia: si rimpicciolisce.
+        title: CaaeTitle(FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(title))),
       ),
       body: body,
     );

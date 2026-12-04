@@ -26,24 +26,37 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
     final user = auth.currentUser;
     final userId = user?.id ?? '';
     final unreadCount = auth.unreadCount;
+    final displayName =
+        (user?.fullName.isNotEmpty ?? false) ? user!.fullName : 'Corsi SMAM';
 
     return Scaffold(
       backgroundColor: kBg,
       appBar: AppBar(
         backgroundColor: kSurface,
-        title: const CaaeTitle(Column(
+        title: CaaeTitle(Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Istruttore',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: kAccent, fontSize: 11)),
-            Text('Corsi SMAM',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+            const Text(
+              'Istruttore',
+              style: TextStyle(
+                color: kAccent,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                displayName,
+                style: const TextStyle(
+                  color: kText,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           ],
         )),
         actions: [
@@ -55,12 +68,12 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
               count: unreadCount,
               backgroundColor: kError,
               textColor: Colors.white,
-              child: const Icon(Icons.notifications_outlined, color: kTextDim),
+              child: const Icon(Icons.notifications_outlined, color: kText),
             ),
           ),
           PopupMenuButton<String>(
             tooltip: 'Menu account',
-            icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
+            icon: const Icon(Icons.account_circle_outlined, color: kText),
             onSelected: (v) async {
               switch (v) {
                 case 'maml':
@@ -94,9 +107,10 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
                     Icon(Icons.badge_outlined, color: kTextDim, size: 20),
                     SizedBox(width: 12),
                     Flexible(
-                      child: Text('MAML',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
+                      child: Text(
+                        'MAML',
+                        style: TextStyle(color: kText, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),
@@ -108,9 +122,10 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
                     Icon(Icons.lock_reset, color: kTextDim, size: 20),
                     SizedBox(width: 12),
                     Flexible(
-                      child: Text('Cambia password',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
+                      child: Text(
+                        'Cambia password',
+                        style: TextStyle(color: kText, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),
@@ -122,9 +137,10 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
                     Icon(Icons.logout, color: kError, size: 20),
                     SizedBox(width: 12),
                     Flexible(
-                      child: Text('Esci',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
+                      child: Text(
+                        'Esci',
+                        style: TextStyle(color: kText, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),

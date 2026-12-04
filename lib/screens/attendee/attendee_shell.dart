@@ -32,37 +32,72 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
         ListTile(
           dense: true,
           leading: const Icon(Icons.rate_review_outlined, color: kWarning),
-          title: const Text('Questionario di qualità percepita',
-              style: TextStyle(color: kText, fontSize: 13)),
+          title: const Text(
+            'Questionario di qualità percepita',
+            style: TextStyle(
+              color: kText,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
           subtitle: Text(
-              QuestionnaireService.moduleLabel(
-                  courses.firstWhere((c) => c.id == q.courseId), q.module),
-              style: const TextStyle(color: kTextDim, fontSize: 12)),
-          trailing: const Icon(Icons.chevron_right, color: kTextDim),
-          onTap: () => context.go('/attendee/questionario/${Uri.encodeComponent(q.courseId)}/${q.module}'),
+            QuestionnaireService.moduleLabel(
+              courses.firstWhere((c) => c.id == q.courseId),
+              q.module,
+            ),
+            style: TextStyle(
+              color: kText.withValues(alpha: 0.78),
+              fontSize: 12,
+            ),
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded, color: kWarning),
+          onTap: () => context.go(
+            '/attendee/questionario/${Uri.encodeComponent(q.courseId)}/${q.module}',
+          ),
         ),
     ];
     return Material(
-      color: kWarning.withOpacity(0.12),
-      child: tiles.length == 1
-          ? tiles.first
-          : ExpansionTile(
-              dense: true,
-              shape: const Border(),
-              collapsedShape: const Border(),
-              leading: const Icon(Icons.rate_review_outlined, color: kWarning),
-              iconColor: kWarning,
-              collapsedIconColor: kWarning,
-              title: Text('${tiles.length} questionari di qualità percepita da compilare',
-                  style: const TextStyle(color: kText, fontSize: 13)),
-              children: [
-                // Aperto non deve spingere la home fuori schermo.
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
-                  child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: tiles),
+      color: kWarning.withValues(alpha: 0.14),
+      child: Container(
+        decoration: const BoxDecoration(
+          border: Border(
+            left: BorderSide(color: kWarning, width: 4),
+            bottom: BorderSide(color: kBorder),
+          ),
+        ),
+        child: tiles.length == 1
+            ? tiles.first
+            : ExpansionTile(
+                dense: true,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                leading:
+                    const Icon(Icons.rate_review_outlined, color: kWarning),
+                iconColor: kWarning,
+                collapsedIconColor: kWarning,
+                title: Text(
+                  '${tiles.length} questionari di qualità percepita da compilare',
+                  style: const TextStyle(
+                    color: kText,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ],
-            ),
+                children: [
+                  // Aperto non deve spingere la home fuori schermo.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+                    ),
+                    child: ListView(
+                      shrinkWrap: true,
+                      padding: EdgeInsets.zero,
+                      children: tiles,
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -82,14 +117,26 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Frequentatore',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: kWarning, fontSize: 11)),
-            Text(user?.fullName ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: kText, fontSize: 15)),
+            const Text(
+              'Frequentatore',
+              style: TextStyle(
+                color: kWarning,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                user?.fullName ?? '',
+                style: const TextStyle(
+                  color: kText,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           ],
         )),
         actions: [
@@ -101,12 +148,12 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
               count: unreadCount,
               backgroundColor: kError,
               textColor: Colors.white,
-              child: const Icon(Icons.notifications_outlined, color: kTextDim),
+              child: const Icon(Icons.notifications_outlined, color: kText),
             ),
           ),
           PopupMenuButton<String>(
             tooltip: 'Menu account',
-            icon: const Icon(Icons.account_circle_outlined, color: kTextDim),
+            icon: const Icon(Icons.account_circle_outlined, color: kText),
             onSelected: (v) async {
               switch (v) {
                 case 'password':
@@ -128,9 +175,10 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
                     Icon(Icons.lock_reset, color: kTextDim, size: 20),
                     SizedBox(width: 12),
                     Flexible(
-                      child: Text('Cambia password',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
+                      child: Text(
+                        'Cambia password',
+                        style: TextStyle(color: kText, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),
@@ -142,9 +190,10 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
                     Icon(Icons.logout, color: kError, size: 20),
                     SizedBox(width: 12),
                     Flexible(
-                      child: Text('Esci',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: kText, fontSize: 13)),
+                      child: Text(
+                        'Esci',
+                        style: TextStyle(color: kText, fontSize: 13),
+                      ),
                     ),
                   ],
                 ),
