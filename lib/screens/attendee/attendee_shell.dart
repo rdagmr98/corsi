@@ -116,7 +116,8 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
           children: [
             const Text(
               'Frequentatore',
-              style: TextStyle(color: kTextDim, fontSize: 11),
+              style: TextStyle(
+                  color: kWarning, fontSize: 11, fontWeight: FontWeight.w600),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,

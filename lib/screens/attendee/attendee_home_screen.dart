@@ -69,6 +69,9 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
     _load();
   }
 
+  static String _cap(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
+
   @override
   Widget build(BuildContext context) {
     final course = _selected;
@@ -173,6 +176,8 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
             ),
             const SizedBox(height: 16),
           ],
+          const Text('Situazione', style: sectionTitleStyle),
+          const SizedBox(height: 10),
           IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,6 +185,9 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
                 Expanded(
                   child: StatusCard(
                     title: 'Presenze',
+                    icon: Icons.event_available_outlined,
+                    valueColor: toRecover > 0 ? kError : kAccent,
+                    progress: completion,
                     subtitle: 'Avanzamento corso',
                     value: '${(completion * 100).round()}%',
                     footer: toRecover > 0
@@ -197,7 +205,13 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
                     title: 'Voti',
                     subtitle: 'Media graduatoria',
                     value: hasGrades ? avg.toStringAsFixed(2) : '—',
-                    valueColor: hasGrades && avg < 22.5 ? kError : kText,
+                    valueColor: !hasGrades
+                        ? kText
+                        : avg < 22.5
+                            ? kError
+                            : kAccent,
+                    icon: Icons.emoji_events_outlined,
+                    progress: hasGrades ? avg / 30 : null,
                     footer: hasGrades && rank > 0
                         ? '$rank° su ${course.attendeeIds.length}'
                         : 'Nessun voto',
@@ -216,28 +230,37 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('Oggi', style: sectionTitleStyle),
-              Text(DateFormat('EEEE d MMMM', 'it').format(now),
-                  style: dimTextStyle),
+              Text(_cap(DateFormat('EEEE d MMMM', 'it').format(now)),
+                  style: dimTextStyle.copyWith(fontSize: 13)),
             ],
           ),
           const SizedBox(height: 10),
           if (todayBlocks.isEmpty && todayNotes.isEmpty)
-            const Text('Nessuna lezione oggi', style: dimTextStyle)
-          else
-            PlainCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            const PlainCard(
+              child: Row(
                 children: [
-                  if (todayNotes.isNotEmpty) notesRow(todayNotes),
-                  for (final g in todayBlocks) ...[
-                    if (todayNotes.isNotEmpty || g != todayBlocks.first)
-                      rowDivider,
-                    describer.block(g, featured: true),
-                  ],
+                  Icon(Icons.event_available_outlined,
+                      color: kTextDim, size: 18),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Nessuna lezione oggi', style: dimTextStyle),
+                  ),
                 ],
               ),
-            ),
+            )
+          else ...[
+            if (todayNotes.isNotEmpty) ...[
+              PlainCard(padding: EdgeInsets.zero, child: notesRow(todayNotes)),
+              if (todayBlocks.isNotEmpty) const SizedBox(height: 10),
+            ],
+            for (final g in todayBlocks) ...[
+              if (g != todayBlocks.first) const SizedBox(height: 12),
+              PlainCard(
+                padding: EdgeInsets.zero,
+                child: describer.block(g, featured: true),
+              ),
+            ],
+          ],
           const SizedBox(height: 24),
           const Text('Prossime lezioni', style: sectionTitleStyle),
           const SizedBox(height: 10),

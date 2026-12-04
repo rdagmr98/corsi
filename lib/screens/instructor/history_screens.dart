@@ -159,7 +159,12 @@ List<Widget> _lessonsByCourse(String instructorId) {
           Expanded(
               child: Text(course?.title ?? 'Corso', style: sectionTitleStyle)),
           const SizedBox(width: 8),
-          Text('$recent h', style: sectionTitleStyle),
+          Text(
+            '$recent h',
+            style: sectionTitleStyle.copyWith(
+              color: recent > 0 ? kAccent : kTextDim,
+            ),
+          ),
         ],
       ),
       if (older > 0)
@@ -202,7 +207,9 @@ List<Widget> _lessonsByCourse(String instructorId) {
                       '${recentIn(m)} h',
                       // Solo ore oltre i 365 giorni: attenuate come le loro righe.
                       style: mainTextStyle.copyWith(
-                          color: recentIn(m) > 0 ? kText : kTextDim),
+                        color: recentIn(m) > 0 ? kAccent : kTextDim,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
@@ -444,7 +451,9 @@ Widget _total(
   bool grace,
 ) {
   final ok = hours >= required || grace; // in OJT la currency resta GO
+  final color = ok ? kAccent : kError;
   return PlainCard(
+    accent: color,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -452,13 +461,19 @@ Widget _total(
           children: [
             Text(
               '${_fmt(hours)} h',
-              style: const TextStyle(
-                  color: kText, fontSize: 28, fontWeight: FontWeight.w700),
+              style: TextStyle(
+                  color: color,
+                  fontSize: 32,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1),
             ),
             const SizedBox(width: 10),
-            GoBadge(ok ? 'GO' : 'NO GO', ok ? kAccent : kError),
+            GoBadge(ok ? 'GO' : 'NO GO', color),
           ],
         ),
+        const SizedBox(height: 8),
+        thinBar(hours / required, color),
+        const SizedBox(height: 8),
         Text('Minimo ${_fmt(required)} h $period', style: dimTextStyle),
         if (detail != null) Text(detail, style: dimTextStyle),
       ],
@@ -509,7 +524,13 @@ Widget _updatesCard(List<InstructorUpdate> updates, {bool showType = true}) {
                 ),
                 if (!u.isCurrencyLoss && !u.isOjt) ...[
                   const SizedBox(width: 10),
-                  Text('${_fmt(u.hours)} h', style: mainTextStyle),
+                  Text(
+                    '${_fmt(u.hours)} h',
+                    style: mainTextStyle.copyWith(
+                      color: u.isTeaching ? kPrimary : kAccent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ],
               ],
             ),

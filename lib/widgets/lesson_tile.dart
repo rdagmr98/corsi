@@ -167,23 +167,54 @@ class LessonDescriber {
             l.submoduleCode,
           );
     Widget thumb = ClipRRect(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: featured ? BorderRadius.zero : BorderRadius.circular(6),
       child: SizedBox(
-        width: 72,
-        height: 52,
-        child: CoverPhoto(
-          pdf == null ? null : index!.same['${pdf.$1}/${pdf.$2}.pdf'],
-          kTextDim,
-          modLabel,
-          size: 13,
-        ),
+        width: featured ? double.infinity : 72,
+        height: featured ? 124 : 52,
+        child: Stack(fit: StackFit.expand, children: [
+          CoverPhoto(
+            pdf == null ? null : index!.same['${pdf.$1}/${pdf.$2}.pdf'],
+            moduleColor(l.moduleNumber),
+            modLabel,
+            size: featured ? 24 : 13,
+          ),
+          // Oggi: segnala in modo discreto che la foto apre il materiale PDF.
+          if (featured && pdf != null && openPdf != null)
+            Positioned(
+              right: 10,
+              bottom: 10,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.68),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18)),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.menu_book_outlined,
+                        color: Colors.white, size: 13),
+                    SizedBox(width: 4),
+                    Text('PDF',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+        ]),
       ),
     );
     if (pdf != null && openPdf != null) {
       thumb = Tooltip(
         message: 'Apri il materiale',
         child: InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: featured ? BorderRadius.zero : BorderRadius.circular(6),
           onTap: () => openPdf!('materiale/${pdf.$1}/${pdf.$2}.pdf',
               '${l.submoduleCode}  $topic'),
           child: thumb,
@@ -206,15 +237,25 @@ class LessonDescriber {
               child: moduleDot(l.moduleNumber)),
           TextSpan(
               text: [
-            modLabel,
-            if (l.submoduleCode.isNotEmpty) l.submoduleCode,
-            hours
-          ].join(' · ')),
+                modLabel,
+                if (l.submoduleCode.isNotEmpty) l.submoduleCode,
+              ].join(' · '),
+              style: TextStyle(
+                  color: moduleColor(l.moduleNumber),
+                  fontWeight: FontWeight.w600)),
+          TextSpan(text: ' · $hours'),
         ]),
         style: dimTextStyle,
       ),
       details: [
-        Text(topic, style: const TextStyle(color: kText, fontSize: 14)),
+        Text(
+          topic,
+          style: TextStyle(
+            color: kText,
+            fontSize: featured ? 15 : 14,
+            fontWeight: featured ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
         if (task != null) Text(task, style: dimTextStyle),
       ],
       confirmed: g.every((x) => x.confirmed),
@@ -257,41 +298,56 @@ class _LessonRowState extends State<_LessonRow> {
   Widget build(BuildContext context) {
     final w = widget;
     final showDetails = w.featured || _open;
-    final row = Padding(
+    final texts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(w.head, style: mainTextStyle),
+        if (w.course != null)
+          Text(w.course!,
+              style: dimTextStyle.copyWith(
+                  color: kText, fontWeight: FontWeight.w500)),
+        w.meta,
+        if (showDetails) ...[
+          const SizedBox(height: 4),
+          ...w.details,
+        ],
+      ],
+    );
+    final check = w.confirmed
+        ? const Padding(
+            padding: EdgeInsets.only(left: 6, top: 2),
+            child: Icon(Icons.check_circle, color: kAccent, size: 16),
+          )
+        : null;
+    // Oggi: foto a banner a filo sopra, testo con padding sotto; altrimenti miniatura a sinistra.
+    final row = w.featured
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              w.thumb,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [Expanded(child: texts), if (check != null) check],
+                ),
+              ),
+            ],
+          )
+        : Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           w.thumb,
           const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(w.head, style: mainTextStyle),
-                if (w.course != null)
-                  Text(w.course!,
-                      style: dimTextStyle.copyWith(
-                          color: kText, fontWeight: FontWeight.w500)),
-                w.meta,
-                if (showDetails) ...[
-                  const SizedBox(height: 4),
-                  ...w.details,
-                ],
-              ],
-            ),
+          Expanded(child: texts),
+          if (check != null) check,
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Icon(_open ? Icons.expand_less : Icons.expand_more,
+                color: kTextDim, size: 20),
           ),
-          if (w.confirmed)
-            const Padding(
-              padding: EdgeInsets.only(left: 6, top: 2),
-              child: Icon(Icons.check_circle, color: kAccent, size: 16),
-            ),
-          if (!w.featured)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: Icon(_open ? Icons.expand_less : Icons.expand_more,
-                  color: kTextDim, size: 20),
-            ),
         ],
       ),
     );

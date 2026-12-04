@@ -240,27 +240,72 @@ class _AttendeeAttendanceScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   PlainCard(
+                    accent: anyWarn ? kError : kAccent,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          pctStr(completionPct),
-                          style: const TextStyle(
-                            color: kText,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Avanzamento corso',
+                                      style: mainTextStyle),
+                                  Text(
+                                    '$totalConfirmed su $totalPlanned ore confermate',
+                                    style: dimTextStyle,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              pctStr(completionPct),
+                              style: TextStyle(
+                                color: anyWarn ? kError : kAccent,
+                                fontSize: 32,
+                                fontWeight: FontWeight.w700,
+                                height: 1.0,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        thinBar(completionPct, anyWarn ? kError : kAccent),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(
+                            color: kSurface.withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: kBorder),
+                          ),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              children: [
+                                _statCell('$totalConfirmed', 'Lezioni', kText),
+                                const VerticalDivider(
+                                    width: 1, thickness: 1, color: kBorder),
+                                _statCell(
+                                  '$totalAbsent',
+                                  'Assenze',
+                                  totalAbsent > 0 ? kError : kText,
+                                ),
+                                const VerticalDivider(
+                                    width: 1, thickness: 1, color: kBorder),
+                                _statCell(
+                                  '$totalRecovered',
+                                  'Recuperate',
+                                  totalRecovered > 0 ? kPrimary : kText,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                        Text(
-                          'Avanzamento corso · $totalConfirmed su $totalPlanned ore',
-                          style: dimTextStyle,
-                        ),
-                        Text(
-                          '$totalAbsent assenze · $totalRecovered recuperate',
-                          style: dimTextStyle,
-                        ),
                         if (anyWarn) ...[
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           Text(
                             'Da recuperare: $totalToRecover h',
                             style: mainTextStyle.copyWith(color: kError),
@@ -489,6 +534,33 @@ class _AttendeeAttendanceScreenState
     );
   }
 
+  Widget _statCell(String value, String label, Color color) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, style: dimTextStyle),
+              ),
+            ],
+          ),
+        ),
+      );
+
   /// Elenco lungo in una card sola, righe separate da un Divider.
   Widget _listSliver(int count, Widget Function(int) row) => SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -599,20 +671,33 @@ class _AttendeeAttendanceScreenState
             const SizedBox(width: 8),
             Text(
               '${(pct * 100).toStringAsFixed(0)}%',
-              style: mainTextStyle.copyWith(color: warn ? kError : kText),
+              style: mainTextStyle.copyWith(
+                color: warn ? kError : kAccent,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ],
         ),
-        subtitle: warn
-            ? Text(
-                [
-                  'Da recuperare: $toRec h',
-                  if (toRecP > 0) '$toRecP h pratica',
-                  if (toRecT > 0) '$toRecT h teoria',
-                ].join(' · '),
-                style: dimTextStyle.copyWith(color: kError),
-              )
-            : null,
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              thinBar(pct, warn ? kError : moduleColor(mod), height: 3),
+              if (warn) ...[
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    'Da recuperare: $toRec h',
+                    if (toRecP > 0) '$toRecP h pratica',
+                    if (toRecT > 0) '$toRecT h teoria',
+                  ].join(' · '),
+                  style: dimTextStyle.copyWith(color: kError),
+                ),
+              ],
+            ],
+          ),
+        ),
         children: [
           Text(
             absent == 0 && rec == 0

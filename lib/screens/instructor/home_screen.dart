@@ -358,11 +358,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       double required,
       bool ok,
       String route,
+      IconData icon,
     ) =>
         StatusCard(
           title: title,
           subtitle: subtitle,
+          icon: icon,
           value: '${fmt(hours)} h',
+          valueColor: ok ? kAccent : kError,
+          progress: hours / required,
           footer: ok
               ? 'Minimo ${fmt(required)} h'
               : 'Mancano ${fmt(required - hours)} h',
@@ -423,12 +427,12 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
               children: [
                 Expanded(
                   child: currency('Insegnamento', 'Ultimi 365 giorni', teachH,
-                      6, teachOk, '/instructor/insegnamento'),
+                      6, teachOk, '/instructor/insegnamento', Icons.school_outlined),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: currency('Aggiornamento', 'Ultimi 2 anni', profH, 35,
-                      profOk, '/instructor/aggiornamenti'),
+                      profOk, '/instructor/aggiornamenti', Icons.auto_stories_outlined),
                 ),
               ],
             ),
@@ -463,29 +467,38 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               const Text('Oggi', style: sectionTitleStyle),
-              Text(DateFormat('EEEE d MMMM', 'it').format(now),
-                  style: dimTextStyle),
+              Text(_cap(DateFormat('EEEE d MMMM', 'it').format(now)),
+                  style: dimTextStyle.copyWith(fontSize: 13)),
             ],
           ),
           const SizedBox(height: 10),
           if (_today.isEmpty && todayNotes.isEmpty)
-            const Text('Nessuna lezione oggi', style: dimTextStyle)
-          else
-            PlainCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+            const PlainCard(
+              child: Row(
                 children: [
-                  if (todayNotes.isNotEmpty) notesRow(todayNotes),
-                  for (final g in todayBlocks) ...[
-                    if (todayNotes.isNotEmpty || g != todayBlocks.first)
-                      rowDivider,
-                    describer.block(g,
-                        featured: true, action: _registerActions(g)),
-                  ],
+                  Icon(Icons.event_available_outlined,
+                      color: kTextDim, size: 18),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text('Nessuna lezione oggi', style: dimTextStyle),
+                  ),
                 ],
               ),
-            ),
+            )
+          else ...[
+            if (todayNotes.isNotEmpty) ...[
+              PlainCard(padding: EdgeInsets.zero, child: notesRow(todayNotes)),
+              if (todayBlocks.isNotEmpty) const SizedBox(height: 10),
+            ],
+            for (final g in todayBlocks) ...[
+              if (g != todayBlocks.first) const SizedBox(height: 12),
+              PlainCard(
+                padding: EdgeInsets.zero,
+                child: describer.block(g,
+                    featured: true, action: _registerActions(g)),
+              ),
+            ],
+          ],
           const SizedBox(height: 24),
           const Text('Prossime lezioni', style: sectionTitleStyle),
           const SizedBox(height: 10),

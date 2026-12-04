@@ -4,43 +4,60 @@ import '../theme.dart';
 /// Stile mobile istruttore/frequentatore: una superficie sola (kCard, bordo
 /// kBorder, raggio 12), colore solo per lo stato, testo a tre livelli.
 const sectionTitleStyle =
-    TextStyle(color: kText, fontSize: 17, fontWeight: FontWeight.w600);
+    TextStyle(color: kText, fontSize: 20, fontWeight: FontWeight.w700);
 const mainTextStyle =
     TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w500);
 const dimTextStyle = TextStyle(color: kTextDim, fontSize: 12);
 const rowDivider = Divider(height: 1, thickness: 1, color: kBorder);
 
-/// Card piatta delle schermate mobile; con [onTap] tutta tappabile.
+/// Card delle schermate mobile; con [accent] una leggera tinta di stato sul
+/// fondo e sul bordo (solo per le card riepilogative).
 class PlainCard extends StatelessWidget {
   const PlainCard({
     super.key,
     required this.child,
     this.onTap,
+    this.accent,
     this.margin = EdgeInsets.zero,
     this.padding = const EdgeInsets.all(14),
   });
 
   final Widget child;
   final VoidCallback? onTap;
+  final Color? accent;
   final EdgeInsets margin;
   final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
     final body = Padding(padding: padding, child: child);
+    final bg = accent == null ? kCard : Color.lerp(kCard, accent, 0.07)!;
+    final border =
+        accent == null ? kBorder : accent!.withValues(alpha: 0.35);
     return Card(
-      color: kCard,
+      color: bg,
       elevation: 0,
       margin: margin,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: kBorder),
+        side: BorderSide(color: border),
       ),
       child: onTap == null ? body : InkWell(onTap: onTap, child: body),
     );
   }
 }
+
+/// Barra di avanzamento sottile (4 px) riutilizzata nelle card di stato.
+Widget thinBar(double value, Color color, {double height = 4}) => ClipRRect(
+      borderRadius: BorderRadius.circular(height / 2),
+      child: LinearProgressIndicator(
+        value: value.clamp(0.0, 1.0),
+        minHeight: height,
+        color: color,
+        backgroundColor: kBorder,
+      ),
+    );
 
 /// Unica etichetta a pillola ammessa: lo stato GO / NO GO.
 class GoBadge extends StatelessWidget {
@@ -50,10 +67,11 @@ class GoBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: color.withValues(alpha: 0.7)),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
         ),
         child: Text(label,
             style: TextStyle(
@@ -83,6 +101,8 @@ class StatusCard extends StatelessWidget {
     required this.onTap,
     this.badge,
     this.valueColor = kText,
+    this.icon,
+    this.progress,
   });
 
   final String title;
@@ -94,18 +114,29 @@ class StatusCard extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final String? badge;
+
+  /// Colore del numero, dell'icona e della barra di avanzamento.
   final Color valueColor;
+  final IconData? icon;
+
+  /// Avanzamento 0..1 (barra sottile sotto il numero).
+  final double? progress;
 
   @override
   Widget build(BuildContext context) {
     return PlainCard(
       onTap: onTap,
+      accent: valueColor == kText ? null : valueColor,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (icon != null) ...[
+                Icon(icon, color: valueColor, size: 16),
+                const SizedBox(width: 6),
+              ],
               // Una parola sola: si riduce invece di spezzarsi a metà.
               Expanded(
                 child: FittedBox(
@@ -128,7 +159,7 @@ class StatusCard extends StatelessWidget {
                     value,
                     style: TextStyle(
                       color: valueColor,
-                      fontSize: 28,
+                      fontSize: 32,
                       fontWeight: FontWeight.w700,
                       height: 1.1,
                     ),
@@ -141,7 +172,11 @@ class StatusCard extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 4),
+          if (progress != null) ...[
+            const SizedBox(height: 8),
+            thinBar(progress!, valueColor),
+          ],
+          const SizedBox(height: 8),
           Text(subtitle, style: dimTextStyle),
           Text(footer, style: dimTextStyle.copyWith(color: color)),
         ],

@@ -39,7 +39,8 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
           children: [
             const Text(
               'Istruttore',
-              style: TextStyle(color: kTextDim, fontSize: 11),
+              style: TextStyle(
+                  color: kAccent, fontSize: 11, fontWeight: FontWeight.w600),
             ),
             FittedBox(
               fit: BoxFit.scaleDown,

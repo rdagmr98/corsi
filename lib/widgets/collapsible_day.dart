@@ -47,7 +47,7 @@ Widget notesRow(List<SlotNote> notes) => Padding(
           const Padding(
             padding: EdgeInsets.only(top: 2),
             child:
-                Icon(Icons.sticky_note_2_outlined, color: kTextDim, size: 16),
+                Icon(Icons.sticky_note_2_outlined, color: kWarning, size: 16),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -86,17 +86,68 @@ class CollapsibleDay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canOpen = children.isNotEmpty;
+    final dayNum = DateFormat('d').format(date);
+    final monthAbbr = DateFormat('MMM', 'it')
+        .format(date)
+        .replaceAll('.', '')
+        .toUpperCase();
+    final dateBadge = Container(
+      width: 44,
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      decoration: BoxDecoration(
+        color: canOpen
+            ? kPrimary.withValues(alpha: 0.14)
+            : kSurface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: canOpen
+              ? kPrimary.withValues(alpha: 0.35)
+              : kBorder,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            dayNum,
+            style: TextStyle(
+              color: canOpen ? kText : kTextDim,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              height: 1.05,
+            ),
+          ),
+          Text(
+            monthAbbr,
+            style: TextStyle(
+              color: canOpen ? kPrimary : kTextDim,
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              height: 1.15,
+            ),
+          ),
+        ],
+      ),
+    );
     final header = Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
       child: Row(
         children: [
+          dateBadge,
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(_cap(DateFormat('EEEE d MMMM', 'it').format(date)),
                     style: mainTextStyle),
-                if (summary.isNotEmpty) Text(summary, style: dimTextStyle),
+                if (summary.isNotEmpty)
+                  Text(
+                    summary,
+                    style: dimTextStyle.copyWith(
+                      color: canOpen ? kTextDim : kWarning.withValues(alpha: 0.85),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -104,7 +155,7 @@ class CollapsibleDay extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.only(left: 6),
               child:
-                  Icon(Icons.sticky_note_2_outlined, color: kTextDim, size: 16),
+                  Icon(Icons.sticky_note_2_outlined, color: kWarning, size: 16),
             ),
           if (allConfirmed)
             const Padding(

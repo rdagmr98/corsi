@@ -115,31 +115,60 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
             )
           else
             PlainCard(
+              accent: globalAvg >= 22.5 ? kAccent : kError,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Text('Media ponderata graduatoria',
+                      style: dimTextStyle),
+                  const SizedBox(height: 2),
                   Text.rich(
                     TextSpan(children: [
                       TextSpan(
                         text: globalAvg.toStringAsFixed(3),
                         style: TextStyle(
-                          color: globalAvg >= 22.5 ? kText : kError,
-                          fontSize: 28,
+                          color: globalAvg >= 22.5 ? kAccent : kError,
+                          fontSize: 32,
                           fontWeight: FontWeight.w700,
+                          height: 1.1,
                         ),
                       ),
-                      const TextSpan(text: ' /30', style: dimTextStyle),
+                      const TextSpan(
+                        text: ' /30',
+                        style: TextStyle(
+                            color: kTextDim,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500),
+                      ),
                     ]),
                   ),
-                  const Text('Media ponderata graduatoria',
-                      style: dimTextStyle),
-                  Text(
-                    [
+                  const SizedBox(height: 8),
+                  thinBar(globalAvg / 30, globalAvg >= 22.5 ? kAccent : kError),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
                       if (rankPos != null && rankPos > 0)
-                        'Posizione provvisoria $rankPos° su ${course.attendeeIds.length}',
-                      '${gradedModules.length} di ${allModules.length} moduli valutati',
-                    ].join(' · '),
-                    style: dimTextStyle,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.leaderboard_outlined,
+                                color: kWarning, size: 15),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Posizione $rankPos° su ${course.attendeeIds.length}',
+                              style: dimTextStyle.copyWith(
+                                  color: kWarning, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      Text(
+                        '${gradedModules.length} di ${allModules.length} moduli valutati',
+                        style: dimTextStyle,
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -187,6 +216,7 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
 
   /// Modulo valutato: intestazione con la media, poi un voto per riga.
   Widget _gradedModuleCard(ModuleInfo module, AttendeeGradeSummary s) {
+    final avgColor = s.isPassing ? kAccent : kError;
     return PlainCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -195,25 +225,39 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Expanded(child: _moduleTitle(module)),
                 const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      s.weightedAverage > 0
-                          ? s.weightedAverage.toStringAsFixed(1)
-                          : '—',
-                      style: TextStyle(
-                        color: s.isPassing ? kText : kError,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: avgColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(8),
+                    border:
+                        Border.all(color: avgColor.withValues(alpha: 0.35)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        s.weightedAverage > 0
+                            ? s.weightedAverage.toStringAsFixed(1)
+                            : '—',
+                        style: TextStyle(
+                          color: avgColor,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          height: 1.05,
+                        ),
                       ),
-                    ),
-                    const Text('media', style: dimTextStyle),
-                  ],
+                      Text('media',
+                          style: dimTextStyle.copyWith(
+                              color: avgColor.withValues(alpha: 0.85),
+                              fontSize: 10)),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -227,6 +271,8 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
   Widget _gradeRow(AttendeeGradeSummary s, Grade g) {
     final recoveryNote = s.recoveryNote(g);
     final capNote = s.recoveryCapNote(g);
+    final label = s.chipLabel(g);
+    final isExam = label.toLowerCase().startsWith('esame');
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Row(
@@ -236,8 +282,14 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(s.chipLabel(g),
-                    style: const TextStyle(color: kText, fontSize: 14)),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: isExam ? kWarning : kText,
+                    fontSize: 14,
+                    fontWeight: isExam ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
                 Text(
                   [
                     DateFormat('dd/MM/yyyy').format(g.date),
@@ -264,9 +316,9 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
           Text(
             g.score.toStringAsFixed(1),
             style: TextStyle(
-              color: g.isPassing ? kText : kError,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+              color: g.isPassing ? kAccent : kError,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ],
