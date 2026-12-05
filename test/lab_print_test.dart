@@ -365,4 +365,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(notesResult, 'Nota di prova per acquisto');
   });
+
+  test('registro MTOE-QU-02 con centinaia di PDF e piani su più pagine', () async {
+    final rows = [
+      for (var i = 0; i < 400; i++) ['TB1', '$i.1 Sottomodulo', '0', '03/12/2026', 'a' * 64],
+    ];
+    final plans = [
+      for (var i = 0; i < 323; i++)
+        ['DMC-SMAM-TB1-7-8-T${i % 99}-00', 'Task $i - Nome', '0', '05/12/2026', 'Bozza'],
+    ];
+    final bytes = await PdfExportService.materialRegisterPdf(rows, who: 'TM', planRows: plans);
+    expect(bytes.length, greaterThan(1000));
+  });
 }

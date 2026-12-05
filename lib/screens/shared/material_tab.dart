@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../models/reference_models.dart';
@@ -5,6 +7,7 @@ import '../../models/user_models.dart';
 import '../../services/conferimento.dart';
 import '../../services/course_service.dart';
 import '../../services/gh_db_service.dart';
+import '../../services/lab_service.dart';
 import '../../services/material_index.dart';
 import '../../services/notification_service.dart';
 import '../../services/pdf_export_service.dart';
@@ -188,7 +191,7 @@ class _MaterialTabState extends State<MaterialTab> {
           'materiale $key',
           sha: sha);
       final entry = ReferenceService.materialEntry(
-          _ref.materialRegister()[key], bytes, DateTime.now(), widget.tm!.id);
+          (await _register())[key], bytes, DateTime.now(), widget.tm!.id);
       await _ref.saveMaterialEntry(key, entry);
       await NotificationService().notifyMaterialRegister();
       showAppInfo('$code caricato (rev. ${entry['rev']}): '
@@ -199,10 +202,38 @@ class _MaterialTabState extends State<MaterialTab> {
     if (mounted) setState(() => _data = _load(force: true));
   }
 
-  /// Registro MTOE-QU-02: una riga per PDF registrato, per corso e sottomodulo.
+  /// Voci del registro: PDF caricati dall'app (reference.json) e pubblicati
+  /// dalla pipeline del materiale (`materiale/registro.json`, sync_corsi.py).
+  /// Per ogni PDF vale la voce più recente.
+  Future<Map<String, Map<String, dynamic>>> _register() async {
+    final out = _ref.materialRegister();
+    final dirs = await GhDbService().listDir('materiale');
+    if (!dirs.contains('registro.json')) return out;
+    final b = await GhDbService().getBinary('materiale/registro.json');
+    for (final e in (jsonDecode(utf8.decode(b)) as Map).entries) {
+      final v = Map<String, dynamic>.from(e.value as Map);
+      final cur = out['${e.key}'];
+      final newer = cur == null ||
+          '${v['date']}'.compareTo('${cur['date']}') > 0 ||
+          ('${v['date']}' == '${cur['date']}' &&
+              (v['rev'] as num) > (cur['rev'] as num));
+      if (newer) out['${e.key}'] = v;
+    }
+    return out;
+  }
+
+  /// Registro MTOE-QU-02: una riga per PDF registrato, per corso e sottomodulo,
+  /// più i piani di laboratorio (data module) con revisione e stato.
   Future<void> _printRegister() async {
     final types = {for (final t in _ref.getCourseTypes()) t.id: t};
-    final keys = _ref.materialRegister().entries.map((e) {
+    final Map<String, Map<String, dynamic>> register;
+    try {
+      register = await _register();
+    } catch (e) {
+      showAppError('Registro non letto: $e');
+      return;
+    }
+    final keys = register.entries.map((e) {
       final i = e.key.indexOf('/');
       return (e.key.substring(0, i), e.key.substring(i + 1), e.value);
     }).toList()
@@ -228,12 +259,32 @@ class _MaterialTabState extends State<MaterialTab> {
           ];
         }(),
     ];
-    if (rows.isEmpty) {
+    final piani = LabService().getPiani();
+    final planRows = [
+      for (final t in types.values)
+        for (final m in t.modules)
+          for (final s in m.submodules)
+            for (final k in s.practicalTasks)
+              if (piani['${k.id}'] case final p?)
+                () {
+                  final d = DateTime.tryParse(p.agg);
+                  return [
+                    LabService.dataModuleCode(
+                        LabTaskRef(courseType: t, module: m, submodule: s, task: k),
+                        rev: p.rev),
+                    'Task ${k.programTaskId} - ${k.name}',
+                    '${p.rev}',
+                    d == null ? '' : '${two(d.day)}/${two(d.month)}/${d.year}',
+                    p.bozza ? 'Bozza' : 'Approvato',
+                  ];
+                }(),
+    ];
+    if (rows.isEmpty && planRows.isEmpty) {
       showAppError('Nessun PDF nel registro: carica prima il materiale');
       return;
     }
     await PdfExportService.downloadMaterialRegister(rows,
-        who: widget.tm!.fullName);
+        who: widget.tm!.fullName, planRows: planRows);
   }
 
   final _q = TextEditingController();

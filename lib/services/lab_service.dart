@@ -304,26 +304,56 @@ class LabService {
     });
   }
 
-  Future<LabPlan> savePlan(int taskId, LabPlan draft) async {
-    late LabPlan saved;
+  static String _today() {
     final now = DateTime.now();
-    final today =
-        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  /// [newRev] false = modifica senza nuova revisione: restano rev e data.
+  Future<LabPlan> savePlan(int taskId, LabPlan draft, {bool newRev = true}) async {
+    late LabPlan saved;
     await _db.editLaboratorio((doc) {
       final piani = Map<String, dynamic>.from(doc['piani'] as Map? ?? const {});
       final key = '$taskId';
       final prev = piani[key];
       final prevRev = prev is Map ? ((prev['rev'] as num?)?.toInt() ?? 0) : 0;
+      final prevAgg = prev is Map ? prev['agg'] as String? : null;
       saved = draft.copyWith(
         perPostazione: draft.perPostazione < 1 ? 1 : draft.perPostazione,
-        rev: prevRev + 1,
-        agg: today,
+        // Primo salvataggio = rev. 0, come il registro del materiale.
+        rev: prev != null && newRev ? prevRev + 1 : prevRev,
+        agg: newRev || prevAgg == null ? _today() : prevAgg,
       );
       piani[key] = saved.toJson();
       doc['piani'] = piani;
       return true;
     });
     return saved;
+  }
+
+  /// Approva in un solo salvataggio le bozze dei task indicati; [newRev] alza
+  /// revisione e data di ciascuna. Restituisce quante ne ha approvate.
+  Future<int> approvePlans(Iterable<int> taskIds, {required bool newRev}) async {
+    var n = 0;
+    final ids = {for (final id in taskIds) '$id'};
+    await _db.editLaboratorio((doc) {
+      n = 0;
+      final piani = Map<String, dynamic>.from(doc['piani'] as Map? ?? const {});
+      for (final k in ids) {
+        final p = piani[k];
+        if (p is! Map || p['bozza'] != true) continue;
+        piani[k] = {
+          ...Map<String, dynamic>.from(p),
+          'bozza': false,
+          if (newRev) 'rev': ((p['rev'] as num?)?.toInt() ?? 0) + 1,
+          if (newRev) 'agg': _today(),
+        };
+        n++;
+      }
+      doc['piani'] = piani;
+      return n > 0;
+    });
+    return n;
   }
 
   /// Arrotondamento per eccesso delle postazioni, con `perPostazione` minimo 1.

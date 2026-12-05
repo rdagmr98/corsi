@@ -1081,6 +1081,7 @@ class PdfExportService {
           List<pw.Widget> body) =>
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
+        maxPages: _maxPages, // il registro QU-02 ha centinaia di righe
         margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         header: (ctx) => _formHead(stemma, code, title, ctx),
@@ -1345,7 +1346,8 @@ class PdfExportService {
 
   /// MTOE-QU-02 registro del materiale didattico: righe [corso, sottomodulo,
   /// rev., data, SHA-256], una per PDF pubblicato. Senza righe = facsimile.
-  static Future<Uint8List> materialRegisterPdf(List<List<String>> rows, {String who = ''}) async {
+  static Future<Uint8List> materialRegisterPdf(List<List<String>> rows,
+      {String who = '', List<List<String>> planRows = const []}) async {
     final stemma = await _stemma();
     final doc = pw.Document(title: 'MTOE-QU-02');
     doc.addPage(_formPage('MTOE-QU-02', stemma, 'Registro del materiale didattico', who, [
@@ -1367,14 +1369,20 @@ class PdfExportService {
                 'deve coincidere con quella registrata.'),
             style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey700)),
       ),
+      if (planRows.isNotEmpty) ...[
+        _bar('Piani di laboratorio (data module)'),
+        _formTable(['Data module', 'Task', 'Rev.', 'Data', 'Stato'], planRows,
+            [2.6, 4.2, 0.55, 1, 1]),
+      ],
       _bar('Approvazione'),
       _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)]),
     ]));
     return doc.save();
   }
 
-  static Future<void> downloadMaterialRegister(List<List<String>> rows, {String who = ''}) async =>
-      downloadPdf(await materialRegisterPdf(rows, who: who),
+  static Future<void> downloadMaterialRegister(List<List<String>> rows,
+          {String who = '', List<List<String>> planRows = const []}) async =>
+      downloadPdf(await materialRegisterPdf(rows, who: who, planRows: planRows),
           'MTOE-QU-02_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf');
 
   /// Richiesta di approvvigionamento materiali di laboratorio per un corso:

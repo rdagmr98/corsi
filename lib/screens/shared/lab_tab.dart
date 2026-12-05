@@ -214,12 +214,44 @@ class _LabTabState extends State<LabTab>
   }
 
   Future<void> _approve(LabTaskRef taskRef, LabPlan plan) async {
+    final ok = await askLabApproval(context,
+        title: 'Approva il piano del task ${taskRef.task.programTaskId}');
+    if (ok == null) return;
     try {
-      final saved =
-          await _lab.savePlan(taskRef.task.id, plan.copyWith(bozza: false));
+      final saved = await _lab.savePlan(
+          taskRef.task.id, plan.copyWith(bozza: false),
+          newRev: ok.$2);
       if (!mounted) return;
       setState(() {});
       showAppInfo('Piano approvato (rev. ${saved.rev})');
+    } catch (e) {
+      showAppError('Approvazione non riuscita: $e');
+    }
+  }
+
+  /// Tutte le bozze del tipo corso scelto o di tutti i tipi corso.
+  Future<void> _approveAll(CourseTypeInfo selType) async {
+    final piani = _lab.getPiani();
+    List<int> drafts(Iterable<CourseTypeInfo> types) => [
+          for (final t in types)
+            for (final m in t.modules)
+              for (final s in m.submodules)
+                for (final k in s.practicalTasks)
+                  if (piani['${k.id}']?.bozza ?? false) k.id,
+        ];
+    final mine = drafts([selType]);
+    final all = drafts(_courseTypesWithTasks());
+    final ok = await askLabApproval(context,
+        title: 'Approva le bozze',
+        message: 'Approva i piani in bozza così come sono. '
+            'Il direttore e gli istruttori li vedranno come definitivi.',
+        scopes: [('Solo ${selType.code}', mine.length), ('Tutti i tipi corso', all.length)]);
+    if (ok == null) return;
+    try {
+      final n = await _lab.approvePlans(ok.$1 == 0 ? mine : all, newRev: ok.$2);
+      if (!mounted) return;
+      setState(() {});
+      showAppInfo('$n ${n == 1 ? 'piano approvato' : 'piani approvati'}');
     } catch (e) {
       showAppError('Approvazione non riuscita: $e');
     }
@@ -747,6 +779,15 @@ class _LabTabState extends State<LabTab>
                 ],
               ),
             ),
+            if (_canEdit && piani.values.any((p) => p.bozza)) ...[
+              const SizedBox(width: 10),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: kAccent),
+                onPressed: () => _approveAll(selType),
+                icon: const Icon(Icons.verified_outlined, size: 17),
+                label: const Text('Approva bozze'),
+              ),
+            ],
             const SizedBox(width: 10),
             OutlinedButton.icon(
               onPressed: () => _printManual(selType, piani, itemsMap),

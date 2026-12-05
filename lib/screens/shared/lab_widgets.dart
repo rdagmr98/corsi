@@ -646,6 +646,8 @@ Future<LabPlan?> showLabPlanEditorDialog(
     text: '${seed.perPostazione < 1 ? 1 : seed.perPostazione}',
   );
   var bozza = copiedFrom != null ? true : seed.bozza;
+  // Chiesto a ogni modifica: si può correggere senza nuova revisione.
+  var newRev = true;
 
   var itemsMap = LabService().getItemsMap();
   final stepCtrls = <TextEditingController>[
@@ -836,6 +838,22 @@ Future<LabPlan?> showLabPlanEditorDialog(
                     ),
                   ],
                 ),
+                if (initialPlan != null)
+                  CheckboxListTile(
+                    value: newRev,
+                    onChanged: saving ? null : (v) => setDlg(() => newRev = v ?? true),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      'Nuova revisione (rev. ${initialPlan.rev} → ${initialPlan.rev + 1}, data di oggi)',
+                      style: const TextStyle(color: kText, fontSize: 13),
+                    ),
+                    subtitle: const Text(
+                      'Togli la spunta per una correzione che non cambia la revisione',
+                      style: TextStyle(color: kTextDim, fontSize: 12),
+                    ),
+                  ),
                 const SizedBox(height: 12),
                 labFieldLabel('Obiettivo'),
                 TextField(
@@ -1229,6 +1247,7 @@ Future<LabPlan?> showLabPlanEditorDialog(
                           materiali: mats,
                           bozza: bozza,
                         ),
+                        newRev: newRev,
                       );
                       if (ctx.mounted) Navigator.pop(ctx, res);
                     } catch (e) {
@@ -1476,4 +1495,68 @@ class _LabNeedsNotesDialogState extends State<_LabNeedsNotesDialog> {
       ],
     );
   }
+}
+
+
+/// Conferma di approvazione: chiede se alzare la revisione. [scopes] (etichetta,
+/// numero di bozze) = ambito da scegliere; restituisce (indice ambito, nuova
+/// revisione) o null se annullato.
+Future<(int, bool)?> askLabApproval(
+  BuildContext context, {
+  required String title,
+  String? message,
+  List<(String, int)> scopes = const [],
+}) {
+  var scope = 0;
+  var newRev = true;
+  return showDialog<(int, bool)>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: wideDialogW(ctx, 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (message != null)
+                Text(message, style: const TextStyle(color: kTextDim, fontSize: 13)),
+              for (final (i, (label, n)) in scopes.indexed)
+                RadioListTile<int>(
+                  value: i,
+                  groupValue: scope,
+                  onChanged: n == 0 ? null : (v) => setDlg(() => scope = v ?? 0),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text('$label ($n ${n == 1 ? 'bozza' : 'bozze'})',
+                      style: const TextStyle(color: kText, fontSize: 13)),
+                ),
+              CheckboxListTile(
+                value: newRev,
+                onChanged: (v) => setDlg(() => newRev = v ?? true),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('Alza la revisione (data di oggi)',
+                    style: TextStyle(color: kText, fontSize: 13)),
+                subtitle: const Text(
+                    'Togli la spunta per approvare senza cambiare revisione',
+                    style: TextStyle(color: kTextDim, fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: kAccent),
+            onPressed: () => Navigator.pop(ctx, (scope, newRev)),
+            icon: const Icon(Icons.verified_outlined, size: 16),
+            label: const Text('Approva'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
