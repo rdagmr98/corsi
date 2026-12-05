@@ -129,11 +129,22 @@ class LabCourseNeed {
 class LabService {
   LabService({
     Future<void> Function(bool Function(Map<String, dynamic> doc) edit)? editDoc,
-  }) : _editDoc = editDoc;
+    Map<String, dynamic> Function()? readDoc,
+    List<CourseTypeInfo> Function()? readCourseTypes,
+  })  : _editDoc = editDoc,
+        _readDoc = readDoc,
+        _readCourseTypes = readCourseTypes;
 
   final _db = GhDbService();
   final Future<void> Function(bool Function(Map<String, dynamic> doc) edit)?
       _editDoc;
+  final Map<String, dynamic> Function()? _readDoc;
+  final List<CourseTypeInfo> Function()? _readCourseTypes;
+
+  Map<String, dynamic> get _doc => _readDoc != null ? _readDoc() : _db.laboratorio;
+
+  List<CourseTypeInfo> get _courseTypes =>
+      _readCourseTypes != null ? _readCourseTypes() : ReferenceService().getCourseTypes();
 
   Future<void> _editLaboratorio(bool Function(Map<String, dynamic> doc) edit) =>
       (_editDoc ?? _db.editLaboratorio)(edit);
@@ -150,7 +161,7 @@ class LabService {
   }
 
   List<LabItem> getItems() {
-    final raw = _db.laboratorio['items'] as List? ?? const [];
+    final raw = _doc['items'] as List? ?? const [];
     final list = [
       for (final r in raw)
         if (r is Map) LabItem.fromJson(Map<String, dynamic>.from(r)),
@@ -162,7 +173,7 @@ class LabService {
   Map<String, LabItem> getItemsMap() => {for (final i in getItems()) i.id: i};
 
   Map<String, LabPlan> getPiani() {
-    final raw = _db.laboratorio['piani'] as Map? ?? const {};
+    final raw = _doc['piani'] as Map? ?? const {};
     return {
       for (final e in raw.entries)
         if (e.value is Map)
@@ -172,9 +183,10 @@ class LabService {
 
   LabPlan? getPlan(int taskId) => getPiani()['$taskId'];
 
-  Map<String, int> itemUsageCounts() {
+  Map<String, int> itemUsageCounts({bool includeDrafts = true}) {
     final counts = <String, int>{};
     for (final p in getPiani().values) {
+      if (!includeDrafts && p.bozza) continue;
       final usedInPlan = {for (final m in p.materiali) m.item};
       for (final id in usedInPlan) {
         counts[id] = (counts[id] ?? 0) + 1;
@@ -183,9 +195,11 @@ class LabService {
     return counts;
   }
 
-  int planCountForItem(String itemId) => itemUsageCounts()[itemId] ?? 0;
+  int planCountForItem(String itemId, {bool includeDrafts = true}) =>
+      itemUsageCounts(includeDrafts: includeDrafts)[itemId] ?? 0;
 
-  bool isItemInUse(String itemId) => planCountForItem(itemId) > 0;
+  bool isItemInUse(String itemId, {bool includeDrafts = true}) =>
+      planCountForItem(itemId, includeDrafts: includeDrafts) > 0;
 
   LabTaskRef? findTaskById(int taskId, [CourseTypeInfo? preferredType]) {
     if (preferredType != null) {
@@ -204,7 +218,7 @@ class LabService {
         }
       }
     }
-    for (final ct in ReferenceService().getCourseTypes()) {
+    for (final ct in _courseTypes) {
       for (final m in ct.modules) {
         for (final s in m.submodules) {
           for (final t in s.practicalTasks) {
@@ -223,10 +237,42 @@ class LabService {
     return null;
   }
 
-  List<LabTaskRef> tasksUsingItem(String itemId) {
+  /// Mappa itemId → elenco dei task (con eventuale stato del piano) che lo usano.
+  Map<String, List<({LabTaskRef ref, LabPlan plan})>> itemUsagesByItem({
+    bool includeDrafts = true,
+  }) {
+    final piani = getPiani();
+    final out = <String, List<({LabTaskRef ref, LabPlan plan})>>{};
+    final seen = <int>{};
+    for (final ct in _courseTypes) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            if (!seen.add(t.id)) continue;
+            final plan = piani['${t.id}'];
+            if (plan == null || (!includeDrafts && plan.bozza)) continue;
+            final ref = LabTaskRef(
+              courseType: ct,
+              module: m,
+              submodule: s,
+              task: t,
+            );
+            final usedIds = {for (final mat in plan.materiali) mat.item};
+            for (final id in usedIds) {
+              out.putIfAbsent(id, () => []).add((ref: ref, plan: plan));
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  List<LabTaskRef> tasksUsingItem(String itemId, {bool includeDrafts = true}) {
     final piani = getPiani();
     final matchingIds = <int>{};
     for (final e in piani.entries) {
+      if (!includeDrafts && e.value.bozza) continue;
       if (e.value.materiali.any((m) => m.item == itemId)) {
         final tid = int.tryParse(e.key);
         if (tid != null) matchingIds.add(tid);
@@ -235,7 +281,7 @@ class LabService {
     if (matchingIds.isEmpty) return const [];
     final out = <LabTaskRef>[];
     final seen = <int>{};
-    for (final ct in ReferenceService().getCourseTypes()) {
+    for (final ct in _courseTypes) {
       for (final m in ct.modules) {
         for (final s in m.submodules) {
           for (final t in s.practicalTasks) {
@@ -254,16 +300,20 @@ class LabService {
     return out;
   }
 
-  List<({LabTaskRef ref, LabPlan plan})> allPlannedTasks() {
+  List<({LabTaskRef ref, LabPlan plan})> allPlannedTasks({
+    bool includeDrafts = true,
+  }) {
     final piani = getPiani();
     final out = <({LabTaskRef ref, LabPlan plan})>[];
     final seen = <int>{};
-    for (final ct in ReferenceService().getCourseTypes()) {
+    for (final ct in _courseTypes) {
       for (final m in ct.modules) {
         for (final s in m.submodules) {
           for (final t in s.practicalTasks) {
             final plan = piani['${t.id}'];
-            if (plan != null && seen.add(t.id)) {
+            if (plan != null &&
+                (includeDrafts || !plan.bozza) &&
+                seen.add(t.id)) {
               out.add((
                 ref: LabTaskRef(
                   courseType: ct,
@@ -281,29 +331,72 @@ class LabService {
     return out;
   }
 
-  Future<LabItem> saveItem(LabItem item) async {
-    late LabItem saved;
-    await _db.editLaboratorio((doc) {
-      final items = [
+  Future<LabItem> saveItem(LabItem item) async =>
+      (await saveItems([item])).single;
+
+  /// Salva più dotazioni in un'unica chiamata `_editLaboratorio`, facendo
+  /// merge per `id` (aggiorna le esistenti, aggiunge le nuove) ed eliminando
+  /// eventuali voci in [deleteIds].
+  Future<List<LabItem>> saveItems(
+    List<LabItem> items, {
+    Iterable<String> deleteIds = const [],
+  }) async {
+    final toDelete = {
+      for (final id in deleteIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+    final normalized = [
+      for (final it in items)
+        it.copyWith(id: it.id.trim().isEmpty ? newUuid() : it.id.trim()),
+    ];
+    if (normalized.isEmpty && toDelete.isEmpty) return const [];
+
+    await _editLaboratorio((doc) {
+      final piani = doc['piani'] as Map? ?? const {};
+      for (final delId in toDelete) {
+        var usedIn = 0;
+        for (final v in piani.values) {
+          if (v is! Map) continue;
+          final mats = v['materiali'] as List? ?? const [];
+          if (mats.any((m) => m is Map && m['item'] == delId)) {
+            usedIn++;
+          }
+        }
+        if (usedIn > 0) {
+          throw StateError(
+            'Impossibile eliminare: articolo usato in $usedIn ${usedIn == 1 ? 'piano' : 'piani'}.',
+          );
+        }
+      }
+
+      final existing = [
         for (final r in doc['items'] as List? ?? const [])
           if (r is Map) Map<String, dynamic>.from(r),
       ];
-      final id = item.id.trim().isEmpty ? newUuid() : item.id.trim();
-      saved = item.copyWith(id: id);
-      final idx = items.indexWhere((e) => e['id'] == id);
-      if (idx >= 0) {
-        items[idx] = saved.toJson();
-      } else {
-        items.add(saved.toJson());
+      final beforeLen = existing.length;
+      if (toDelete.isNotEmpty) {
+        existing.removeWhere((e) => toDelete.contains(e['id']));
       }
-      doc['items'] = items;
+      var changed = existing.length != beforeLen;
+      for (final next in normalized) {
+        final idx = existing.indexWhere((e) => e['id'] == next.id);
+        final json = next.toJson();
+        if (idx >= 0) {
+          existing[idx] = json;
+        } else {
+          existing.add(json);
+        }
+        changed = true;
+      }
+      if (!changed) return false;
+      doc['items'] = existing;
       return true;
     });
-    return saved;
+    return normalized;
   }
 
   Future<void> deleteItem(String itemId) async {
-    await _db.editLaboratorio((doc) {
+    await _editLaboratorio((doc) {
       final piani = doc['piani'] as Map? ?? const {};
       var usedIn = 0;
       for (final v in piani.values) {
@@ -373,7 +466,7 @@ class LabService {
   Future<int> approvePlans(Iterable<int> taskIds, {required bool newRev}) async {
     var n = 0;
     final ids = {for (final id in taskIds) '$id'};
-    await _db.editLaboratorio((doc) {
+    await _editLaboratorio((doc) {
       n = 0;
       final piani = Map<String, dynamic>.from(doc['piani'] as Map? ?? const {});
       for (final k in ids) {
@@ -516,6 +609,7 @@ class LabService {
     required CourseTypeInfo? courseType,
     required List<LabItem> items,
     required Map<String, LabPlan> piani,
+    bool includeDrafts = true,
   }) {
     final n = course.attendeeIds.length;
     final itemsMap = {for (final i in items) i.id: i};
@@ -556,7 +650,11 @@ class LabService {
             submodule: s,
             task: t,
           );
-          final plan = piani['${t.id}'];
+          final rawPlan = piani['${t.id}'];
+          final plan =
+              (rawPlan != null && !includeDrafts && rawPlan.bozza)
+                  ? null
+                  : rawPlan;
           if (plan == null) {
             missingPlanTasks.add(taskRef);
             continue;
@@ -658,7 +756,7 @@ class LabService {
     );
   }
 
-  LabCourseNeed courseNeed(Course course) {
+  LabCourseNeed courseNeed(Course course, {bool includeDrafts = true}) {
     final effectiveType = ReferenceService().getEffectiveCourseType(
       course.courseTypeId,
       course.extensionTypeId,
@@ -669,6 +767,7 @@ class LabService {
       courseType: effectiveType,
       items: getItems(),
       piani: getPiani(),
+      includeDrafts: includeDrafts,
     );
   }
 }

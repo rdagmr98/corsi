@@ -84,7 +84,6 @@ Future<LabItem?> showLabItemDialog(
   final giacCtrl = TextEditingController(
     text: existing == null ? '0' : fmtLabNum(existing.giacenza),
   );
-  final ubicCtrl = TextEditingController(text: existing?.ubicazione ?? '');
   final noteCtrl = TextEditingController(text: existing?.note ?? '');
   var cat = existing?.categoria ?? LabCategory.attrezzo;
   var saving = false;
@@ -207,17 +206,6 @@ Future<LabItem?> showLabItemDialog(
                   ],
                 ),
                 const SizedBox(height: 12),
-                labFieldLabel('Ubicazione'),
-                TextField(
-                  controller: ubicCtrl,
-                  enabled: !saving,
-                  style: const TextStyle(color: kText, fontSize: 13),
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: 'es. Lab. meccanico, armadio 3',
-                  ),
-                ),
-                const SizedBox(height: 12),
                 labFieldLabel('Note'),
                 TextField(
                   controller: noteCtrl,
@@ -274,7 +262,7 @@ Future<LabItem?> showLabItemDialog(
                           categoria: cat,
                           unita: unita,
                           giacenza: giac,
-                          ubicazione: ubicCtrl.text.trim(),
+                          ubicazione: existing?.ubicazione ?? '',
                           note: noteCtrl.text.trim(),
                         ),
                       );
@@ -299,7 +287,6 @@ Future<LabItem?> showLabItemDialog(
   nomeCtrl.dispose();
   unitaCtrl.dispose();
   giacCtrl.dispose();
-  ubicCtrl.dispose();
   noteCtrl.dispose();
   return result;
 }
@@ -323,7 +310,6 @@ Future<LabItem?> showPickLabItemDialog(
             if ((catFilter == null || it.categoria == catFilter) &&
                 (q.isEmpty ||
                     it.nome.toLowerCase().contains(q) ||
-                    it.ubicazione.toLowerCase().contains(q) ||
                     it.note.toLowerCase().contains(q)))
               it,
         ];
@@ -364,7 +350,7 @@ Future<LabItem?> showPickLabItemDialog(
                   style: const TextStyle(color: kText, fontSize: 13),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: 'Nome, ubicazione o note…',
+                    hintText: 'Nome o note…',
                     prefixIcon: const Icon(Icons.search, size: 18),
                     suffixIcon: searchCtrl.text.isEmpty
                         ? null
@@ -437,8 +423,6 @@ Future<LabItem?> showPickLabItemDialog(
                                     child: Text(
                                       [
                                         'Giacenza: ${fmtLabNum(it.giacenza)} ${it.unita}',
-                                        if (it.ubicazione.isNotEmpty)
-                                          it.ubicazione,
                                         if (usedHere) 'già presente nel piano',
                                       ].join(' · '),
                                       overflow: TextOverflow.ellipsis,
@@ -1201,8 +1185,6 @@ class _LabPlanEditorDialogState extends State<_LabPlanEditorDialog> {
                                   [
                                     'Unità: ${matDrafts[i].item.unita}',
                                     'Giacenza: ${fmtLabNum(matDrafts[i].item.giacenza)}',
-                                    if (matDrafts[i].item.ubicazione.isNotEmpty)
-                                      matDrafts[i].item.ubicazione,
                                   ].join(' · '),
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
@@ -1762,6 +1744,7 @@ class LabModuleAccordionList extends StatefulWidget {
     required this.searching,
     required this.ellipsis,
     required this.onOpenTask,
+    this.showStatus = true,
     this.selectedTaskId,
     this.padding = EdgeInsets.zero,
     this.physics,
@@ -1772,6 +1755,7 @@ class LabModuleAccordionList extends StatefulWidget {
   final bool searching;
   final bool ellipsis;
   final ValueChanged<LabTaskRef> onOpenTask;
+  final bool showStatus;
   final int? selectedTaskId;
   final EdgeInsetsGeometry padding;
   final ScrollPhysics? physics;
@@ -1835,8 +1819,10 @@ class _LabModuleAccordionListState extends State<LabModuleAccordionList> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                labTaskGroupStatusBadge(g),
+                if (widget.showStatus) ...[
+                  const SizedBox(width: 8),
+                  labTaskGroupStatusBadge(g),
+                ],
               ],
             ),
             const SizedBox(height: 3),
@@ -1876,7 +1862,7 @@ class _LabModuleAccordionListState extends State<LabModuleAccordionList> {
                     final isSel = widget.selectedTaskId == v.ref.task.id;
                     final code = v.ref.courseType?.code ?? '';
                     return ActionChip(
-                      avatar: _chipIcon(v.plan),
+                      avatar: widget.showStatus ? _chipIcon(v.plan) : null,
                       label: Text(code),
                       labelStyle: TextStyle(
                         fontSize: 12,

@@ -1410,7 +1410,6 @@ class PdfExportService {
           '${i + 1}',
           missing[i].item.nome,
           missing[i].item.categoria.label,
-          missing[i].item.ubicazione,
           '${fmtLabNum(missing[i].fabbisogno)} ${missing[i].item.unita}',
           '${fmtLabNum(missing[i].giacenza)} ${missing[i].item.unita}',
           '${fmtLabNum(missing[i].mancanza)} ${missing[i].item.unita}',
@@ -1442,9 +1441,9 @@ class PdfExportService {
         ], [2.5, 2.0, 1.0]),
         _bar('Materiali da approvvigionare (solo mancanze)'),
         _formTable(
-          ['N.', 'Articolo', 'Categoria', 'Ubicazione', 'Fabbisogno', 'Giacenza', 'Mancanza'],
+          ['N.', 'Articolo', 'Categoria', 'Fabbisogno', 'Giacenza', 'Mancanza'],
           rows,
-          [0.45, 2.8, 1.15, 1.8, 0.95, 0.95, 0.95],
+          [0.45, 4.2, 1.25, 0.95, 0.95, 0.95],
         ),
         if (missing.isEmpty)
           pw.Padding(
@@ -2423,8 +2422,9 @@ class PdfExportService {
     final stationsStr = need.minStations != need.maxStations
         ? '${need.typicalStations} tipiche (da ${need.minStations} a ${need.maxStations} nei task, ${need.typicalPerPostazione}/post.)'
         : '${need.typicalStations} (${need.typicalPerPostazione} freq./post.)';
-    final coverageStr =
-        '${need.plannedTasksCount}/${need.totalTasksCount} task con piano (${need.draftPlansCount} in bozza)';
+    final coverageStr = need.draftPlansCount > 0
+        ? '${need.plannedTasksCount}/${need.totalTasksCount} task con piano (${need.draftPlansCount} in bozza)'
+        : '${need.plannedTasksCount}/${need.totalTasksCount} task con piano';
 
     pw.Widget numCell(String text, {bool bold = false, PdfColor? fill, PdfColor? color}) =>
         pw.Container(
@@ -2585,7 +2585,7 @@ class PdfExportService {
                   maxWidth: reportWidth,
                   bodyHeight: bodyH,
                   buildHead: () =>
-                      _bar('${cat.pluralLabel} (${catItems.length})'),
+                      _bar('${cat.groupLabel} (${catItems.length})'),
                   rowCount: catItems.length,
                   buildEmpty: () => _labEmptyNote(
                       'Nessuna voce prevista per questa categoria.'),
@@ -2600,7 +2600,6 @@ class PdfExportService {
                       _cell('Giacenza', bold: true, size: 7.5, center: true),
                       _cell('Mancanza', bold: true, size: 7.5, center: true),
                       _cell('Task che lo usano', bold: true, size: 7.5),
-                      _cell('Ubicazione', bold: true, size: 7.5),
                     ],
                   ),
                   buildRow: (i) {
@@ -2608,9 +2607,6 @@ class PdfExportService {
                     final taskIds = [
                       for (final u in r.usages) '${u.taskRef.task.programTaskId}',
                     ].join(', ');
-                    final ubic = r.item.ubicazione.trim().isEmpty
-                        ? '-'
-                        : r.item.ubicazione.trim();
                     final missing = r.isMissing;
                     return pw.TableRow(
                       decoration: i.isOdd
@@ -2630,7 +2626,6 @@ class PdfExportService {
                           color: missing ? PdfColors.red900 : null,
                         ),
                         _cell(taskIds.isEmpty ? '-' : taskIds, size: 8),
-                        _cell(ubic, size: 8),
                       ],
                     );
                   },
@@ -2642,13 +2637,12 @@ class PdfExportService {
                     verticalInside: _line,
                   ),
                   columnWidths: const {
-                    0: pw.FlexColumnWidth(2.5),
-                    1: pw.FixedColumnWidth(34),
-                    2: pw.FixedColumnWidth(54),
-                    3: pw.FixedColumnWidth(48),
-                    4: pw.FixedColumnWidth(52),
-                    5: pw.FlexColumnWidth(1.5),
-                    6: pw.FlexColumnWidth(1.5),
+                    0: pw.FlexColumnWidth(3.4),
+                    1: pw.FixedColumnWidth(36),
+                    2: pw.FixedColumnWidth(56),
+                    3: pw.FixedColumnWidth(50),
+                    4: pw.FixedColumnWidth(54),
+                    5: pw.FlexColumnWidth(1.8),
                   },
                 );
               }(),

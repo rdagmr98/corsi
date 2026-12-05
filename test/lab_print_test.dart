@@ -324,6 +324,29 @@ void main() {
     expect(String.fromCharCodes(needsReportBytes.take(5)), '%PDF-');
     expect(needsReportBytes.length, greaterThan(2000));
 
+    // Fabbisogno e approvvigionamento lato direttore (includeDrafts: false, senza colonna Ubicazione)
+    final directorNeed = LabService.computeCourseNeed(
+      course: course,
+      courseType: courseType,
+      items: items,
+      piani: piani,
+      includeDrafts: false,
+    );
+    expect(directorNeed.plannedTasksCount, 1);
+    expect(directorNeed.draftPlansCount, 0);
+    final directorReportBytes = await PdfExportService.labNeedsReportPdf(
+      directorNeed,
+      date: now,
+    );
+    expect(String.fromCharCodes(directorReportBytes.take(5)), '%PDF-');
+    expect(directorReportBytes.length, greaterThan(2000));
+    final procurementBytes = await PdfExportService.labProcurementPdf(
+      directorNeed,
+      date: now,
+    );
+    expect(String.fromCharCodes(procurementBytes.take(5)), '%PDF-');
+    expect(procurementBytes.length, greaterThan(1000));
+
     final longNeed = LabService.computeCourseNeed(
       course: course,
       courseType: courseType,

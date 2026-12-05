@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../models/lab_models.dart';
+import '../../models/reference_models.dart';
 import '../../services/gh_db_service.dart';
 import '../../services/lab_service.dart';
 import '../../services/pdf_export_service.dart';
@@ -18,26 +19,32 @@ class InstructorLabScreen extends StatefulWidget {
     super.key,
     required this.instructorId,
     this.onReload,
+    this.labService,
+    this.courseTypes,
   });
 
   final String instructorId;
   final Future<void> Function()? onReload;
+  final LabService? labService;
+  final List<CourseTypeInfo>? courseTypes;
 
   @override
   State<InstructorLabScreen> createState() => _InstructorLabScreenState();
 }
 
 class _InstructorLabScreenState extends State<InstructorLabScreen> {
-  final _lab = LabService();
+  final _defaultLab = LabService();
+  LabService get _lab => widget.labService ?? _defaultLab;
   final _ref = ReferenceService();
   final _schedule = ScheduleService();
+
+  List<CourseTypeInfo> get _types => widget.courseTypes ?? _ref.getCourseTypes();
 
   final _searchCtrl = TextEditingController();
   // Come «Le mie» del Materiale: di default solo i task che l'istruttore è
   // abilitato AMC a insegnare in pratica.
   late bool _onlyMine = _hasMine();
   String? _selectedTypeId;
-  bool _onlyWithPlan = false;
 
   @override
   void dispose() {
@@ -49,7 +56,7 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
       .qualifiedInstructorIds(code, 'pratica')
       .contains(widget.instructorId);
 
-  bool _hasMine() => _ref.getCourseTypes().any((t) => t.modules.any(
+  bool _hasMine() => _types.any((t) => t.modules.any(
       (m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty && _mine(s.code))));
 
   Future<void> _reload() async {
@@ -63,8 +70,11 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final types = _ref.getCourseTypes();
-    final piani = _lab.getPiani();
+    final types = _types;
+    final visiblePiani = {
+      for (final e in _lab.getPiani().entries)
+        if (!e.value.bozza) e.key: e.value,
+    };
     final selType = types.where((t) => t.id == _selectedTypeId).firstOrNull;
     final activeTypes = selType != null ? [selType] : types;
 
@@ -73,10 +83,10 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
 
     final groups = LabService.groupTasksByModule(
       activeTypes,
-      piani,
+      visiblePiani,
       where: (ref, plan) {
+        if (plan == null || plan.bozza) return false;
         if (_onlyMine && !_mine(ref.submodule.code)) return false;
-        if (_onlyWithPlan && plan == null) return false;
         if (q.isNotEmpty) {
           final hay = [
             'task ${ref.task.programTaskId}',
@@ -134,21 +144,10 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FilterChip(
-                  label: const Text('Le mie'),
-                  selected: _onlyMine,
-                  onSelected: (v) => setState(() => _onlyMine = v),
-                ),
-                FilterChip(
-                  label: const Text('Solo con piano'),
-                  selected: _onlyWithPlan,
-                  onSelected: (v) => setState(() => _onlyWithPlan = v),
-                ),
-              ],
+            child: FilterChip(
+              label: const Text('Le mie'),
+              selected: _onlyMine,
+              onSelected: (v) => setState(() => _onlyMine = v),
             ),
           ),
         ),
@@ -171,10 +170,10 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
                   )
                 : LabModuleAccordionList(
                     groups: groups,
-                    filterKey:
-                        '$searching/$_selectedTypeId/$_onlyMine/$_onlyWithPlan',
+                    filterKey: '$searching/$_selectedTypeId/$_onlyMine',
                     searching: searching,
                     ellipsis: false,
+                    showStatus: false,
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                     physics: const AlwaysScrollableScrollPhysics(),
                     onOpenTask: (ref) =>
@@ -190,9 +189,14 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
 /// Scheda a schermo intero di un task pratico con sicurezza in alto, checklist
 /// materiali e passi grandi spuntabili in locale (non salvati).
 class InstructorLabTaskScreen extends StatefulWidget {
-  const InstructorLabTaskScreen({super.key, required this.taskId});
+  const InstructorLabTaskScreen({
+    super.key,
+    required this.taskId,
+    this.labService,
+  });
 
   final int taskId;
+  final LabService? labService;
 
   @override
   State<InstructorLabTaskScreen> createState() =>
@@ -200,7 +204,8 @@ class InstructorLabTaskScreen extends StatefulWidget {
 }
 
 class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
-  final _lab = LabService();
+  final _defaultLab = LabService();
+  LabService get _lab => widget.labService ?? _defaultLab;
   final Set<int> _checkedMaterials = {};
   final Set<int> _checkedSteps = {};
 
@@ -236,7 +241,8 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
       );
     }
 
-    final plan = _lab.getPlan(widget.taskId);
+    final rawPlan = _lab.getPlan(widget.taskId);
+    final plan = (rawPlan != null && !rawPlan.bozza) ? rawPlan : null;
     final itemsMap = _lab.getItemsMap();
     final t = taskRef.task;
     final m = taskRef.module;
@@ -256,29 +262,20 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        moduleDot(m.number),
-                        Text(
-                          'M${m.displayCode} · ${s.code} ${s.name}',
-                          style: TextStyle(
-                            color: moduleColor(m.number),
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
+                  moduleDot(m.number),
+                  Text(
+                    'M${m.displayCode} · ${s.code} ${s.name}',
+                    style: TextStyle(
+                      color: moduleColor(m.number),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  labStatusBadge(plan),
                 ],
               ),
               const SizedBox(height: 8),
@@ -343,7 +340,7 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
               border: Border.all(color: kBorder),
             ),
             child: const Text(
-              'Nessun piano di laboratorio ancora inserito per questo task.',
+              'Piano non ancora disponibile',
               style: TextStyle(color: kTextDim, fontSize: 14),
             ),
           )
@@ -534,15 +531,6 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
                                         if (item != null)
                                           Text(
                                             item.categoria.label,
-                                            style: const TextStyle(
-                                              color: kTextDim,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        if (item != null &&
-                                            item.ubicazione.isNotEmpty)
-                                          Text(
-                                            item.ubicazione,
                                             style: const TextStyle(
                                               color: kTextDim,
                                               fontSize: 12,

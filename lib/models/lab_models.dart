@@ -13,6 +13,11 @@ enum LabCategory {
 
   bool get isReusable => !isConsumable;
 
+  String get groupLabel => switch (this) {
+        LabCategory.componente => 'Componenti, mockup e simulacri',
+        _ => pluralLabel,
+      };
+
   static LabCategory fromString(String? s) => switch (s) {
         'strumento' => LabCategory.strumento,
         'componente' => LabCategory.componente,

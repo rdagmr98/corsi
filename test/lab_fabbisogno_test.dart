@@ -2,12 +2,14 @@ import 'package:corsi/models/course_models.dart';
 import 'package:corsi/models/lab_models.dart';
 import 'package:corsi/models/reference_models.dart';
 import 'package:corsi/models/schedule_models.dart';
+import 'package:corsi/models/user_models.dart';
 import 'package:corsi/screens/instructor/instructor_lab_screen.dart';
 import 'package:corsi/screens/shared/lab_tab.dart';
 import 'package:corsi/screens/shared/lab_widgets.dart';
 import 'package:corsi/services/gh_db_service.dart';
 import 'package:corsi/services/lab_service.dart';
 import 'package:corsi/services/pdf_export_service.dart';
+import 'package:corsi/theme.dart';
 import 'package:corsi/widgets/lesson_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -772,5 +774,587 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('TB1'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  test('LabService.saveItems salva più voci con merge per id in una chiamata',
+      () async {
+    final doc = <String, dynamic>{
+      'items': <dynamic>[
+        const LabItem(
+          id: 'it-1',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 3,
+          ubicazione: 'Cassetto 1',
+          note: 'Nota originale',
+        ).toJson(),
+        const LabItem(
+          id: 'it-2',
+          nome: 'Rivetti MS',
+          categoria: LabCategory.consumabile,
+          unita: 'pz',
+          giacenza: 100,
+        ).toJson(),
+        const LabItem(
+          id: 'it-3',
+          nome: 'Calibro',
+          categoria: LabCategory.strumento,
+          unita: 'pz',
+          giacenza: 4,
+        ).toJson(),
+        const LabItem(
+          id: 'it-del',
+          nome: 'Voce obsoleta',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 1,
+        ).toJson(),
+      ],
+      'piani': <String, dynamic>{
+        '101': const LabPlan(
+          materiali: [LabMaterial(item: 'it-1', qta: 1)],
+          bozza: false,
+        ).toJson(),
+      },
+    };
+    var editCalls = 0;
+    final svc = LabService(
+      readDoc: () => doc,
+      editDoc: (edit) async {
+        editCalls++;
+        edit(doc);
+      },
+    );
+
+    final saved = await svc.saveItems(
+      [
+        const LabItem(
+          id: 'it-1',
+          nome: 'Pinza frenafili aggiornata',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 8,
+          ubicazione: 'Cassetto 1',
+          note: 'Nota originale',
+        ),
+        const LabItem(
+          id: 'it-2',
+          nome: 'Rivetti MS',
+          categoria: LabCategory.consumabile,
+          unita: 'conf',
+          giacenza: 250,
+        ),
+        const LabItem(
+          id: '',
+          nome: 'Chiave dinamometrica',
+          categoria: LabCategory.strumento,
+          unita: 'pz',
+          giacenza: 2.5,
+        ),
+      ],
+      deleteIds: const ['it-del'],
+    );
+
+    expect(editCalls, 1);
+    expect(saved.length, 3);
+    expect(saved[2].id, isNotEmpty);
+
+    final all = svc.getItems();
+    expect(all.map((i) => i.id).toSet(), {'it-1', 'it-2', 'it-3', saved[2].id});
+    final byId = {for (final i in all) i.id: i};
+    expect(byId['it-1']!.nome, 'Pinza frenafili aggiornata');
+    expect(byId['it-1']!.giacenza, 8);
+    expect(byId['it-1']!.ubicazione, 'Cassetto 1');
+    expect(byId['it-2']!.unita, 'conf');
+    expect(byId['it-2']!.giacenza, 250);
+    // Voce non toccata preservata dal merge per id
+    expect(byId['it-3']!.giacenza, 4);
+    expect(byId['it-del'], isNull);
+
+    // Eliminazione bloccata se usata in un piano
+    expect(
+      () => svc.saveItems(const [], deleteIds: const ['it-1']),
+      throwsStateError,
+    );
+  });
+
+  test('bozze escluse per non-TM in computeCourseNeed e usage counts', () {
+    final course = makeCourse(6);
+    final ct = makeCourseType();
+    const items = [
+      LabItem(id: 'a1', nome: 'Pinza', categoria: LabCategory.attrezzo, giacenza: 1),
+      LabItem(id: 'c1', nome: 'Rivetti', categoria: LabCategory.consumabile, giacenza: 10),
+    ];
+    const piani = {
+      '101': LabPlan(
+        perPostazione: 2,
+        materiali: [LabMaterial(item: 'a1', qta: 1)],
+        bozza: false,
+      ),
+      '102': LabPlan(
+        perPostazione: 2,
+        materiali: [LabMaterial(item: 'c1', qta: 5)],
+        bozza: true,
+      ),
+    };
+    final need = LabService.computeCourseNeed(
+      course: course,
+      courseType: ct,
+      items: items,
+      piani: piani,
+      includeDrafts: false,
+    );
+    expect(need.plannedTasksCount, 1);
+    expect(need.draftPlansCount, 0);
+    expect(need.missingPlanTasks.map((t) => t.task.id), contains(102));
+    expect(need.items.map((i) => i.item.id).toList(), ['a1']);
+
+    final svc = LabService(
+      readDoc: () => {
+        'items': [for (final i in items) i.toJson()],
+        'piani': {for (final e in piani.entries) e.key: e.value.toJson()},
+      },
+      readCourseTypes: () => [ct],
+    );
+    expect(svc.itemUsageCounts(includeDrafts: true), {'a1': 1, 'c1': 1});
+    expect(svc.itemUsageCounts(includeDrafts: false), {'a1': 1});
+    expect(svc.tasksUsingItem('c1', includeDrafts: false), isEmpty);
+  });
+
+  testWidgets('bozze invisibili a istruttore/frequentatore e scheda task',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ct = makeCourseType();
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-1',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          ubicazione: 'Armadio nascosto',
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          obiettivo: 'Obiettivo pubblico',
+          sicurezza: 'Occhiali obbligatori',
+          passi: ['Passo approvato 1'],
+          materiali: [LabMaterial(item: 'it-1', qta: 1)],
+          bozza: false,
+        ).toJson(),
+        '102': const LabPlan(
+          obiettivo: 'Obiettivo segreto in bozza',
+          sicurezza: 'Sicurezza segreta in bozza',
+          passi: ['Passo segreto in bozza'],
+          materiali: [LabMaterial(item: 'it-1', qta: 1)],
+          bozza: true,
+        ).toJson(),
+      },
+    };
+    final svc = LabService(
+      readDoc: () => doc,
+      readCourseTypes: () => [ct],
+    );
+
+    // 1) Lista istruttore: niente "Solo con piano", niente bozze, niente badge stato
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InstructorLabScreen(
+            instructorId: 'i1',
+            labService: svc,
+            courseTypes: [ct],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Le mie'), findsOneWidget);
+    expect(find.text('Solo con piano'), findsNothing);
+    expect(find.text('Approvato'), findsNothing);
+    expect(find.text('Bozza'), findsNothing);
+
+    await tester.tap(find.text('M7 Maintenance Practices'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rivettatura lamiera'), findsOneWidget);
+    expect(find.text('Rimozione rivetti'), findsNothing);
+    expect(find.text('Controllo senza piano'), findsNothing);
+
+    // 2) Scheda task in bozza: "Piano non ancora disponibile", niente contenuto bozza
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InstructorLabTaskScreen(taskId: 102, labService: svc),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Piano non ancora disponibile'), findsOneWidget);
+    expect(find.text('Obiettivo segreto in bozza'), findsNothing);
+    expect(find.text('Sicurezza segreta in bozza'), findsNothing);
+    expect(find.text('Passo segreto in bozza'), findsNothing);
+    expect(find.text('Bozza'), findsNothing);
+
+    // 3) Scheda task senza piano: "Piano non ancora disponibile"
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InstructorLabTaskScreen(taskId: 104, labService: svc),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Piano non ancora disponibile'), findsOneWidget);
+
+    // 4) Scheda task approvato: mostra contenuto, senza badge "Approvato" né ubicazione
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: InstructorLabTaskScreen(taskId: 101, labService: svc),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Obiettivo pubblico'), findsOneWidget);
+    expect(find.text('Passo approvato 1'), findsOneWidget);
+    expect(find.text('Approvato'), findsNothing);
+    expect(find.text('Armadio nascosto'), findsNothing);
+  });
+
+  testWidgets('Dotazioni modalità modifica: cambia due giacenze e Salva chiama un solo salvataggio',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ct = makeCourseType();
+    final course = makeCourse(6);
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-a',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 3,
+          ubicazione: 'Armadio X',
+        ).toJson(),
+        const LabItem(
+          id: 'it-b',
+          nome: 'Filo frenatura',
+          categoria: LabCategory.consumabile,
+          unita: 'm',
+          giacenza: 10,
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          perPostazione: 2,
+          materiali: [LabMaterial(item: 'it-a', qta: 2)],
+          bozza: false,
+        ).toJson(),
+      },
+    };
+
+    var editCalls = 0;
+    final svc = LabService(
+      readDoc: () => doc,
+      readCourseTypes: () => [ct],
+      editDoc: (edit) async {
+        editCalls++;
+        edit(doc);
+      },
+    );
+
+    final tmUser = AppUser(
+      id: 'tm1',
+      nome: 'Mario',
+      cognome: 'Rossi',
+      role: 'admin_master',
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LabTab(
+            tm: tmUser,
+            labService: svc,
+            courseTypes: [ct],
+            courses: [course],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Passa alla scheda Dotazioni
+    await tester.tap(find.text('Dotazioni'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Attrezzi (1)'), findsOneWidget);
+    expect(find.text('Consumabili (1)'), findsOneWidget);
+    expect(find.text('Ubicazione'), findsNothing);
+    expect(find.text('Armadio X'), findsNothing);
+    expect(find.text('1 piano'), findsOneWidget);
+    expect(find.text('Modifica'), findsOneWidget);
+
+    // Entra in modalità modifica
+    await tester.tap(find.text('Modifica'));
+    await tester.pumpAndSettle();
+    expect(find.text('0 modifiche'), findsOneWidget);
+    expect(find.text('Aggiungi voce'), findsOneWidget);
+
+    // Verifica Salva disabilitato prima di modifiche
+    FilledButton saveBtn() => tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Salva'),
+            matching: find.byWidgetPredicate((w) => w is FilledButton),
+          ),
+        );
+    expect(saveBtn().onPressed, isNull);
+
+    // Trova i due campi giacenza (hintText == '0') in ordine visivo
+    final giacFields = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == '0',
+    );
+    expect(giacFields, findsNWidgets(2));
+
+    await tester.enterText(giacFields.at(0), '12');
+    await tester.pump();
+    // Invio sul primo campo giacenza sposta il focus sulla giacenza sotto
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    final secondField = tester.widget<TextField>(giacFields.at(1));
+    expect(secondField.focusNode!.hasFocus, isTrue);
+
+    await tester.enterText(giacFields.at(1), '7,5');
+    await tester.pump();
+
+    expect(find.text('2 modifiche'), findsOneWidget);
+    expect(saveBtn().onPressed, isNotNull);
+
+    // Salva: una sola chiamata al salvataggio
+    await tester.tap(find.text('Salva'));
+    await tester.pumpAndSettle();
+
+    expect(editCalls, 1);
+    expect(find.text('Modifica'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('7,5'), findsOneWidget);
+  });
+
+  testWidgets('Fabbisogno corso stile tabella e direttore senza bozze',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ct = makeCourseType();
+    final course = makeCourse(6); // 6 freq, 2/post -> 3 postazioni
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-a',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 1,
+          ubicazione: 'Ubicazione nascosta',
+        ).toJson(),
+        const LabItem(
+          id: 'it-b',
+          nome: 'Rivetti bozza',
+          categoria: LabCategory.consumabile,
+          unita: 'pz',
+          giacenza: 0,
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          perPostazione: 2,
+          materiali: [LabMaterial(item: 'it-a', qta: 1)], // fabbisogno 3, manc 2
+          bozza: false,
+        ).toJson(),
+        '102': const LabPlan(
+          perPostazione: 2,
+          materiali: [LabMaterial(item: 'it-b', qta: 4)],
+          bozza: true,
+        ).toJson(),
+      },
+    };
+    final svc = LabService(
+      readDoc: () => doc,
+      readCourseTypes: () => [ct],
+    );
+
+    // Direttore (tm == null)
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LabTab(
+            labService: svc,
+            courseTypes: [ct],
+            courses: [course],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tab 1: niente filtri stato né bozze
+    expect(find.text('Senza piano'), findsNothing);
+    expect(find.text('Bozze'), findsNothing);
+    expect(find.text('Approvati'), findsNothing);
+
+    // Tab 2: direttore senza Modifica
+    await tester.tap(find.text('Dotazioni'));
+    await tester.pumpAndSettle();
+    expect(find.text('Modifica'), findsNothing);
+    expect(find.text('Ubicazione'), findsNothing);
+
+    // Tab 3: Fabbisogno corso
+    await tester.tap(find.text('Fabbisogno corso'));
+    await tester.pumpAndSettle();
+
+    // Raggruppato per categoria, niente Ubicazione, niente articolo della bozza
+    expect(find.text('Attrezzi (1)'), findsOneWidget);
+    expect(find.text('Pinza frenafili'), findsOneWidget);
+    expect(find.text('Rivetti bozza'), findsNothing);
+    expect(find.text('Ubicazione nascosta'), findsNothing);
+
+    // Nome articolo NON rosso, mancanza rosso e grassetto
+    final itemText = tester.widget<Text>(find.text('Pinza frenafili'));
+    expect(itemText.style?.color, kText);
+    final mancText = tester.widget<Text>(find.text('2'));
+    expect(mancText.style?.color, kError);
+    expect(mancText.style?.fontWeight, FontWeight.w700);
+
+    // Clic sulla riga espande e mostra "Task n · nome"
+    await tester.tap(find.text('Pinza frenafili'));
+    await tester.pumpAndSettle();
+    expect(find.text('Task 1 · Rivettatura lamiera'), findsOneWidget);
+  });
+
+  testWidgets('Dotazioni modifica: validazione, Aggiungi voce, elimina bloccata e conferma annulla',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 820);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ct = makeCourseType();
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-used',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 3,
+        ).toJson(),
+        const LabItem(
+          id: 'it-free',
+          nome: 'Cacciavite',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 4,
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          materiali: [LabMaterial(item: 'it-used', qta: 1)],
+          bozza: false,
+        ).toJson(),
+      },
+    };
+    final svc = LabService(
+      readDoc: () => doc,
+      readCourseTypes: () => [ct],
+      editDoc: (edit) async {
+        edit(doc);
+      },
+    );
+    final tmUser = AppUser(
+      id: 'tm1',
+      nome: 'Mario',
+      cognome: 'Rossi',
+      role: 'admin_master',
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LabTab(
+            tm: tmUser,
+            labService: svc,
+            courseTypes: [ct],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Dotazioni'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Modifica'));
+    await tester.pumpAndSettle();
+
+    // Delete icon: it-used è bloccata, it-free è abilitata
+    final deleteIcons = tester.widgetList<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.delete_outline),
+    ).toList();
+    expect(deleteIcons.length, 2);
+    expect(deleteIcons.any((b) => b.onPressed == null), isTrue);
+    expect(deleteIcons.any((b) => b.onPressed != null), isTrue);
+
+    // Aggiungi voce nel gruppo Strumenti -> aggiunge riga vuota con errore nome e Salva disabilitato
+    await tester.tap(find.text('Aggiungi voce'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Strumenti').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Strumenti (1)'), findsOneWidget);
+    expect(find.text('Nome obbligatorio'), findsOneWidget);
+    FilledButton saveBtn() => tester.widget<FilledButton>(
+          find.ancestor(
+            of: find.text('Salva'),
+            matching: find.byWidgetPredicate((w) => w is FilledButton),
+          ),
+        );
+    expect(saveBtn().onPressed, isNull);
+
+    // Compila il nome della nuova voce -> errore sparisce, Salva abilitato
+    final nomeFields = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == 'Nome…',
+    );
+    await tester.enterText(nomeFields.last, 'Micrometro');
+    await tester.pump();
+    expect(find.text('Nome obbligatorio'), findsNothing);
+    expect(saveBtn().onPressed, isNotNull);
+
+    // Svuota unità -> errore cella e Salva disabilitato
+    final unitFields = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == 'pz',
+    );
+    await tester.enterText(unitFields.last, '');
+    await tester.pump();
+    expect(find.text('Unità obbligatoria'), findsOneWidget);
+    expect(saveBtn().onPressed, isNull);
+
+    // Annulla con modifiche non salvate chiede conferma
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+    expect(find.text('Annullare le modifiche?'), findsOneWidget);
+    await tester.tap(find.text('Scarta modifiche'));
+    await tester.pumpAndSettle();
+    expect(find.text('Modifica'), findsOneWidget);
+    expect(find.text('Micrometro'), findsNothing);
   });
 }
