@@ -45,8 +45,9 @@ class _MaterialTabState extends State<MaterialTab> {
   var _same = <String, String>{};
 
   /// Corsi visibili con i file della loro cartella; il TM vede anche i corsi
-  /// ancora senza materiale, per caricarlo.
-  Future<List<(CourseTypeInfo, List<String>)>> _load() async {
+  /// ancora senza materiale, per caricarlo. Parte subito dalla cache locale
+  /// (se presente) e riallinea silenziosamente da GitHub in background.
+  Future<List<(CourseTypeInfo, List<String>)>> _load({bool force = false}) async {
     final visible = widget.attendeeId == null
         ? null
         : {
@@ -57,14 +58,28 @@ class _MaterialTabState extends State<MaterialTab> {
               if (c.extensionTypeId != null) c.extensionTypeId!,
             ],
           };
-    final idx = await MaterialIndex.load();
-    _same = idx.same;
-    return [
-      for (final t in _ref.getCourseTypes())
-        if ((widget.tm != null || idx.files.containsKey(t.id)) &&
-            (visible?.contains(t.id) ?? true))
-          (t, idx.files[t.id] ?? const <String>[]),
-    ];
+    List<(CourseTypeInfo, List<String>)> map(MaterialIndex idx) {
+      _same = idx.same;
+      return [
+        for (final t in _ref.getCourseTypes())
+          if ((widget.tm != null || idx.files.containsKey(t.id)) &&
+              (visible?.contains(t.id) ?? true))
+            (t, idx.files[t.id] ?? const <String>[]),
+      ];
+    }
+
+    if (force) return map(await MaterialIndex.load());
+    final idx = await MaterialIndex.cached();
+    // Controllo silenzioso di eventuali nuovi PDF/copertine senza bloccare la UI.
+    MaterialIndex.load().then((fresh) {
+      if (!mounted) return;
+      if (fresh.shas.length != idx.shas.length ||
+          fresh.shas.entries.any((e) => idx.shas[e.key] != e.value) ||
+          fresh.same.entries.any((e) => idx.same[e.key] != e.value)) {
+        setState(() => _data = Future.value(map(fresh)));
+      }
+    }).catchError((_) {});
+    return map(idx);
   }
 
   /// Corso scelto nel filtro; null = tutti.
@@ -181,7 +196,7 @@ class _MaterialTabState extends State<MaterialTab> {
     } catch (e) {
       showAppError('$e'.replaceFirst('Exception: ', ''));
     }
-    if (mounted) setState(() => _data = _load());
+    if (mounted) setState(() => _data = _load(force: true));
   }
 
   /// Registro MTOE-QU-02: una riga per PDF registrato, per corso e sottomodulo.

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../services/gh_db_service.dart';
+import '../services/material_index.dart';
 import '../theme.dart';
 import '../utils/file_download.dart';
 import '../utils/pdfjs.dart';
@@ -53,9 +54,16 @@ typedef _Hit = ({int page, String text, Rect rect});
 class _PdfViewerState extends State<_PdfViewer>
     with SingleTickerProviderStateMixin {
   /// Documento e rapporto altezza/larghezza di ogni pagina (layout stabile
-  /// prima del disegno, serve anche al numero di pagina).
-  late final Future<Uint8List> _bytes =
-      GhDbService().getBinary(widget.path).then(pdfCrypt);
+  /// prima del disegno, serve anche al numero di pagina). I byte cifrati sono
+  /// messi in cache locale per sha git: dalla seconda apertura parte subito.
+  late final Future<Uint8List> _bytes = () async {
+    final sha = MaterialIndex.shaOf(widget.path) ??
+        (await MaterialIndex.cached()).shas[widget.path];
+    final raw = sha != null && sha.isNotEmpty
+        ? await GhDbService().getBinaryCached(widget.path, sha: sha)
+        : await GhDbService().getBinary(widget.path);
+    return pdfCrypt(raw);
+  }();
   late final Future<(PdfDoc, List<double>)> _doc = () async {
     final doc = await PdfDoc.open(await _bytes);
     return (

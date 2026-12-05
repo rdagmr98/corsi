@@ -21,8 +21,16 @@ class MamlScanService {
   List<Map<String, dynamic>> pendingRecords() =>
       _db.mamlScans.where((r) => r['pending'] != null).toList();
 
-  Future<Uint8List> load(Map<String, dynamic> file) async =>
-      _crypto.decryptBytes(await _db.getBinary(file['path'] as String));
+  Future<Uint8List> load(Map<String, dynamic> file) async {
+    final path = file['path'] as String;
+    final sha = file['sha'] as String? ?? '';
+    final slash = path.lastIndexOf('/');
+    final prefix = slash > 0 ? 'bin/${path.substring(0, slash + 1)}' : null;
+    final raw = sha.isNotEmpty
+        ? await _db.getBinaryCached(path, sha: sha, evictPrefix: prefix)
+        : await _db.getBinary(path);
+    return _crypto.decryptBytes(raw);
+  }
 
   Future<void> _save(Map<String, dynamic> rec) async {
     final all = _db.mamlScans..removeWhere((r) => r['id'] == rec['id']);

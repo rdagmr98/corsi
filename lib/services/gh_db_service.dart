@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../config/gh_config.dart';
+import '../utils/local_bin_cache.dart';
 import 'crypto_service.dart';
 import 'reference_service.dart';
 
@@ -688,6 +689,24 @@ class GhDbService {
       throw Exception('File non disponibile (${res.statusCode})');
     }
     return res.bodyBytes;
+  }
+
+  /// Come [getBinary], ma con cache persistente sul dispositivo (Cache Storage
+  /// del browser) indicizzata per [sha]: i byte restano salvati cifrati così
+  /// come arrivano da GitHub; se cambia [sha] la vecchia versione viene rimossa.
+  Future<Uint8List> getBinaryCached(
+    String path, {
+    required String sha,
+    String? evictPrefix,
+  }) async {
+    if (sha.isEmpty) return getBinary(path);
+    final key = 'bin/$path?sha=$sha';
+    final hit = await binCacheGet(key);
+    if (hit != null) return hit;
+    final bytes = await getBinary(path);
+    await binCacheDeletePrefix(evictPrefix ?? 'bin/$path?');
+    await binCachePut(key, bytes);
+    return bytes;
   }
 
   /// Nomi di file e sottocartelle in [path] del repo dati; vuoto se non esiste.

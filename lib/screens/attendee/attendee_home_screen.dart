@@ -38,12 +38,14 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
   List<Course> _courses = [];
   Course? _selected;
   Set<String>? _open; // giorni espansi (yyyy-MM-dd)
-  MaterialIndex? _material; // foto e PDF delle lezioni
+  MaterialIndex? _material = MaterialIndex.current; // foto e PDF delle lezioni
 
   @override
   void initState() {
     super.initState();
-    MaterialIndex.cached().then((m) {
+    MaterialIndex.cached(onUpdate: (m) {
+      if (mounted) setState(() => _material = m);
+    }).then((m) {
       if (mounted) setState(() => _material = m);
     });
   }
@@ -66,6 +68,9 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
 
   Future<void> _reload() async {
     await ref.read(authProvider).reloadDb();
+    MaterialIndex.load().then((m) {
+      if (mounted) setState(() => _material = m);
+    }).catchError((_) {});
     _load();
   }
 

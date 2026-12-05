@@ -45,13 +45,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   List<ScheduledLesson> _upcoming = [];
   List<SlotNote> _notes = [];
   Set<String>? _open; // giorni espansi (yyyy-MM-dd)
-  MaterialIndex? _material; // foto e PDF delle lezioni
+  MaterialIndex? _material = MaterialIndex.current; // foto e PDF delle lezioni
 
   @override
   void initState() {
     super.initState();
     _generateDayBeforeReminders();
-    MaterialIndex.cached().then((m) {
+    MaterialIndex.cached(onUpdate: (m) {
+      if (mounted) setState(() => _material = m);
+    }).then((m) {
       if (mounted) setState(() => _material = m);
     });
   }
@@ -105,6 +107,9 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
 
   Future<void> _reload() async {
     await ref.read(authProvider).reloadDb();
+    MaterialIndex.load().then((m) {
+      if (mounted) setState(() => _material = m);
+    }).catchError((_) {});
     _load();
   }
 

@@ -16,21 +16,27 @@ class CoverPhoto extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
-        future: MaterialIndex.cover(same),
-        builder: (_, s) => s.data != null
-            ? Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true)
-            : Container(
-                color: color.withValues(alpha: 0.15),
-                alignment: Alignment.center,
-                child: s.connectionState == ConnectionState.done
-                    ? Text(label,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                            color: color,
-                            fontSize: size,
-                            fontWeight: FontWeight.w700))
-                    : null,
-              ),
-      );
+  Widget build(BuildContext context) {
+    final mem = MaterialIndex.coverSync(same);
+    if (mem != null) {
+      return Image.memory(mem, fit: BoxFit.cover, gaplessPlayback: true);
+    }
+    return FutureBuilder<Uint8List?>(
+      future: MaterialIndex.cover(same),
+      builder: (_, s) => s.data != null
+          ? Image.memory(s.data!, fit: BoxFit.cover, gaplessPlayback: true)
+          : Container(
+              color: color.withValues(alpha: 0.15),
+              alignment: Alignment.center,
+              child: s.connectionState == ConnectionState.done
+                  ? Text(label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: color,
+                          fontSize: size,
+                          fontWeight: FontWeight.w700))
+                  : null,
+            ),
+    );
+  }
 }
