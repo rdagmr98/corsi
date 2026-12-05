@@ -752,7 +752,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab>
     }
     for (final k in KpiIndicator.values) {
       final b = an.result(k).band;
-      if ((b == KpiBand.nonAccettabile || b == KpiBand.buono) &&
+      if (b == KpiBand.nonAccettabile &&
           _anaCtrls[k]!.text.trim().isEmpty) {
         missing.add('Analisi indicatore ${k.name}) ${_shortTitle(k)} (fascia ${b!.label})');
       }
@@ -1531,12 +1531,12 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab>
           _section(
             Icons.insights_outlined,
             '3. Esito degli indicatori',
-            'L\'analisi e le azioni sono obbligatorie per gli indicatori in fascia Buono o Non accettabile (MTOE 3.4)',
+            'Un indicatore fuori soglia (Non accettabile) apre un\'azione correttiva: analisi e azioni obbligatorie (MTOE 3.3 e 3.4); per gli altri sono facoltative',
             Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               for (final (i, k) in KpiIndicator.values.indexed)
                 () {
                   final r = an.result(k);
-                  final required = r.band == KpiBand.nonAccettabile || r.band == KpiBand.buono;
+                  final required = r.band == KpiBand.nonAccettabile;
                   final ctrl = _anaCtrls[k]!;
                   final missingText = required && ctrl.text.trim().isEmpty;
                   final labelText = required
