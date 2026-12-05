@@ -638,23 +638,55 @@ Future<LabPlan?> showLabPlanEditorDialog(
   required LabTaskRef taskRef,
   LabPlan? initialPlan,
   LabPlan? copiedFrom,
-}) async {
-  final seed = copiedFrom ?? initialPlan ?? const LabPlan();
-  final obiettivoCtrl = TextEditingController(text: seed.obiettivo);
-  final sicurezzaCtrl = TextEditingController(text: seed.sicurezza);
-  final perPostCtrl = TextEditingController(
-    text: '${seed.perPostazione < 1 ? 1 : seed.perPostazione}',
+}) =>
+    showDialog<LabPlan>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _LabPlanEditorDialog(
+        taskRef: taskRef,
+        initialPlan: initialPlan,
+        copiedFrom: copiedFrom,
+      ),
+    );
+
+class _LabPlanEditorDialog extends StatefulWidget {
+  const _LabPlanEditorDialog({
+    required this.taskRef,
+    this.initialPlan,
+    this.copiedFrom,
+  });
+
+  final LabTaskRef taskRef;
+  final LabPlan? initialPlan;
+  final LabPlan? copiedFrom;
+
+  @override
+  State<_LabPlanEditorDialog> createState() => _LabPlanEditorDialogState();
+}
+
+class _LabPlanEditorDialogState extends State<_LabPlanEditorDialog> {
+  late final LabPlan _seed =
+      widget.copiedFrom ?? widget.initialPlan ?? const LabPlan();
+  late final TextEditingController obiettivoCtrl =
+      TextEditingController(text: _seed.obiettivo);
+  late final TextEditingController sicurezzaCtrl =
+      TextEditingController(text: _seed.sicurezza);
+  late final TextEditingController perPostCtrl = TextEditingController(
+    text: '${_seed.perPostazione < 1 ? 1 : _seed.perPostazione}',
   );
-  var bozza = copiedFrom != null ? true : seed.bozza;
+  late var bozza = widget.copiedFrom != null ? true : _seed.bozza;
   // Chiesto a ogni modifica: si può correggere senza nuova revisione.
   var newRev = true;
+  late final TextEditingController revCtrl = TextEditingController(
+    text: widget.initialPlan == null ? '0' : '${widget.initialPlan!.rev + 1}',
+  );
 
-  var itemsMap = LabService().getItemsMap();
-  final stepCtrls = <TextEditingController>[
-    for (final s in seed.passi) TextEditingController(text: s),
+  late Map<String, LabItem> itemsMap = LabService().getItemsMap();
+  late final List<TextEditingController> stepCtrls = [
+    for (final s in _seed.passi) TextEditingController(text: s),
   ];
-  final matDrafts = <_MaterialDraft>[
-    for (final m in seed.materiali)
+  late final List<_MaterialDraft> matDrafts = [
+    for (final m in _seed.materiali)
       _MaterialDraft(
         item: itemsMap[m.item] ??
             LabItem(
@@ -670,7 +702,22 @@ Future<LabPlan?> showLabPlanEditorDialog(
   var saving = false;
   String? error;
 
-  void applyCopiedPlan(LabPlan p, StateSetter setDlg) {
+  @override
+  void dispose() {
+    obiettivoCtrl.dispose();
+    sicurezzaCtrl.dispose();
+    perPostCtrl.dispose();
+    revCtrl.dispose();
+    for (final c in stepCtrls) {
+      c.dispose();
+    }
+    for (final d in matDrafts) {
+      d.dispose();
+    }
+    super.dispose();
+  }
+
+  void _applyCopiedPlan(LabPlan p) {
     itemsMap = LabService().getItemsMap();
     obiettivoCtrl.text = p.obiettivo;
     sicurezzaCtrl.text = p.sicurezza;
@@ -699,14 +746,16 @@ Future<LabPlan?> showLabPlanEditorDialog(
             per: m.per,
           ),
       ]);
-    setDlg(() => bozza = true);
+    setState(() => bozza = true);
   }
 
-  final saved = await showDialog<LabPlan>(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDlg) => AlertDialog(
+  @override
+  Widget build(BuildContext context) {
+    final taskRef = widget.taskRef;
+    final initialPlan = widget.initialPlan;
+    final setDlg = setState;
+    final ctx = context;
+    return AlertDialog(
         backgroundColor: kCard,
         title: Row(
           children: [
@@ -746,7 +795,7 @@ Future<LabPlan?> showLabPlanEditorDialog(
                         preferredCourseTypeId: taskRef.courseType?.id,
                       );
                       if (picked != null && ctx.mounted) {
-                        applyCopiedPlan(picked.plan, setDlg);
+                        _applyCopiedPlan(picked.plan);
                       }
                     },
               icon: const Icon(Icons.content_copy_outlined, size: 16),
@@ -838,22 +887,69 @@ Future<LabPlan?> showLabPlanEditorDialog(
                     ),
                   ],
                 ),
-                if (initialPlan != null)
-                  CheckboxListTile(
-                    value: newRev,
-                    onChanged: saving ? null : (v) => setDlg(() => newRev = v ?? true),
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: Text(
-                      'Nuova revisione (rev. ${initialPlan.rev} → ${initialPlan.rev + 1}, data di oggi)',
-                      style: const TextStyle(color: kText, fontSize: 13),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (initialPlan != null) ...[
+                      Expanded(
+                        child: CheckboxListTile(
+                          value: newRev,
+                          onChanged: saving
+                              ? null
+                              : (v) => setDlg(() {
+                                    newRev = v ?? true;
+                                    revCtrl.text =
+                                        '${newRev ? initialPlan.rev + 1 : initialPlan.rev}';
+                                  }),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: Text(
+                            'Nuova revisione (attuale rev. ${initialPlan.rev})',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: kText, fontSize: 13),
+                          ),
+                          subtitle: const Text(
+                            'Togli la spunta per non cambiare la revisione; data di oggi se cambia',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: kTextDim, fontSize: 12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                    ],
+                    SizedBox(
+                      width: 110,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          labFieldLabel('Revisione'),
+                          TextField(
+                            controller: revCtrl,
+                            enabled: !saving,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            style: const TextStyle(color: kText, fontSize: 13),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              hintText: '0',
+                            ),
+                            onChanged: (raw) {
+                              if (initialPlan == null) return;
+                              final parsed = int.tryParse(raw.trim());
+                              if (parsed != null) {
+                                setDlg(() => newRev = parsed != initialPlan.rev);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                    subtitle: const Text(
-                      'Togli la spunta per una correzione che non cambia la revisione',
-                      style: TextStyle(color: kTextDim, fontSize: 12),
-                    ),
-                  ),
+                  ],
+                ),
                 const SizedBox(height: 12),
                 labFieldLabel('Obiettivo'),
                 TextField(
@@ -1218,6 +1314,12 @@ Future<LabPlan?> showLabPlanEditorDialog(
                           'I frequentatori per postazione devono essere almeno 1.');
                       return;
                     }
+                    final rev = int.tryParse(revCtrl.text.trim());
+                    if (rev == null || rev < 0) {
+                      setDlg(() => error =
+                          'La revisione deve essere un numero intero >= 0.');
+                      return;
+                    }
                     final mats = <LabMaterial>[];
                     for (final d in matDrafts) {
                       final q = parseLabDecimal(d.qtaCtrl.text);
@@ -1248,6 +1350,7 @@ Future<LabPlan?> showLabPlanEditorDialog(
                           bozza: bozza,
                         ),
                         newRev: newRev,
+                        rev: rev,
                       );
                       if (ctx.mounted) Navigator.pop(ctx, res);
                     } catch (e) {
@@ -1264,20 +1367,8 @@ Future<LabPlan?> showLabPlanEditorDialog(
             label: Text(saving ? 'Salvataggio…' : 'Salva piano'),
           ),
         ],
-      ),
-    ),
-  );
-
-  obiettivoCtrl.dispose();
-  sicurezzaCtrl.dispose();
-  perPostCtrl.dispose();
-  for (final c in stepCtrls) {
-    c.dispose();
+      );
   }
-  for (final d in matDrafts) {
-    d.dispose();
-  }
-  return saved;
 }
 
 /// Dialog di scelta prima della stampa del manuale dei piani di laboratorio:
@@ -1522,15 +1613,26 @@ Future<(int, bool)?> askLabApproval(
             children: [
               if (message != null)
                 Text(message, style: const TextStyle(color: kTextDim, fontSize: 13)),
-              for (final (i, (label, n)) in scopes.indexed)
-                RadioListTile<int>(
-                  value: i,
+              if (scopes.isNotEmpty)
+                RadioGroup<int>(
                   groupValue: scope,
-                  onChanged: n == 0 ? null : (v) => setDlg(() => scope = v ?? 0),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text('$label ($n ${n == 1 ? 'bozza' : 'bozze'})',
-                      style: const TextStyle(color: kText, fontSize: 13)),
+                  onChanged: (v) {
+                    if (v == null || scopes[v].$2 == 0) return;
+                    setDlg(() => scope = v);
+                  },
+                  child: Column(
+                    children: [
+                      for (final (i, (label, n)) in scopes.indexed)
+                        RadioListTile<int>(
+                          value: i,
+                          enabled: n > 0,
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: Text('$label ($n ${n == 1 ? 'bozza' : 'bozze'})',
+                              style: const TextStyle(color: kText, fontSize: 13)),
+                        ),
+                    ],
+                  ),
                 ),
               CheckboxListTile(
                 value: newRev,
@@ -1559,4 +1661,328 @@ Future<(int, bool)?> askLabApproval(
       ),
     ),
   );
+}
+
+/// Menu "Corso" con chip di filtro (Tutti + tipi corso da ReferenceService).
+class LabCourseMenuButton extends StatelessWidget {
+  const LabCourseMenuButton({
+    super.key,
+    required this.types,
+    required this.selectedTypeId,
+    required this.onSelected,
+  });
+
+  final List<CourseTypeInfo> types;
+  final String? selectedTypeId;
+  final ValueChanged<String?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final sel = types.where((t) => t.id == selectedTypeId).firstOrNull;
+    return PopupMenuButton<String>(
+      tooltip: 'Corso',
+      initialValue: sel?.id ?? '',
+      onSelected: (v) => onSelected(v.isEmpty ? null : v),
+      itemBuilder: (_) => [
+        const PopupMenuItem(value: '', child: Text('Tutti i corsi')),
+        for (final t in types)
+          PopupMenuItem(
+            value: t.id,
+            child: Text('${t.code}  ${t.name}'),
+          ),
+      ],
+      child: Chip(
+        avatar: Icon(
+          Icons.filter_list,
+          size: 18,
+          color: sel == null ? kTextDim : Colors.white,
+        ),
+        label: Text(
+          sel?.code ?? 'Tutti',
+          style: TextStyle(
+            color: sel == null ? kText : Colors.white,
+            fontSize: 12,
+            fontWeight: sel == null ? FontWeight.normal : FontWeight.w600,
+          ),
+        ),
+        backgroundColor: sel == null ? null : kPrimary,
+      ),
+    );
+  }
+}
+
+Widget _labSmallBadge(String label, Color color) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+
+/// Stato compatto per una riga di task (eventualmente su più corsi).
+Widget labTaskGroupStatusBadge(LabTaskGroup group) {
+  final total = group.variants.length;
+  var approved = 0;
+  var drafts = 0;
+  var missing = 0;
+  for (final v in group.variants) {
+    if (v.plan == null) {
+      missing++;
+    } else if (v.plan!.bozza) {
+      drafts++;
+    } else {
+      approved++;
+    }
+  }
+  if (approved == total) return _labSmallBadge('Approvato', kAccent);
+  if (drafts == total) return _labSmallBadge('Bozza', kWarning);
+  if (missing == total) return _labSmallBadge('Senza piano', kTextDim);
+  if (missing == 0) {
+    return _labSmallBadge('$approved/$total approv.', kWarning);
+  }
+  return _labSmallBadge('${approved + drafts}/$total piani', kPrimary);
+}
+
+/// Elenco a fisarmonica per modulo dei task di laboratorio, condiviso tra
+/// desktop (con ellipsis nelle righe strette) e cellulare (senza ellipsis).
+class LabModuleAccordionList extends StatefulWidget {
+  const LabModuleAccordionList({
+    super.key,
+    required this.groups,
+    required this.filterKey,
+    required this.searching,
+    required this.ellipsis,
+    required this.onOpenTask,
+    this.selectedTaskId,
+    this.padding = EdgeInsets.zero,
+    this.physics,
+  });
+
+  final List<(ModuleInfo, List<LabTaskGroup>)> groups;
+  final String filterKey;
+  final bool searching;
+  final bool ellipsis;
+  final ValueChanged<LabTaskRef> onOpenTask;
+  final int? selectedTaskId;
+  final EdgeInsetsGeometry padding;
+  final ScrollPhysics? physics;
+
+  @override
+  State<LabModuleAccordionList> createState() => _LabModuleAccordionListState();
+}
+
+class _LabModuleAccordionListState extends State<LabModuleAccordionList> {
+  final _tiles = <String, ExpansibleController>{};
+  var _activeKeys = <String>{};
+
+  @override
+  void dispose() {
+    for (final c in _tiles.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _chipIcon(LabPlan? p) {
+    if (p == null) {
+      return const Icon(Icons.radio_button_unchecked,
+          size: 14, color: kTextDim);
+    }
+    if (p.bozza) {
+      return const Icon(Icons.edit_note, size: 15, color: kWarning);
+    }
+    return const Icon(Icons.check_circle_outline, size: 14, color: kAccent);
+  }
+
+  Widget _taskRow(LabTaskGroup g) {
+    final single = g.variants.length == 1;
+    final ids = {for (final v in g.variants) '${v.ref.task.programTaskId}'};
+    final subs = {for (final v in g.variants) v.ref.submodule.code};
+    final subLine = 'Task ${ids.join('/')} · ${subs.join('/')}';
+    final name =
+        g.task.name.isNotEmpty ? g.task.name : 'Task ${g.task.programTaskId}';
+    final selected = widget.selectedTaskId != null &&
+        g.variants.any((v) => v.ref.task.id == widget.selectedTaskId);
+
+    return InkWell(
+      onTap: single ? () => widget.onOpenTask(g.variants.single.ref) : null,
+      child: Container(
+        color: selected ? kPrimary.withValues(alpha: 0.10) : null,
+        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    subLine,
+                    overflow: widget.ellipsis ? TextOverflow.ellipsis : null,
+                    style: const TextStyle(
+                      color: kTextDim,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                labTaskGroupStatusBadge(g),
+              ],
+            ),
+            const SizedBox(height: 3),
+            if (widget.ellipsis)
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: kText,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                name,
+                style: const TextStyle(
+                  color: kText,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final v in g.variants)
+                  () {
+                    final isSel = widget.selectedTaskId == v.ref.task.id;
+                    final code = v.ref.courseType?.code ?? '';
+                    return ActionChip(
+                      avatar: _chipIcon(v.plan),
+                      label: Text(code),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        color: isSel ? Colors.white : kText,
+                        fontWeight: isSel ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                      backgroundColor: isSel ? kPrimary : kSurface,
+                      side: BorderSide(color: isSel ? kPrimary : kBorder),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => widget.onOpenTask(v.ref),
+                    );
+                  }(),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final exclusive = !widget.searching;
+    _activeKeys = {
+      for (final (m, _) in widget.groups)
+        '${m.displayCode}/${widget.filterKey}',
+    };
+    return ListView(
+      physics: widget.physics,
+      padding: widget.padding,
+      children: [
+        for (final (m, tasks) in widget.groups)
+          () {
+            final tileKey = '${m.displayCode}/${widget.filterKey}';
+            return Card(
+              key: ValueKey(tileKey),
+              color: kCard,
+              elevation: 0,
+              margin: const EdgeInsets.only(bottom: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: const BorderSide(color: kBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: ExpansionTile(
+                controller: exclusive
+                    ? _tiles.putIfAbsent(tileKey, ExpansibleController.new)
+                    : null,
+                onExpansionChanged: !exclusive
+                    ? null
+                    : (open) {
+                        if (!open) return;
+                        for (final k in _activeKeys) {
+                          if (k != tileKey) _tiles[k]?.collapse();
+                        }
+                      },
+                initiallyExpanded: widget.searching,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                tilePadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                leading: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: moduleColor(m.number),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'M${m.displayCode} ${m.name}'.trim(),
+                        overflow:
+                            widget.ellipsis ? TextOverflow.ellipsis : null,
+                        style: const TextStyle(
+                          color: kText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${tasks.length} task',
+                      style: const TextStyle(
+                        color: kTextDim,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                childrenPadding: const EdgeInsets.only(bottom: 4),
+                children: [
+                  for (final g in tasks) ...[
+                    const Divider(height: 1, color: kBorder),
+                    _taskRow(g),
+                  ],
+                ],
+              ),
+            );
+          }(),
+      ],
+    );
+  }
 }

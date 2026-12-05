@@ -11,7 +11,6 @@ import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../theme.dart';
 import '../../utils/snackbar.dart';
-import '../../widgets/status_card.dart';
 import 'lab_widgets.dart';
 
 enum _PlanStatusFilter { all, missing, draft, approved }
@@ -43,7 +42,6 @@ class _LabTabState extends State<LabTab>
 
   // Tab 1: Piani dei task
   String? _selectedTypeId;
-  String? _selectedModuleCode;
   int? _selectedTaskId;
   final _planSearchCtrl = TextEditingController();
   _PlanStatusFilter _planStatus = _PlanStatusFilter.all;
@@ -202,17 +200,6 @@ class _LabTabState extends State<LabTab>
   // SCHEDA 1: PIANI DEI TASK
   // ═══════════════════════════════════════════════════════════════════════════
 
-  List<CourseTypeInfo> _courseTypesWithTasks() {
-    final all = _ref.getCourseTypes();
-    final withTasks = [
-      for (final ct in all)
-        if (ct.modules
-            .any((m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty)))
-          ct,
-    ];
-    return withTasks.isNotEmpty ? withTasks : all;
-  }
-
   Future<void> _approve(LabTaskRef taskRef, LabPlan plan) async {
     final ok = await askLabApproval(context,
         title: 'Approva il piano del task ${taskRef.task.programTaskId}');
@@ -230,31 +217,135 @@ class _LabTabState extends State<LabTab>
   }
 
   /// Tutte le bozze del tipo corso scelto o di tutti i tipi corso.
-  Future<void> _approveAll(CourseTypeInfo selType) async {
+  Future<void> _approveAll(
+    CourseTypeInfo? selType,
+    List<CourseTypeInfo> types,
+  ) async {
     final piani = _lab.getPiani();
-    List<int> drafts(Iterable<CourseTypeInfo> types) => [
-          for (final t in types)
-            for (final m in t.modules)
-              for (final s in m.submodules)
-                for (final k in s.practicalTasks)
-                  if (piani['${k.id}']?.bozza ?? false) k.id,
-        ];
-    final mine = drafts([selType]);
-    final all = drafts(_courseTypesWithTasks());
-    final ok = await askLabApproval(context,
-        title: 'Approva le bozze',
-        message: 'Approva i piani in bozza così come sono. '
-            'Il direttore e gli istruttori li vedranno come definitivi.',
-        scopes: [('Solo ${selType.code}', mine.length), ('Tutti i tipi corso', all.length)]);
+    List<int> drafts(Iterable<CourseTypeInfo> list) {
+      final seen = <int>{};
+      return [
+        for (final t in list)
+          for (final m in t.modules)
+            for (final s in m.submodules)
+              for (final k in s.practicalTasks)
+                if ((piani['${k.id}']?.bozza ?? false) && seen.add(k.id)) k.id,
+      ];
+    }
+
+    final all = drafts(types);
+    final mine = selType != null ? drafts([selType]) : all;
+    final ok = await askLabApproval(
+      context,
+      title: 'Approva le bozze',
+      message: selType == null
+          ? 'Approva tutte le bozze (${all.length}) così come sono. '
+              'Il direttore e gli istruttori li vedranno come definitivi.'
+          : 'Approva i piani in bozza così come sono. '
+              'Il direttore e gli istruttori li vedranno come definitivi.',
+      scopes: selType == null
+          ? const []
+          : [
+              ('Solo ${selType.code}', mine.length),
+              ('Tutti i tipi corso', all.length),
+            ],
+    );
     if (ok == null) return;
     try {
-      final n = await _lab.approvePlans(ok.$1 == 0 ? mine : all, newRev: ok.$2);
+      final ids = selType != null && ok.$1 == 0 ? mine : all;
+      final n = await _lab.approvePlans(ids, newRev: ok.$2);
       if (!mounted) return;
       setState(() {});
       showAppInfo('$n ${n == 1 ? 'piano approvato' : 'piani approvati'}');
     } catch (e) {
       showAppError('Approvazione non riuscita: $e');
     }
+  }
+
+  Future<CourseTypeInfo?> _pickCourseTypeForManual(List<CourseTypeInfo> types) {
+    final piani = _lab.getPiani();
+    return showDialog<CourseTypeInfo>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCard,
+        title: const Text(
+          'Stampa manuale · Tipo corso',
+          style: TextStyle(color: kText),
+        ),
+        content: SizedBox(
+          width: wideDialogW(ctx, 460),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 380),
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: types.length,
+              separatorBuilder: (_, __) =>
+                  const Divider(height: 1, color: kBorder),
+              itemBuilder: (_, i) {
+                final ct = types[i];
+                final tasks = LabService.tasksForCourseType(ct);
+                final planned =
+                    tasks.where((r) => piani.containsKey('${r.task.id}')).length;
+                return ListTile(
+                  dense: true,
+                  onTap: () => Navigator.pop(ctx, ct),
+                  title: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: kPrimary.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                              color: kPrimary.withValues(alpha: 0.4)),
+                        ),
+                        child: Text(
+                          ct.code,
+                          style: const TextStyle(
+                            color: kPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          ct.name,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: kText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  subtitle: Text(
+                    '${tasks.length} task pratici · $planned con piano',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kTextDim, fontSize: 11),
+                  ),
+                  trailing: const Icon(
+                    Icons.chevron_right,
+                    color: kTextDim,
+                    size: 18,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annulla'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openPlanEditor(
@@ -330,7 +421,7 @@ class _LabTabState extends State<LabTab>
   }
 
   Widget _buildPlansTab(double width) {
-    final types = _courseTypesWithTasks();
+    final types = _ref.getCourseTypes();
     if (types.isEmpty) {
       return const Center(
         child: Text(
@@ -339,21 +430,15 @@ class _LabTabState extends State<LabTab>
         ),
       );
     }
-    final selType = types.where((t) => t.id == _selectedTypeId).firstOrNull ??
-        types.first;
+    final selType = types.where((t) => t.id == _selectedTypeId).firstOrNull;
+    final activeTypes = selType != null ? [selType] : types;
     final piani = _lab.getPiani();
     final itemsMap = _lab.getItemsMap();
 
-    final modulesWithTasks = [
-      for (final m in selType.modules)
-        if (m.submodules.any((s) => s.practicalTasks.isNotEmpty)) m,
-    ];
-
     final q = _planSearchCtrl.text.trim().toLowerCase();
-    final filtering = q.isNotEmpty || _planStatus != _PlanStatusFilter.all;
+    final searching = q.isNotEmpty;
 
-    bool matchesTask(ModuleInfo m, SubmoduleInfo s, PracticalTask t) {
-      final p = piani['${t.id}'];
+    bool matchesTask(LabTaskRef ref, LabPlan? p) {
       switch (_planStatus) {
         case _PlanStatusFilter.all:
           break;
@@ -365,26 +450,41 @@ class _LabTabState extends State<LabTab>
           if (p == null || p.bozza) return false;
       }
       if (q.isEmpty) return true;
-      return '${t.programTaskId}'.contains(q) ||
-          t.name.toLowerCase().contains(q) ||
-          s.code.toLowerCase().contains(q) ||
-          s.name.toLowerCase().contains(q) ||
-          'm${m.displayCode}'.toLowerCase().contains(q) ||
-          m.name.toLowerCase().contains(q);
+      final t = ref.task;
+      final s = ref.submodule;
+      final m = ref.module;
+      final hay = [
+        'task ${t.programTaskId}',
+        t.name,
+        s.code,
+        s.name,
+        'm${m.displayCode}',
+        m.name,
+        ref.courseType?.code ?? '',
+      ].join(' ').toLowerCase();
+      return hay.contains(q);
     }
+
+    final groups = LabService.groupTasksByModule(
+      activeTypes,
+      piani,
+      where: matchesTask,
+    );
 
     LabTaskRef? findSelectedRef() {
       if (_selectedTaskId == null) return null;
-      for (final m in modulesWithTasks) {
-        for (final s in m.submodules) {
-          for (final t in s.practicalTasks) {
-            if (t.id == _selectedTaskId) {
-              return LabTaskRef(
-                courseType: selType,
-                module: m,
-                submodule: s,
-                task: t,
-              );
+      for (final ct in activeTypes) {
+        for (final m in ct.modules) {
+          for (final s in m.submodules) {
+            for (final t in s.practicalTasks) {
+              if (t.id == _selectedTaskId) {
+                return LabTaskRef(
+                  courseType: ct,
+                  module: m,
+                  submodule: s,
+                  task: t,
+                );
+              }
             }
           }
         }
@@ -392,425 +492,100 @@ class _LabTabState extends State<LabTab>
       return null;
     }
 
-    final openMod = filtering
-        ? null
-        : modulesWithTasks
-            .where((m) => m.displayCode == _selectedModuleCode)
-            .firstOrNull;
     final selectedRef = findSelectedRef();
-    final split = width >= 1040 && (openMod != null || filtering);
+    final split = width >= 960;
+    final wide = width >= 900;
 
-    Widget moduleGrid() {
-      if (modulesWithTasks.isEmpty) {
-        return const Center(
-          child: Text(
-            'Nessun task pratico definito per questo tipo corso',
-            style: TextStyle(color: kTextDim),
-          ),
-        );
-      }
-      return GridView.builder(
-        padding: EdgeInsets.zero,
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 310,
-          mainAxisExtent: 146,
-          crossAxisSpacing: 12,
-          mainAxisSpacing: 12,
-        ),
-        itemCount: modulesWithTasks.length,
-        itemBuilder: (_, i) {
-          final m = modulesWithTasks[i];
-          final tasks = [
-            for (final s in m.submodules) ...s.practicalTasks,
-          ];
-          final total = tasks.length;
-          var planned = 0;
-          var drafts = 0;
-          for (final t in tasks) {
-            final p = piani['${t.id}'];
-            if (p != null) {
-              planned++;
-              if (p.bozza) drafts++;
-            }
-          }
-          final color = moduleColor(m.number);
-          final countColor = planned == 0
-              ? kTextDim
-              : (planned == total && drafts == 0 ? kAccent : kWarning);
-          return Card(
-            color: kCard,
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
+    void openTask(LabTaskRef taskRef) {
+      setState(() => _selectedTaskId = taskRef.task.id);
+      if (!split) {
+        showDialog(
+          context: context,
+          builder: (ctx) => Dialog(
+            backgroundColor: kCard,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
               side: const BorderSide(color: kBorder),
             ),
-            child: InkWell(
-              onTap: () => setState(() {
-                _selectedModuleCode = m.displayCode;
-                _selectedTaskId = null;
-              }),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(height: 4, color: color),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'M${m.displayCode}',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: kText,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              const Icon(Icons.chevron_right,
-                                  color: kTextDim, size: 18),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            m.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kTextDim,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const Spacer(),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '$planned/$total piani',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: countColor,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (drafts > 0)
-                                Text(
-                                  '$drafts ${drafts == 1 ? 'bozza' : 'bozze'}',
-                                  style: const TextStyle(
-                                    color: kWarning,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          thinBar(total == 0 ? 0 : planned / total, countColor),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+            child: SizedBox(
+              width: wideDialogW(ctx, 680),
+              height: MediaQuery.sizeOf(ctx).height * 0.82,
+              child: _taskSheet(
+                taskRef,
+                _lab.getPlan(taskRef.task.id),
+                _lab.getItemsMap(),
+                onClose: () => Navigator.pop(ctx),
               ),
             ),
-          );
-        },
-      );
-    }
-
-    Widget taskRow(LabTaskRef taskRef) {
-      final t = taskRef.task;
-      final plan = piani['${t.id}'];
-      final selected = _selectedTaskId == t.id && split;
-      return InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () {
-          setState(() => _selectedTaskId = t.id);
-          if (!split) {
-            showDialog(
-              context: context,
-              builder: (ctx) => Dialog(
-                backgroundColor: kCard,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: const BorderSide(color: kBorder),
-                ),
-                child: SizedBox(
-                  width: wideDialogW(ctx, 680),
-                  height: MediaQuery.sizeOf(ctx).height * 0.82,
-                  child: _taskSheet(
-                    taskRef,
-                    piani['${t.id}'],
-                    itemsMap,
-                    onClose: () => Navigator.pop(ctx),
-                  ),
-                ),
-              ),
-            );
-          }
-        },
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: _flatCard(
-            borderColor: selected ? kPrimary : kBorder,
-            fillColor:
-                selected ? kPrimary.withValues(alpha: 0.12) : kCard,
           ),
-          child: Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: kSurface,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: kBorder),
-                ),
-                child: Text(
-                  'Task ${t.programTaskId}',
-                  style: const TextStyle(
-                    color: kPrimary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      t.name.isNotEmpty
-                          ? t.name
-                          : 'Task ${t.programTaskId}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kText,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      [
-                        '${fmtLabNum(t.plannedHours)} h',
-                        if (plan != null) ...[
-                          '${plan.passi.length} passi',
-                          '${plan.materiali.length} materiali',
-                          'rev. ${plan.rev}',
-                        ],
-                      ].join(' · '),
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: kTextDim, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              labStatusBadge(plan),
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget taskList() {
-      final modsToShow = openMod != null ? [openMod] : modulesWithTasks;
-      final sections = <Widget>[];
-      for (final m in modsToShow) {
-        final subWidgets = <Widget>[];
-        for (final s in m.submodules) {
-          final tasks = [
-            for (final t in s.practicalTasks)
-              if (matchesTask(m, s, t)) t,
-          ];
-          if (tasks.isEmpty) continue;
-          subWidgets.add(
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${s.code}  ${s.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kTextDim,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-          for (final t in tasks) {
-            subWidgets.add(taskRow(LabTaskRef(
-              courseType: selType,
-              module: m,
-              submodule: s,
-              task: t,
-            )));
-          }
-        }
-        if (subWidgets.isEmpty) continue;
-        if (openMod == null) {
-          sections.add(
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 2),
-              child: Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: moduleColor(m.number),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'M${m.displayCode}  ${m.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kText,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        sections.addAll(subWidgets);
+        );
       }
-
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (openMod != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Tutti i moduli',
-                    icon: const Icon(Icons.arrow_back, size: 20),
-                    onPressed: () => setState(() {
-                      _selectedModuleCode = null;
-                      _selectedTaskId = null;
-                    }),
-                  ),
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: moduleColor(openMod.number),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'M${openMod.displayCode}  ${openMod.name}',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: kText,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          Expanded(
-            child: sections.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Nessun task trovato con questi filtri',
-                      style: TextStyle(color: kTextDim),
-                    ),
-                  )
-                : ListView(children: sections),
-          ),
-        ],
-      );
     }
+
+    final hasDrafts = types.any((t) => t.modules.any((m) => m.submodules
+        .any((s) => s.practicalTasks.any((k) => piani['${k.id}']?.bozza ?? false))));
+    final hasAnyTasksInActive = activeTypes.any(
+      (ct) => ct.modules.any((m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty)),
+    );
+
+    final actionButtons = <Widget>[
+      if (_canEdit && hasDrafts)
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: kAccent),
+          onPressed: () => _approveAll(selType, types),
+          icon: const Icon(Icons.verified_outlined, size: 17),
+          label: const Text('Approva bozze'),
+        ),
+      OutlinedButton.icon(
+        onPressed: () async {
+          final target = selType ??
+              (types.length == 1
+                  ? types.single
+                  : await _pickCourseTypeForManual(types));
+          if (target != null && mounted) {
+            await _printManual(target, piani, itemsMap);
+          }
+        },
+        icon: const Icon(Icons.print_outlined, size: 17),
+        label: const Text('Stampa manuale'),
+      ),
+    ];
+
+    final listPane = groups.isEmpty
+        ? Center(
+            child: Text(
+              !hasAnyTasksInActive && !searching && _planStatus == _PlanStatusFilter.all
+                  ? 'Nessun task pratico definito per questo tipo corso'
+                  : 'Nessun task trovato con questi filtri',
+              style: const TextStyle(color: kTextDim),
+            ),
+          )
+        : LabModuleAccordionList(
+            groups: groups,
+            filterKey: '$searching/$_selectedTypeId/$_planStatus',
+            searching: searching,
+            ellipsis: true,
+            selectedTaskId: split ? _selectedTaskId : null,
+            onOpenTask: openTask,
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!wide && actionButtons.isNotEmpty) ...[
+          Wrap(spacing: 8, runSpacing: 6, children: actionButtons),
+          const SizedBox(height: 8),
+        ],
         Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (final ct in types)
-                    ChoiceChip(
-                      label: Text(ct.code),
-                      selected: ct.id == selType.id,
-                      onSelected: (_) => setState(() {
-                        _selectedTypeId = ct.id;
-                        _selectedModuleCode = null;
-                        _selectedTaskId = null;
-                      }),
-                    ),
-                ],
-              ),
-            ),
-            if (_canEdit && piani.values.any((p) => p.bozza)) ...[
-              const SizedBox(width: 10),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: kAccent),
-                onPressed: () => _approveAll(selType),
-                icon: const Icon(Icons.verified_outlined, size: 17),
-                label: const Text('Approva bozze'),
-              ),
-            ],
-            const SizedBox(width: 10),
-            OutlinedButton.icon(
-              onPressed: () => _printManual(selType, piani, itemsMap),
-              icon: const Icon(Icons.print_outlined, size: 17),
-              label: const Text('Stampa manuale'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            SizedBox(
-              width: width >= 960 ? 340 : double.infinity,
               child: TextField(
                 controller: _planSearchCtrl,
                 onChanged: (_) => setState(() {}),
                 style: const TextStyle(color: kText, fontSize: 13),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Cerca task per numero, nome o sottomodulo…',
+                  hintText: 'Cerca task, modulo o sottomodulo…',
                   prefixIcon: const Icon(Icons.search, size: 18),
                   suffixIcon: _planSearchCtrl.text.isEmpty
                       ? null
@@ -822,6 +597,26 @@ class _LabTabState extends State<LabTab>
                 ),
               ),
             ),
+            if (types.length > 1) ...[
+              const SizedBox(width: 8),
+              LabCourseMenuButton(
+                types: types,
+                selectedTypeId: _selectedTypeId,
+                onSelected: (v) => setState(() => _selectedTypeId = v),
+              ),
+            ],
+            if (wide)
+              for (final b in actionButtons) ...[
+                const SizedBox(width: 8),
+                b,
+              ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
             for (final (f, label) in const [
               (_PlanStatusFilter.all, 'Tutti'),
               (_PlanStatusFilter.missing, 'Senza piano'),
@@ -835,41 +630,39 @@ class _LabTabState extends State<LabTab>
               ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         Expanded(
-          child: openMod == null && !filtering
-              ? moduleGrid()
-              : split
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(flex: 5, child: taskList()),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          flex: 4,
-                          child: Container(
-                            decoration: _flatCard(),
-                            child: selectedRef == null
-                                ? const Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.all(24),
-                                      child: Text(
-                                        'Seleziona un task dall’elenco per aprire la scheda di laboratorio.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(color: kTextDim),
-                                      ),
-                                    ),
-                                  )
-                                : _taskSheet(
-                                    selectedRef,
-                                    piani['${selectedRef.task.id}'],
-                                    itemsMap,
+          child: split
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 5, child: listPane),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      flex: 4,
+                      child: Container(
+                        decoration: _flatCard(),
+                        child: selectedRef == null
+                            ? const Center(
+                                child: Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: Text(
+                                    'Seleziona un task dall’elenco per aprire la scheda di laboratorio.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: kTextDim),
                                   ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : taskList(),
+                                ),
+                              )
+                            : _taskSheet(
+                                selectedRef,
+                                piani['${selectedRef.task.id}'],
+                                itemsMap,
+                              ),
+                      ),
+                    ),
+                  ],
+                )
+              : listPane,
         ),
       ],
     );
@@ -942,6 +735,7 @@ class _LabTabState extends State<LabTab>
               const SizedBox(height: 4),
               Text(
                 [
+                  if (taskRef.courseType != null) taskRef.courseType!.code,
                   'M${taskRef.module.displayCode}',
                   '${taskRef.submodule.code} ${taskRef.submodule.name}',
                   '${fmtLabNum(t.plannedHours)} h',

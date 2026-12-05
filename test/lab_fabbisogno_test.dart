@@ -4,6 +4,7 @@ import 'package:corsi/models/reference_models.dart';
 import 'package:corsi/models/schedule_models.dart';
 import 'package:corsi/screens/instructor/instructor_lab_screen.dart';
 import 'package:corsi/screens/shared/lab_tab.dart';
+import 'package:corsi/screens/shared/lab_widgets.dart';
 import 'package:corsi/services/gh_db_service.dart';
 import 'package:corsi/services/lab_service.dart';
 import 'package:corsi/services/pdf_export_service.dart';
@@ -407,5 +408,369 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Task pratico non trovato.'), findsOneWidget);
+  });
+
+  test('LabService.savePlan: rev esplicita (anche più bassa) e regola data agg',
+      () async {
+    final doc = <String, dynamic>{
+      'items': <dynamic>[],
+      'piani': <String, dynamic>{
+        '101': const LabPlan(
+          obiettivo: 'Test',
+          rev: 3,
+          agg: '2025-05-01',
+          bozza: true,
+        ).toJson(),
+      },
+    };
+    final svc = LabService(editDoc: (edit) async {
+      edit(doc);
+    });
+
+    final nowDate = DateTime.now();
+    final today =
+        '${nowDate.year.toString().padLeft(4, '0')}-${nowDate.month.toString().padLeft(2, '0')}-${nowDate.day.toString().padLeft(2, '0')}';
+
+    // Piano nuovo parte da rev 0 e data di oggi.
+    final created = await svc.savePlan(
+      999,
+      const LabPlan(obiettivo: 'Nuovo'),
+      newRev: true,
+    );
+    expect(created.rev, 0);
+    expect(created.agg, today);
+
+    // Modifica senza nuova revisione: restano rev 3 e vecchia data.
+    final unchanged = await svc.savePlan(
+      101,
+      const LabPlan(obiettivo: 'Correzione testo'),
+      newRev: false,
+    );
+    expect(unchanged.rev, 3);
+    expect(unchanged.agg, '2025-05-01');
+
+    // Rev esplicita uguale alla precedente vince su newRev: true -> data invariata.
+    final sameExplicit = await svc.savePlan(
+      101,
+      const LabPlan(obiettivo: 'Altra correzione'),
+      newRev: true,
+      rev: 3,
+    );
+    expect(sameExplicit.rev, 3);
+    expect(sameExplicit.agg, '2025-05-01');
+
+    // Rev esplicita più bassa (correzione da 3 a 1): vince su newRev e aggiorna la data.
+    final lowered = await svc.savePlan(
+      101,
+      const LabPlan(obiettivo: 'Riallineamento rev'),
+      newRev: false,
+      rev: 1,
+    );
+    expect(lowered.rev, 1);
+    expect(lowered.agg, today);
+  });
+
+  test('LabService.groupTasksByModule raggruppa per displayCode e unisce omonimi',
+      () {
+    const tb1 = CourseTypeInfo(
+      id: 'b1',
+      code: 'TB1',
+      name: 'B1',
+      category: 'B1',
+      maxAttendees: 28,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 27),
+      modules: [
+        ModuleInfo(
+          number: 11,
+          label: '11A',
+          name: 'Impianti',
+          theoryHours: 1,
+          practicalHours: 1,
+          submodules: [
+            SubmoduleInfo(
+              code: '11A.1',
+              name: 'Rotore',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(id: 301, programTaskId: 1, name: 'Controllo pale', plannedHours: 1),
+              ],
+            ),
+          ],
+        ),
+        ModuleInfo(
+          number: 7,
+          name: 'Maintenance Practices',
+          theoryHours: 1,
+          practicalHours: 1,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.18',
+              name: 'Assembly',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(id: 102, programTaskId: 2, name: 'Frenatura dadi', plannedHours: 2),
+              ],
+            ),
+            SubmoduleInfo(
+              code: '7.8',
+              name: 'Riveting',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(id: 101, programTaskId: 1, name: 'Rivettatura lamiera', plannedHours: 3),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    const tb2 = CourseTypeInfo(
+      id: 'b2',
+      code: 'TB2',
+      name: 'B2',
+      category: 'B2',
+      maxAttendees: 28,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 27),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Maintenance Practices',
+          theoryHours: 1,
+          practicalHours: 1,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.8',
+              name: 'Riveting',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(id: 201, programTaskId: 1, name: 'Rivettatura lamiera', plannedHours: 3),
+                PracticalTask(id: 202, programTaskId: 2, name: 'Cablaggio avionico', plannedHours: 2),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final grouped = LabService.groupTasksByModule(
+      [tb1, tb2],
+      const {'101': LabPlan(bozza: false), '201': LabPlan(bozza: true)},
+    );
+
+    // Ordine moduli: M7 prima di M11A
+    expect([for (final g in grouped) g.$1.displayCode], ['7', '11A']);
+
+    // In M7: 7.8 prima di 7.18; 'Rivettatura lamiera' unito in 1 riga con TB1 e TB2
+    final m7 = grouped.first.$2;
+    expect(m7.length, 3);
+    expect(m7[0].task.name, 'Rivettatura lamiera');
+    expect(m7[0].variants.map((v) => v.ref.courseType!.code).toList(), ['TB1', 'TB2']);
+    expect(m7[1].task.name, 'Cablaggio avionico');
+    expect(m7[1].variants.map((v) => v.ref.courseType!.code).toList(), ['TB2']);
+    expect(m7[2].task.name, 'Frenatura dadi');
+    expect(m7[2].variants.map((v) => v.ref.courseType!.code).toList(), ['TB1']);
+  });
+
+  testWidgets(
+      'showLabPlanEditorDialog: campo Revisione sincronizzato con Nuova revisione e piano nuovo da 0',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ref = LabTaskRef(
+      courseType: makeCourseType(),
+      module: makeCourseType().modules.first,
+      submodule: makeCourseType().modules.first.submodules.first,
+      task: makeCourseType().modules.first.submodules.first.practicalTasks.first,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => Column(
+              children: [
+                ElevatedButton(
+                  onPressed: () => showLabPlanEditorDialog(
+                    ctx,
+                    taskRef: ref,
+                    initialPlan: const LabPlan(rev: 3, bozza: true),
+                  ),
+                  child: const Text('Modifica esistente'),
+                ),
+                ElevatedButton(
+                  onPressed: () => showLabPlanEditorDialog(ctx, taskRef: ref),
+                  child: const Text('Nuovo piano'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // 1) Piano esistente rev. 3 -> campo parte da 4 (3 + 1)
+    await tester.tap(find.text('Modifica esistente'));
+    await tester.pumpAndSettle();
+
+    TextField revField() => tester.widgetList<TextField>(find.byType(TextField))
+        .firstWhere((f) => f.decoration?.hintText == '0');
+
+    expect(revField().controller!.text, '4');
+
+    // Togli la spunta Nuova revisione -> campo torna a 3
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    expect(revField().controller!.text, '3');
+
+    // Rimetti la spunta -> campo torna a 4
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    expect(revField().controller!.text, '4');
+
+    // Scrivi a mano un valore più basso (1)
+    await tester.enterText(
+      find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == '0'),
+      '1',
+    );
+    await tester.pump();
+    expect(revField().controller!.text, '1');
+
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
+
+    // 2) Piano nuovo -> campo parte da 0, niente checkbox Nuova revisione
+    await tester.tap(find.text('Nuovo piano'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(revField().controller!.text, '0');
+  });
+
+  testWidgets('LabModuleAccordionList: chiusi di default, aperti in ricerca, chip e 360px',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    const ct1 = CourseTypeInfo(
+      id: 'b1',
+      code: 'TB1',
+      name: 'B1',
+      category: 'B1',
+      maxAttendees: 28,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 27),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Maintenance Practices',
+          theoryHours: 1,
+          practicalHours: 1,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.8',
+              name: 'Riveting',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(
+                  id: 101,
+                  programTaskId: 1,
+                  name: 'Rivettatura lamiera in lega leggera con nome lungo per verifica a capo a 360px',
+                  plannedHours: 3,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    const ct2 = CourseTypeInfo(
+      id: 'b2',
+      code: 'TB2',
+      name: 'B2',
+      category: 'B2',
+      maxAttendees: 28,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 27),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Maintenance Practices',
+          theoryHours: 1,
+          practicalHours: 1,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.8',
+              name: 'Riveting',
+              theoryHours: 0,
+              practicalHours: 1,
+              practicalTasks: [
+                PracticalTask(
+                  id: 201,
+                  programTaskId: 1,
+                  name: 'Rivettatura lamiera in lega leggera con nome lungo per verifica a capo a 360px',
+                  plannedHours: 3,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final groups = LabService.groupTasksByModule(
+      [ct1, ct2],
+      const {'101': LabPlan(bozza: false)},
+    );
+    int? openedId;
+
+    var searching = false;
+    late StateSetter setHost;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (ctx, child) => MediaQuery(
+          data: MediaQuery.of(ctx).copyWith(textScaler: const TextScaler.linear(1.35)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) {
+              setHost = setState;
+              return LabModuleAccordionList(
+                groups: groups,
+                filterKey: '$searching/null/false/false',
+                searching: searching,
+                ellipsis: false,
+                onOpenTask: (r) => openedId = r.task.id,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('M7 Maintenance Practices'), findsOneWidget);
+    expect(find.text('1 task'), findsOneWidget);
+    // Chiuso di default: chip TB1/TB2 non visibili prima del tap
+    expect(find.text('TB1'), findsNothing);
+
+    await tester.tap(find.text('M7 Maintenance Practices'));
+    await tester.pumpAndSettle();
+    expect(find.text('TB1'), findsOneWidget);
+    expect(find.text('TB2'), findsOneWidget);
+    await tester.tap(find.text('TB2'));
+    await tester.pump();
+    expect(openedId, 201);
+
+    // Con ricerca attiva il modulo si apre da solo
+    setHost(() => searching = true);
+    await tester.pumpAndSettle();
+    expect(find.text('TB1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

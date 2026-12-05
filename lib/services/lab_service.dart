@@ -20,6 +20,22 @@ class LabTaskRef {
   });
 }
 
+/// Voce di task nella navigazione per moduli: uno o più corsi (varianti) che
+/// condividono lo stesso task nello stesso modulo.
+class LabTaskGroup {
+  final ModuleInfo module;
+  final SubmoduleInfo submodule;
+  final PracticalTask task;
+  final List<({LabTaskRef ref, LabPlan? plan})> variants;
+
+  const LabTaskGroup({
+    required this.module,
+    required this.submodule,
+    required this.task,
+    required this.variants,
+  });
+}
+
 class LabTaskUsage {
   final LabTaskRef taskRef;
   final LabPlan plan;
@@ -111,7 +127,16 @@ class LabCourseNeed {
 }
 
 class LabService {
+  LabService({
+    Future<void> Function(bool Function(Map<String, dynamic> doc) edit)? editDoc,
+  }) : _editDoc = editDoc;
+
   final _db = GhDbService();
+  final Future<void> Function(bool Function(Map<String, dynamic> doc) edit)?
+      _editDoc;
+
+  Future<void> _editLaboratorio(bool Function(Map<String, dynamic> doc) edit) =>
+      (_editDoc ?? _db.editLaboratorio)(edit);
 
   static final _rng = math.Random.secure();
 
@@ -310,19 +335,31 @@ class LabService {
   }
 
   /// [newRev] false = modifica senza nuova revisione: restano rev e data.
-  Future<LabPlan> savePlan(int taskId, LabPlan draft, {bool newRev = true}) async {
+  /// Se [rev] è specificato (>= 0), sovrascrive [newRev]; la data diventa oggi
+  /// solo se la revisione cambia o il piano è nuovo, altrimenti resta quella di prima.
+  Future<LabPlan> savePlan(
+    int taskId,
+    LabPlan draft, {
+    bool newRev = true,
+    int? rev,
+  }) async {
     late LabPlan saved;
-    await _db.editLaboratorio((doc) {
+    await _editLaboratorio((doc) {
       final piani = Map<String, dynamic>.from(doc['piani'] as Map? ?? const {});
       final key = '$taskId';
-      final prev = piani[key];
-      final prevRev = prev is Map ? ((prev['rev'] as num?)?.toInt() ?? 0) : 0;
-      final prevAgg = prev is Map ? prev['agg'] as String? : null;
+      final rawPrev = piani[key];
+      final prev = rawPrev is Map ? rawPrev : null;
+      final prevRev = prev != null ? ((prev['rev'] as num?)?.toInt() ?? 0) : 0;
+      final prevAgg = prev != null ? prev['agg'] as String? : null;
+      // Primo salvataggio = rev. 0, come il registro del materiale.
+      final nextRev = rev != null
+          ? (rev < 0 ? 0 : rev)
+          : (prev != null && newRev ? prevRev + 1 : prevRev);
+      final changed = prev == null || nextRev != prevRev;
       saved = draft.copyWith(
         perPostazione: draft.perPostazione < 1 ? 1 : draft.perPostazione,
-        // Primo salvataggio = rev. 0, come il registro del materiale.
-        rev: prev != null && newRev ? prevRev + 1 : prevRev,
-        agg: newRev || prevAgg == null ? _today() : prevAgg,
+        rev: nextRev,
+        agg: changed || prevAgg == null ? _today() : prevAgg,
       );
       piani[key] = saved.toJson();
       doc['piani'] = piani;
@@ -375,6 +412,84 @@ class LabService {
                 task: t,
               ),
       ];
+
+  /// Raggruppa i task pratici di [courseTypes] per modulo ([ModuleInfo.displayCode])
+  /// nell'ordine della biblioteca. Task con lo stesso nome nello stesso modulo
+  /// su più tipi corso vengono uniti in un'unica riga, ordinati per sottomodulo e
+  /// numero (`programTaskId`).
+  static List<(ModuleInfo, List<LabTaskGroup>)> groupTasksByModule(
+    List<CourseTypeInfo> courseTypes,
+    Map<String, LabPlan> piani, {
+    bool Function(LabTaskRef ref, LabPlan? plan)? where,
+  }) {
+    final seenTaskIds = <int>{};
+    final mods = <String,
+        (ModuleInfo, Map<String, List<({LabTaskRef ref, LabPlan? plan})>>)>{};
+
+    for (final ct in courseTypes) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            if (!seenTaskIds.add(t.id)) continue;
+            final ref = LabTaskRef(
+              courseType: ct,
+              module: m,
+              submodule: s,
+              task: t,
+            );
+            final plan = piani['${t.id}'];
+            if (where != null && !where(ref, plan)) continue;
+
+            final modEntry = mods.putIfAbsent(
+              m.displayCode,
+              () => (m, <String, List<({LabTaskRef ref, LabPlan? plan})>>{}),
+            );
+            final buckets = modEntry.$2;
+            final normName =
+                t.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+            var key = normName.isEmpty ? 'id:${t.id}' : normName;
+            if (normName.isNotEmpty &&
+                (buckets[key]?.any((v) => v.ref.courseType?.id == ct.id) ??
+                    false)) {
+              key = '$normName#${t.id}';
+            }
+            buckets.putIfAbsent(key, () => []).add((ref: ref, plan: plan));
+          }
+        }
+      }
+    }
+
+    final result = <(ModuleInfo, List<LabTaskGroup>)>[];
+    for (final (m, buckets) in mods.values) {
+      final groups = <LabTaskGroup>[];
+      for (final list in buckets.values) {
+        final rep = list.reduce((a, b) {
+          final sc =
+              compareMaterialCode(a.ref.submodule.code, b.ref.submodule.code);
+          if (sc != 0) return sc <= 0 ? a : b;
+          final pc =
+              a.ref.task.programTaskId.compareTo(b.ref.task.programTaskId);
+          return pc <= 0 ? a : b;
+        });
+        groups.add(LabTaskGroup(
+          module: rep.ref.module,
+          submodule: rep.ref.submodule,
+          task: rep.ref.task,
+          variants: list,
+        ));
+      }
+      groups.sort((a, b) {
+        final sc = compareMaterialCode(a.submodule.code, b.submodule.code);
+        if (sc != 0) return sc;
+        final pc = a.task.programTaskId.compareTo(b.task.programTaskId);
+        if (pc != 0) return pc;
+        return a.task.id.compareTo(b.task.id);
+      });
+      result.add((m, groups));
+    }
+    result.sort((a, b) => compareMaterialCode(a.$1.displayCode, b.$1.displayCode));
+    return result;
+  }
 
   /// Codice identificativo del data module (DMC) in stile S1000D:
   /// `DMC-SMAM-<CODICE TIPO CORSO>-<sottomodulo con trattini>-T<programTaskId 2 cifre>-<rev 2 cifre>`.

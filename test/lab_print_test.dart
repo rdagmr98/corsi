@@ -217,23 +217,51 @@ void main() {
     expect(String.fromCharCodes(draftBytes.take(5)), '%PDF-');
     expect(draftBytes.length, greaterThan(1000));
 
-    // Data module multipagina (procedura lunga con testi lunghi mai troncati)
+    // Data module multipagina (tanti materiali e tanti passi: >30 materiali, 25 passi,
+    // con una categoria che da sola supera una pagina per verificare il taglio tabella)
+    final manyItems = <LabItem>[
+      for (var i = 1; i <= 34; i++)
+        LabItem(
+          id: 'it-many-$i',
+          nome: 'Attrezzatura o materiale di prova n. $i con descrizione tecnica estesa per verifica salto pagina',
+          categoria: i <= 30
+              ? LabCategory.attrezzo
+              : (i <= 32 ? LabCategory.consumabile : LabCategory.componente),
+          unita: i <= 30 ? 'pz' : 'm',
+          giacenza: i.isEven ? 2 : 0,
+          ubicazione: 'Scaffale $i',
+        ),
+    ];
+    final manyItemsMap = {
+      ...itemsMap,
+      for (final it in manyItems) it.id: it,
+    };
+    final longPlan = LabPlan(
+      obiettivo: piani['101']!.obiettivo,
+      sicurezza: piani['101']!.sicurezza,
+      perPostazione: 2,
+      passi: [
+        for (var i = 1; i <= 25; i++)
+          'Passo $i: eseguire controllo visivo, dimensionale e funzionale del componente secondo la pubblicazione tecnica del sistema verificando assenza di cricche, giochi anomali o corrosione.',
+      ],
+      materiali: [
+        for (final it in manyItems)
+          LabMaterial(
+            item: it.id,
+            qta: 2,
+            per: it.categoria.isConsumable
+                ? LabMaterial.perFrequentatore
+                : LabMaterial.perPostazione,
+          ),
+      ],
+      rev: 3,
+      agg: '2026-12-05',
+      bozza: false,
+    );
     final longPlanBytes = await PdfExportService.labPlanPdf(
       taskRef: singleRef,
-      plan: LabPlan(
-        obiettivo: piani['101']!.obiettivo,
-        sicurezza: piani['101']!.sicurezza,
-        perPostazione: 2,
-        passi: [
-          for (var i = 1; i <= 25; i++)
-            'Passo $i: eseguire controllo visivo, dimensionale e funzionale del componente secondo la pubblicazione tecnica del sistema verificando assenza di cricche, giochi anomali o corrosione.',
-        ],
-        materiali: piani['101']!.materiali,
-        rev: 3,
-        agg: '2026-12-05',
-        bozza: false,
-      ),
-      itemsMap: itemsMap,
+      plan: longPlan,
+      itemsMap: manyItemsMap,
     );
     expect(String.fromCharCodes(longPlanBytes.take(5)), '%PDF-');
     expect(longPlanBytes.length, greaterThan(singleBytes.length));
@@ -296,14 +324,36 @@ void main() {
     expect(String.fromCharCodes(needsReportBytes.take(5)), '%PDF-');
     expect(needsReportBytes.length, greaterThan(2000));
 
+    final longNeed = LabService.computeCourseNeed(
+      course: course,
+      courseType: courseType,
+      items: [...items, ...manyItems],
+      piani: {
+        ...piani,
+        '101': longPlan,
+      },
+    );
+    final longNeedsReportBytes = await PdfExportService.labNeedsReportPdf(
+      longNeed,
+      notes: [
+        for (var i = 1; i <= 12; i++)
+          'Nota $i: verifica dotazioni di laboratorio per le attività pratiche del corso con dettaglio puntuale per ogni articolo mancante.',
+      ].join('\n'),
+      date: now,
+    );
+    expect(String.fromCharCodes(longNeedsReportBytes.take(5)), '%PDF-');
+
     final outDir = Platform.environment['LAB_PDF_DIR'];
     if (outDir != null && outDir.trim().isNotEmpty) {
       Directory(outDir).createSync(recursive: true);
       File('$outDir/data_module_singolo.pdf').writeAsBytesSync(singleBytes);
+      File('$outDir/data_module_lungo.pdf').writeAsBytesSync(longPlanBytes);
       File('$outDir/manuale_piani_lab.pdf')
           .writeAsBytesSync(manualWithDraftsBytes);
       File('$outDir/fabbisogno_completo.pdf')
           .writeAsBytesSync(needsReportBytes);
+      File('$outDir/fabbisogno_lungo.pdf')
+          .writeAsBytesSync(longNeedsReportBytes);
     }
   });
 
