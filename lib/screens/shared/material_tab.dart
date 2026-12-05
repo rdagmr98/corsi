@@ -503,7 +503,15 @@ class _MaterialTabState extends State<MaterialTab> {
             Color color,
             List<MaterialRow> rows
           }) g) =>
-      _photo(g.rows.first.pdfs.first.same, g.color, g.title);
+      _photo(
+        g.rows
+            .expand((r) => r.pdfs)
+            .map((p) => p.same)
+            .whereType<String>()
+            .firstOrNull,
+        g.color,
+        g.title,
+      );
 
   /// Griglia di card per modulo; clic = card dei sottomoduli. La ricerca
   /// testuale mostra i risultati di tutti i moduli, a sezioni. Desktop e
