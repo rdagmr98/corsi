@@ -7,6 +7,7 @@ import '../../providers/auth_provider.dart';
 import '../../services/course_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
+import '../../services/kpi_service.dart';
 import '../../theme.dart';
 import '../master/course_detail_screen.dart' show instructorsIn;
 
@@ -441,6 +442,15 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
                     : '—',
               ),
               _psLine('Ritardo (sett.)', course.delayWeeks?.toString() ?? '—'),
+              () {
+                final d = KpiService.delayOf(course);
+                return _psLine(
+                  'Scostamento lezioni',
+                  d == null
+                      ? 'da compilare in Analisi'
+                      : '$d gg · ${KpiIndicator.a.band(d)!.label}',
+                );
+              }(),
               _psLine(
                 'Aula default',
                 course.resolvedDefaultAula != null

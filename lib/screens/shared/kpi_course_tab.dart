@@ -13,6 +13,7 @@ import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
+import '../../utils/snackbar.dart';
 import 'questionnaire_kpi_card.dart';
 
 /// Analisi corsi (MTOE 3.3): indicatori a..d sul complesso dei corsi o sul
@@ -570,7 +571,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
         c.id: TextEditingController(text: KpiService.delayOf(c)?.toString() ?? '')
     };
     final semCtrl = TextEditingController(text: KpiService.semesterLabel(_from, _to));
-    final anaCtrl = TextEditingController();
+    final anaCtrl = TextEditingController(text: _savedAnalysis());
     final tmCtrl = TextEditingController(
         text: (quFirme['tm'] as String?) ?? (confFirme['tm'] as String?) ?? '');
     final emCtrl = TextEditingController(text: (quFirme['em'] as String?) ?? '');
@@ -767,6 +768,9 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             ..['qu01_firme'] = {'tm': cur.$1, 'em': cur.$2, 'qm': cur.$3});
         } catch (_) {}
       }
+      if (widget.showAllCourses && anaCtrl.text.trim() != _savedAnalysis()) {
+        await _saveAnalysis(anaCtrl.text);
+      }
       await PdfExportService.downloadQu01(data);
     }
     for (final c in [semCtrl, anaCtrl, tmCtrl, emCtrl, qmCtrl, ...delayCtrls.values]) {
@@ -872,8 +876,14 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
         const SizedBox(height: 16),
         _filtersCard(c),
         const SizedBox(height: 16),
+        _stepsCard(wide),
+        _heading('Indicatori del periodo',
+            'I quattro indicatori del MTOE 3.3 nelle fasce del MTOE-QU-01'),
         _tiles(),
-        const SizedBox(height: 16),
+        _heading(c == null ? 'Dettaglio per corso' : 'Dettaglio per modulo',
+            c == null
+                ? 'Valori per corso, cosa analizzare e andamento negli ultimi semestri'
+                : 'Torna a «Tutti i corsi» in Ambito per il quadro complessivo'),
         _pair(wide, left, right),
         if (c != null) ...[
           const SizedBox(height: 16),
@@ -893,6 +903,240 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
     });
   }
 
+  // ── Percorso del semestre: scostamenti → analisi e azioni → stampa ──────
+
+  String get _semKey => KpiService.semesterLabel(_from, _to);
+
+  String _savedAnalysis() =>
+      ((GhDbService().amcData['qu01_analisi'] as Map?)?[_semKey] as String?) ?? '';
+
+  Future<void> _saveAnalysis(String text) async {
+    final db = GhDbService();
+    final all = Map<String, dynamic>.from(db.amcData['qu01_analisi'] as Map? ?? const {});
+    if (text.trim().isEmpty) {
+      all.remove(_semKey);
+    } else {
+      all[_semKey] = text.trim();
+    }
+    try {
+      await db.saveAmc(Map<String, dynamic>.from(db.amcData)..['qu01_analisi'] = all);
+    } catch (_) {
+      showAppError('Salvataggio dell\'analisi non riuscito. Riprova.');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editAnalysis() async {
+    final items = _buildAttentionItems().where((i) => !i.missingDelay).toList();
+    final ctrl = TextEditingController(text: _savedAnalysis());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kSurface,
+        title: Text('Analisi e azioni proposte · $_semKey',
+            style: const TextStyle(color: kText, fontSize: 16)),
+        content: SizedBox(
+          width: wideDialogW(context, 640),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+                items.isEmpty
+                    ? 'Tutti i valori sono in fascia Ottimo: l\'analisi è facoltativa.'
+                    : 'Valori da spiegare (cause e azioni correttive o preventive):',
+                style: const TextStyle(color: kTextDim, fontSize: 12)),
+            const SizedBox(height: 6),
+            for (final it in items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(color: it.color, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(it.text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kText, fontSize: 12)),
+                  ),
+                ]),
+              ),
+            const SizedBox(height: 12),
+            const Text('Testo che va sul MTOE-QU-01',
+                style: TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              minLines: 6,
+              maxLines: 12,
+              style: const TextStyle(color: kText, fontSize: 13),
+              decoration: const InputDecoration(
+                  hintText: 'Es. M10: media sotto 27 su un solo voto, si verifica al prossimo accertamento.'),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annulla')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Salva')),
+        ],
+      ),
+    );
+    if (ok == true) await _saveAnalysis(ctrl.text);
+    ctrl.dispose();
+  }
+
+  Widget _heading(String title, String sub) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 22, 2, 10),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(title,
+              style: const TextStyle(color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTextDim, fontSize: 12)),
+          ),
+        ]),
+      );
+
+  /// Un passo: numero (spunta se fatto), titolo, stato, azione.
+  Widget _step(int n, String title, String status, Color statusColor, bool done, Widget? action) =>
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: done ? kAccent.withValues(alpha: 0.18) : kPrimary.withValues(alpha: 0.18),
+            border: Border.all(color: done ? kAccent : kPrimary),
+          ),
+          child: done
+              ? const Icon(Icons.check, size: 16, color: kAccent)
+              : Text('$n',
+                  style: const TextStyle(color: kText, fontSize: 13, fontWeight: FontWeight.w700)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title,
+                style: const TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 3),
+            Text(status, style: TextStyle(color: statusColor, fontSize: 12)),
+            if (action != null) ...[const SizedBox(height: 8), action],
+          ]),
+        ),
+      ]);
+
+  Widget _stepsCard(bool wide) {
+    final courses = _an.courses;
+    final missing = courses.where((k) => k.delayDays == null).toList();
+    final values = _buildAttentionItems().where((i) => !i.missingDelay).toList();
+    final red = values.where((i) => i.color == kError).length;
+    final saved = _savedAnalysis();
+    final isTm = widget.showAllCourses;
+
+    final delayAction = courses.isEmpty
+        ? null
+        : PopupMenuButton<Course>(
+            tooltip: 'Scegli il corso',
+            color: kSurface,
+            onSelected: _editDelay,
+            itemBuilder: (_) => [
+              for (final k in courses)
+                PopupMenuItem(
+                  value: k.course,
+                  child: Text(
+                      '${k.course.title} · ${k.delayDays == null ? 'da compilare' : '${k.delayDays} gg'}',
+                      style: TextStyle(color: k.delayDays == null ? kWarning : kText, fontSize: 13)),
+                ),
+            ],
+            child: IgnorePointer(
+              child: OutlinedButton.icon(
+                onPressed: () {},
+                icon: const Icon(Icons.edit_calendar_outlined, size: 16),
+                label: Text(missing.isEmpty ? 'Modifica' : 'Compila'),
+              ),
+            ),
+          );
+
+    final steps = [
+      _step(
+        1,
+        'Scostamento lezioni',
+        courses.isEmpty
+            ? 'Nessun corso nel periodo'
+            : missing.isEmpty
+                ? 'Compilato per ${courses.length == 1 ? 'il corso' : 'tutti i ${courses.length} corsi'}'
+                : 'Da compilare: ${missing.map((k) => k.course.title).join(', ')}',
+        missing.isEmpty ? kTextDim : kWarning,
+        courses.isNotEmpty && missing.isEmpty,
+        delayAction,
+      ),
+      _step(
+        2,
+        'Analisi e azioni',
+        saved.isNotEmpty
+            ? 'Scritta: ${saved.replaceAll('\n', ' ')}'
+            : red > 0
+                ? 'Obbligatoria: $red ${red == 1 ? 'valore non accettabile' : 'valori non accettabili'}'
+                : values.isNotEmpty
+                    ? 'Consigliata: ${values.length} ${values.length == 1 ? 'valore' : 'valori'} in fascia Buono'
+                    : 'Facoltativa: tutto in fascia Ottimo',
+        saved.isEmpty && red > 0 ? kError : kTextDim,
+        saved.isNotEmpty,
+        isTm
+            ? OutlinedButton.icon(
+                onPressed: _editAnalysis,
+                icon: const Icon(Icons.edit_note, size: 18),
+                label: Text(saved.isEmpty ? 'Scrivi' : 'Modifica'),
+              )
+            : const Text('A cura del Training Manager',
+                style: TextStyle(color: kTextDim, fontSize: 11)),
+      ),
+      _step(
+        3,
+        'Stampa MTOE-QU-01',
+        'PDF con indicatori, scostamenti e analisi, da firmare',
+        kTextDim,
+        false,
+        ElevatedButton.icon(
+          onPressed: _printQu01,
+          icon: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+          label: const Text('Stampa'),
+        ),
+      ),
+    ];
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Chiusura del periodo · $_semKey',
+            style: const TextStyle(color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        const Text('Ogni semestre, in quest\'ordine: i dati di qualità e voti arrivano da soli, '
+            'lo scostamento e l\'analisi si scrivono qui.',
+            style: TextStyle(color: kTextDim, fontSize: 12)),
+        const SizedBox(height: 14),
+        if (wide)
+          IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (final (i, st) in steps.indexed) ...[
+                if (i > 0) const VerticalDivider(width: 32, color: kBorder),
+                Expanded(child: st),
+              ],
+            ]),
+          )
+        else
+          for (final (i, st) in steps.indexed) ...[
+            if (i > 0) const Divider(height: 24, color: kBorder),
+            st,
+          ],
+      ]),
+    );
+  }
+
   Widget _header(Course? c) {
     final period = _from == null && _to == null
         ? 'intero periodo'
@@ -905,19 +1149,13 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
           const Text('Analisi corsi',
               style: TextStyle(color: kText, fontSize: 20, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text('$scope · $period · fasce del MTOE-QU-01',
+          Text('$scope · $period',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: kTextDim, fontSize: 12)),
         ]),
       ),
       const SizedBox(width: 12),
-      OutlinedButton.icon(
-        onPressed: _printQu01,
-        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
-        label: const Text('Stampa MTOE-QU-01'),
-      ),
-      const SizedBox(width: 4),
       IconButton(
         tooltip: 'Ricarica dati',
         onPressed: _reload,
@@ -1597,12 +1835,12 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   }
 
   Widget _attentionCard() {
-    final items = _buildAttentionItems();
+    final items = _buildAttentionItems().where((i) => !i.missingDelay).toList();
     final hasMeasured = KpiIndicator.values.any((k) => _an.result(k).band != null);
     return _section(
       Icons.assignment_late_outlined,
       'Da analizzare',
-      'MTOE 3.4: valori Non accettabile o Buono e scostamenti mancanti',
+      'Valori fuori dalla fascia Ottimo: le cause vanno in «Analisi e azioni» (MTOE 3.4)',
       items.isEmpty
           ? (hasMeasured
               ? const Row(children: [
@@ -1770,7 +2008,12 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
-                                      child: Text('${k.name})',
+                                      child: Text('${k.name}) ${switch (k) {
+                                            KpiIndicator.a => 'Scost.',
+                                            KpiIndicator.b => 'Qualità',
+                                            KpiIndicator.c => 'Voti',
+                                            KpiIndicator.d => 'Insuff.',
+                                          }}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
