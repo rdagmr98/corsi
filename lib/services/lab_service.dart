@@ -1,0 +1,480 @@
+import 'dart:math' as math;
+
+import '../models/course_models.dart';
+import '../models/lab_models.dart';
+import '../models/reference_models.dart';
+import 'gh_db_service.dart';
+import 'reference_service.dart';
+
+class LabTaskRef {
+  final CourseTypeInfo? courseType;
+  final ModuleInfo module;
+  final SubmoduleInfo submodule;
+  final PracticalTask task;
+
+  const LabTaskRef({
+    this.courseType,
+    required this.module,
+    required this.submodule,
+    required this.task,
+  });
+}
+
+class LabTaskUsage {
+  final LabTaskRef taskRef;
+  final LabPlan plan;
+  final int stations;
+  final double rawQta;
+  final String per;
+  final double qtyForTask;
+
+  const LabTaskUsage({
+    required this.taskRef,
+    required this.plan,
+    required this.stations,
+    required this.rawQta,
+    required this.per,
+    required this.qtyForTask,
+  });
+}
+
+class LabItemNeed {
+  final LabItem item;
+  final double fabbisogno;
+  final double giacenza;
+  final double mancanza;
+  final List<LabTaskUsage> usages;
+  final bool missingFromCatalog;
+
+  const LabItemNeed({
+    required this.item,
+    required this.fabbisogno,
+    required this.giacenza,
+    required this.mancanza,
+    required this.usages,
+    this.missingFromCatalog = false,
+  });
+
+  bool get isMissing => mancanza > 0;
+}
+
+class LabCourseNeed {
+  final Course course;
+  final CourseTypeInfo? courseType;
+  final int attendeeCount;
+  final int totalTasksCount;
+  final int plannedTasksCount;
+  final int draftPlansCount;
+  final int typicalPerPostazione;
+  final int typicalStations;
+  final int minStations;
+  final int maxStations;
+  final List<LabTaskRef> missingPlanTasks;
+  final List<LabItemNeed> items;
+
+  const LabCourseNeed({
+    required this.course,
+    required this.courseType,
+    required this.attendeeCount,
+    required this.totalTasksCount,
+    required this.plannedTasksCount,
+    required this.draftPlansCount,
+    required this.typicalPerPostazione,
+    required this.typicalStations,
+    required this.minStations,
+    required this.maxStations,
+    required this.missingPlanTasks,
+    required this.items,
+  });
+
+  List<LabItemNeed> get missingItems =>
+      items.where((i) => i.mancanza > 0).toList();
+
+  int get missingItemsCount => items.where((i) => i.mancanza > 0).length;
+}
+
+class LabService {
+  final _db = GhDbService();
+
+  static final _rng = math.Random.secure();
+
+  static String newUuid() {
+    final b = List<int>.generate(16, (_) => _rng.nextInt(256));
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    String hex(int v) => v.toRadixString(16).padLeft(2, '0');
+    final s = [for (final x in b) hex(x)].join();
+    return '${s.substring(0, 8)}-${s.substring(8, 12)}-${s.substring(12, 16)}-${s.substring(16, 20)}-${s.substring(20)}';
+  }
+
+  List<LabItem> getItems() {
+    final raw = _db.laboratorio['items'] as List? ?? const [];
+    final list = [
+      for (final r in raw)
+        if (r is Map) LabItem.fromJson(Map<String, dynamic>.from(r)),
+    ];
+    list.sort((a, b) => a.nome.toLowerCase().compareTo(b.nome.toLowerCase()));
+    return list;
+  }
+
+  Map<String, LabItem> getItemsMap() => {for (final i in getItems()) i.id: i};
+
+  Map<String, LabPlan> getPiani() {
+    final raw = _db.laboratorio['piani'] as Map? ?? const {};
+    return {
+      for (final e in raw.entries)
+        if (e.value is Map)
+          '${e.key}': LabPlan.fromJson(Map<String, dynamic>.from(e.value as Map)),
+    };
+  }
+
+  LabPlan? getPlan(int taskId) => getPiani()['$taskId'];
+
+  Map<String, int> itemUsageCounts() {
+    final counts = <String, int>{};
+    for (final p in getPiani().values) {
+      final usedInPlan = {for (final m in p.materiali) m.item};
+      for (final id in usedInPlan) {
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  int planCountForItem(String itemId) => itemUsageCounts()[itemId] ?? 0;
+
+  bool isItemInUse(String itemId) => planCountForItem(itemId) > 0;
+
+  LabTaskRef? findTaskById(int taskId, [CourseTypeInfo? preferredType]) {
+    if (preferredType != null) {
+      for (final m in preferredType.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            if (t.id == taskId) {
+              return LabTaskRef(
+                courseType: preferredType,
+                module: m,
+                submodule: s,
+                task: t,
+              );
+            }
+          }
+        }
+      }
+    }
+    for (final ct in ReferenceService().getCourseTypes()) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            if (t.id == taskId) {
+              return LabTaskRef(
+                courseType: ct,
+                module: m,
+                submodule: s,
+                task: t,
+              );
+            }
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  List<LabTaskRef> tasksUsingItem(String itemId) {
+    final piani = getPiani();
+    final matchingIds = <int>{};
+    for (final e in piani.entries) {
+      if (e.value.materiali.any((m) => m.item == itemId)) {
+        final tid = int.tryParse(e.key);
+        if (tid != null) matchingIds.add(tid);
+      }
+    }
+    if (matchingIds.isEmpty) return const [];
+    final out = <LabTaskRef>[];
+    final seen = <int>{};
+    for (final ct in ReferenceService().getCourseTypes()) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            if (matchingIds.contains(t.id) && seen.add(t.id)) {
+              out.add(LabTaskRef(
+                courseType: ct,
+                module: m,
+                submodule: s,
+                task: t,
+              ));
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  List<({LabTaskRef ref, LabPlan plan})> allPlannedTasks() {
+    final piani = getPiani();
+    final out = <({LabTaskRef ref, LabPlan plan})>[];
+    final seen = <int>{};
+    for (final ct in ReferenceService().getCourseTypes()) {
+      for (final m in ct.modules) {
+        for (final s in m.submodules) {
+          for (final t in s.practicalTasks) {
+            final plan = piani['${t.id}'];
+            if (plan != null && seen.add(t.id)) {
+              out.add((
+                ref: LabTaskRef(
+                  courseType: ct,
+                  module: m,
+                  submodule: s,
+                  task: t,
+                ),
+                plan: plan,
+              ));
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  Future<LabItem> saveItem(LabItem item) async {
+    late LabItem saved;
+    await _db.editLaboratorio((doc) {
+      final items = [
+        for (final r in doc['items'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final id = item.id.trim().isEmpty ? newUuid() : item.id.trim();
+      saved = item.copyWith(id: id);
+      final idx = items.indexWhere((e) => e['id'] == id);
+      if (idx >= 0) {
+        items[idx] = saved.toJson();
+      } else {
+        items.add(saved.toJson());
+      }
+      doc['items'] = items;
+      return true;
+    });
+    return saved;
+  }
+
+  Future<void> deleteItem(String itemId) async {
+    await _db.editLaboratorio((doc) {
+      final piani = doc['piani'] as Map? ?? const {};
+      var usedIn = 0;
+      for (final v in piani.values) {
+        if (v is! Map) continue;
+        final mats = v['materiali'] as List? ?? const [];
+        if (mats.any((m) => m is Map && m['item'] == itemId)) {
+          usedIn++;
+        }
+      }
+      if (usedIn > 0) {
+        throw StateError(
+            'Impossibile eliminare: articolo usato in $usedIn ${usedIn == 1 ? 'piano' : 'piani'}.');
+      }
+      final items = [
+        for (final r in doc['items'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final before = items.length;
+      items.removeWhere((e) => e['id'] == itemId);
+      if (items.length == before) return false;
+      doc['items'] = items;
+      return true;
+    });
+  }
+
+  Future<LabPlan> savePlan(int taskId, LabPlan draft) async {
+    late LabPlan saved;
+    final now = DateTime.now();
+    final today =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    await _db.editLaboratorio((doc) {
+      final piani = Map<String, dynamic>.from(doc['piani'] as Map? ?? const {});
+      final key = '$taskId';
+      final prev = piani[key];
+      final prevRev = prev is Map ? ((prev['rev'] as num?)?.toInt() ?? 0) : 0;
+      saved = draft.copyWith(
+        perPostazione: draft.perPostazione < 1 ? 1 : draft.perPostazione,
+        rev: prevRev + 1,
+        agg: today,
+      );
+      piani[key] = saved.toJson();
+      doc['piani'] = piani;
+      return true;
+    });
+    return saved;
+  }
+
+  /// Arrotondamento per eccesso delle postazioni, con `perPostazione` minimo 1.
+  static int computeStations(int attendeeCount, int perPostazione) {
+    if (attendeeCount <= 0) return 0;
+    final step = perPostazione < 1 ? 1 : perPostazione;
+    return (attendeeCount + step - 1) ~/ step;
+  }
+
+  /// Calcolo puro e testabile del fabbisogno di laboratorio di un corso.
+  static LabCourseNeed computeCourseNeed({
+    required Course course,
+    required CourseTypeInfo? courseType,
+    required List<LabItem> items,
+    required Map<String, LabPlan> piani,
+  }) {
+    final n = course.attendeeIds.length;
+    final itemsMap = {for (final i in items) i.id: i};
+    final missingPlanTasks = <LabTaskRef>[];
+    final usagesByItem = <String, List<LabTaskUsage>>{};
+    final needByItem = <String, double>{};
+    final catalogCache = <String, ({LabItem item, bool missing})>{};
+    final perPostCounts = <int, int>{};
+
+    var totalTasks = 0;
+    var plannedTasks = 0;
+    var draftPlans = 0;
+    int? minSt;
+    int? maxSt;
+
+    ({LabItem item, bool missing}) resolveItem(String id) {
+      return catalogCache.putIfAbsent(id, () {
+        final found = itemsMap[id];
+        if (found != null) return (item: found, missing: false);
+        return (
+          item: LabItem(
+            id: id,
+            nome: 'Articolo non in catalogo ($id)',
+            categoria: LabCategory.attrezzo,
+          ),
+          missing: true,
+        );
+      });
+    }
+
+    for (final m in courseType?.modules ?? const <ModuleInfo>[]) {
+      for (final s in m.submodules) {
+        for (final t in s.practicalTasks) {
+          totalTasks++;
+          final taskRef = LabTaskRef(
+            courseType: courseType,
+            module: m,
+            submodule: s,
+            task: t,
+          );
+          final plan = piani['${t.id}'];
+          if (plan == null) {
+            missingPlanTasks.add(taskRef);
+            continue;
+          }
+          plannedTasks++;
+          if (plan.bozza) draftPlans++;
+          final effectivePerPost = plan.perPostazione < 1 ? 1 : plan.perPostazione;
+          perPostCounts[effectivePerPost] =
+              (perPostCounts[effectivePerPost] ?? 0) + 1;
+          final stations = computeStations(n, effectivePerPost);
+          minSt = minSt == null ? stations : math.min(minSt, stations);
+          maxSt = maxSt == null ? stations : math.max(maxSt, stations);
+
+          // Somma eventuali righe duplicate dello stesso articolo nello stesso task.
+          final taskTotals = <String, double>{};
+          final taskSampleMat = <String, LabMaterial>{};
+          for (final mat in plan.materiali) {
+            final mult = mat.isPerFrequentatore ? n : stations;
+            final qty = mat.qta * mult;
+            taskTotals[mat.item] = (taskTotals[mat.item] ?? 0) + qty;
+            taskSampleMat.putIfAbsent(mat.item, () => mat);
+          }
+
+          for (final entry in taskTotals.entries) {
+            final itemId = entry.key;
+            final taskQty = entry.value;
+            final resolved = resolveItem(itemId);
+            final sample = taskSampleMat[itemId]!;
+
+            usagesByItem.putIfAbsent(itemId, () => []).add(LabTaskUsage(
+                  taskRef: taskRef,
+                  plan: plan,
+                  stations: stations,
+                  rawQta: sample.qta,
+                  per: sample.per,
+                  qtyForTask: taskQty,
+                ));
+
+            if (resolved.item.categoria.isConsumable) {
+              needByItem[itemId] = (needByItem[itemId] ?? 0) + taskQty;
+            } else {
+              needByItem[itemId] = math.max(needByItem[itemId] ?? 0, taskQty);
+            }
+          }
+        }
+      }
+    }
+
+    var typicalPerPost = 2;
+    var bestFreq = -1;
+    for (final e in perPostCounts.entries) {
+      if (e.value > bestFreq || (e.value == bestFreq && e.key < typicalPerPost)) {
+        bestFreq = e.value;
+        typicalPerPost = e.key;
+      }
+    }
+    final typicalStations = computeStations(n, typicalPerPost);
+
+    final resultItems = <LabItemNeed>[
+      for (final e in needByItem.entries)
+        () {
+          final resolved = resolveItem(e.key);
+          final fab = e.value;
+          final giac = resolved.item.giacenza;
+          final manc = math.max(0.0, fab - giac);
+          return LabItemNeed(
+            item: resolved.item,
+            fabbisogno: fab,
+            giacenza: giac,
+            mancanza: manc,
+            usages: usagesByItem[e.key] ?? const [],
+            missingFromCatalog: resolved.missing,
+          );
+        }(),
+    ]..sort((a, b) {
+        final am = a.mancanza > 0 ? 0 : 1;
+        final bm = b.mancanza > 0 ? 0 : 1;
+        if (am != bm) return am.compareTo(bm);
+        if (a.mancanza != b.mancanza) return b.mancanza.compareTo(a.mancanza);
+        if (a.fabbisogno != b.fabbisogno) {
+          return b.fabbisogno.compareTo(a.fabbisogno);
+        }
+        return a.item.nome.toLowerCase().compareTo(b.item.nome.toLowerCase());
+      });
+
+    return LabCourseNeed(
+      course: course,
+      courseType: courseType,
+      attendeeCount: n,
+      totalTasksCount: totalTasks,
+      plannedTasksCount: plannedTasks,
+      draftPlansCount: draftPlans,
+      typicalPerPostazione: typicalPerPost,
+      typicalStations: typicalStations,
+      minStations: minSt ?? typicalStations,
+      maxStations: maxSt ?? typicalStations,
+      missingPlanTasks: missingPlanTasks,
+      items: resultItems,
+    );
+  }
+
+  LabCourseNeed courseNeed(Course course) {
+    final effectiveType = ReferenceService().getEffectiveCourseType(
+      course.courseTypeId,
+      course.extensionTypeId,
+      course.mamlCombinationId,
+    );
+    return computeCourseNeed(
+      course: course,
+      courseType: effectiveType,
+      items: getItems(),
+      piani: getPiani(),
+    );
+  }
+}

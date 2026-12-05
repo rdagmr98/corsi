@@ -13,6 +13,7 @@ import 'screens/auth/login_screen.dart';
 import 'screens/master/master_shell.dart';
 import 'screens/director/director_shell.dart';
 import 'screens/instructor/history_screens.dart';
+import 'screens/instructor/instructor_lab_screen.dart';
 import 'screens/instructor/instructor_shell.dart';
 import 'screens/attendee/attendee_attendance_screen.dart';
 import 'screens/attendee/attendee_grades_screen.dart';
@@ -65,6 +66,28 @@ final _router = GoRouter(
         GoRoute(path: 'insegnamento', builder: (c, _) => TeachingHistoryScreen(userId: _uid(c))),
         GoRoute(path: 'aggiornamenti', builder: (c, _) => UpdatesHistoryScreen(userId: _uid(c))),
         GoRoute(path: 'materiale', builder: (c, _) => _detail('Materiale didattico', MaterialTab(instructorId: _uid(c)))),
+        GoRoute(
+          path: 'laboratorio',
+          builder: (c, _) => _detail(
+            'Laboratorio',
+            InstructorLabScreen(
+              instructorId: _uid(c),
+              onReload: () =>
+                  ProviderScope.containerOf(c).read(authProvider).reloadDb(),
+            ),
+          ),
+          routes: [
+            GoRoute(
+              path: 'task/:taskId',
+              builder: (c, s) => _detail(
+                'Piano di laboratorio',
+                InstructorLabTaskScreen(
+                  taskId: int.tryParse(s.pathParameters['taskId'] ?? '') ?? -1,
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     ),
     GoRoute(

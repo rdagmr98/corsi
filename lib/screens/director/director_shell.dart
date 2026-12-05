@@ -12,6 +12,7 @@ import 'attendance_tab.dart';
 import 'overview_tab.dart';
 import 'lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
+import '../shared/lab_tab.dart';
 import '../shared/material_tab.dart';
 
 class DirectorShell extends ConsumerStatefulWidget {
@@ -32,6 +33,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
     (Icons.history, 'Storico'),
     (Icons.insights, 'Analisi'),
     (Icons.menu_book, 'Materiale'),
+    (Icons.science_outlined, 'Laboratorio'),
   ];
 
   @override
@@ -48,6 +50,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
             selectedIndex: _tab,
             onDestinationSelected: (i) => setState(() => _tab = i),
             labelType: NavigationRailLabelType.all,
+            scrollable: true,
             selectedIconTheme: const IconThemeData(color: kPrimary),
             selectedLabelTextStyle: const TextStyle(color: kPrimary, fontSize: 11),
             unselectedIconTheme: const IconThemeData(color: kTextDim),
@@ -130,6 +133,10 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
               4 => DirectorLessonsLogTab(userId: user?.id ?? ''),
               5 => KpiCourseTab(directorUserId: user?.id ?? ''),
               6 => const MaterialTab(),
+              7 => LabTab(
+                  directorUserId: user?.id ?? '',
+                  onReload: () => ref.read(authProvider).reloadDb(),
+                ),
               _ => const SizedBox(),
             },
           ),

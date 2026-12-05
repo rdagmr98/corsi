@@ -58,6 +58,11 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
         )),
         actions: [
           IconButton(
+            tooltip: 'Laboratorio',
+            onPressed: () => context.go('/instructor/laboratorio'),
+            icon: const Icon(Icons.science_outlined, color: kText),
+          ),
+          IconButton(
             tooltip: 'Notifiche',
             onPressed: () => showNotifications(context, userId),
             icon: Badge.count(

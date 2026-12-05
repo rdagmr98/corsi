@@ -330,6 +330,8 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       index: _material,
       openPdf: (path, title) =>
           showPdfViewer(context, path: path, title: title),
+      openLabPlan: (taskId) =>
+          context.go('/instructor/laboratorio/task/$taskId'),
     );
     final dayKey = DateFormat('yyyy-MM-dd');
     final now = DateTime.now();

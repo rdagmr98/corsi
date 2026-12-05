@@ -14,6 +14,7 @@ import 'amc_tab.dart';
 import 'course_types_tab.dart';
 import '../director/lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
+import '../shared/lab_tab.dart';
 import '../shared/material_tab.dart';
 import '../../services/backup_service.dart';
 import '../../services/course_service.dart';
@@ -117,6 +118,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
     (Icons.history, 'Storico', false),
     (Icons.insights, 'Analisi', false),
     (Icons.menu_book, 'Materiale', false),
+    (Icons.science_outlined, 'Laboratorio', false),
     (Icons.people, 'Utenti', true),
     (Icons.verified_user, 'Stati servizio', false),
     (Icons.table_chart, 'Tabella AMC', false),
@@ -276,6 +278,10 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                     'Tipi Corso' => const CourseTypesTab(),
                     'Materiale' =>
                       MaterialTab(tm: user?.isAdminMaster == true ? user : null),
+                    'Laboratorio' => LabTab(
+                        tm: user?.isAdminMaster == true ? user : null,
+                        onReload: () => ref.read(authProvider).reloadDb(),
+                      ),
                     _ => const SizedBox(),
                   },
                 ),

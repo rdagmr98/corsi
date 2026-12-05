@@ -61,6 +61,7 @@ class LessonDescriber {
       <String, int>{}; // corso|T/P|sottomodulo → monte ore del programma
   final _subNames = <String, String>{}; // corso|sottomodulo → nome
   final _taskNames = <String, String>{}; // corso|task → nome
+  final _taskObjects = <String, PracticalTask>{}; // corso|task → PracticalTask
 
   static String _norm(String code) => ScheduleService.normalizeSubCode(code);
 
@@ -73,11 +74,15 @@ class LessonDescriber {
   final MaterialIndex? index;
   final void Function(String path, String title)? openPdf;
 
+  /// Laboratorio: link "Piano di laboratorio" sulle lezioni di pratica (solo istruttore).
+  final void Function(int taskId)? openLabPlan;
+
   LessonDescriber(
     Iterable<ScheduledLesson> lessons, {
     this.showCourse = false,
     this.index,
     this.openPdf,
+    this.openLabPlan,
   }) {
     final courseService = CourseService();
     for (final cid in lessons.map((l) => l.courseId).toSet()) {
@@ -110,6 +115,7 @@ class LessonDescriber {
           _plan['$cid|T|$nc'] = (_plan['$cid|T|$nc'] ?? 0) + s.theoryHours;
           _plan['$cid|P|$nc'] = (_plan['$cid|P|$nc'] ?? 0) + s.practicalHours;
           for (final t in s.practicalTasks) {
+            _taskObjects['$cid|${t.id}'] = t;
             if (t.name.isNotEmpty) _taskNames['$cid|${t.id}'] = t.name;
           }
         }
@@ -226,6 +232,10 @@ class LessonDescriber {
       return t;
     }
 
+    final resolvedTask =
+        l.taskId == null ? null : _taskObjects['$cid|${l.taskId}'];
+    final labTaskId =
+        resolvedTask?.id ?? (l.taskId is int ? l.taskId as int : null);
     final task = l.taskId == null
         ? null
         : 'Task ${_taskNames['$cid|${l.taskId}'] ?? l.taskId}';
@@ -269,6 +279,33 @@ class LessonDescriber {
           ].join(' · '),
           style: dimTextStyle,
         ),
+        if (!l.isTheory && labTaskId != null && openLabPlan != null) ...[
+          const SizedBox(height: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => openLabPlan!(labTaskId),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.science_outlined, size: 16, color: kPrimary),
+                  SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Piano di laboratorio',
+                      style: TextStyle(
+                        color: kPrimary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
       confirmed: g.every((x) => x.confirmed),
       featured: featured,

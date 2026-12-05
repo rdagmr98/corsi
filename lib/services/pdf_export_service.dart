@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../models/course_models.dart';
 import '../models/grade_models.dart';
+import '../models/lab_models.dart';
 import '../utils/pdf_download.dart';
 import '../models/reference_models.dart';
 import '../models/schedule_models.dart';
@@ -14,6 +15,7 @@ import 'conferimento.dart';
 import 'currency_loss_service.dart' show daaOn, goOn;
 import 'grade_service.dart';
 import 'kpi_service.dart';
+import 'lab_service.dart';
 
 class PdfExportService {
   static final _dateFmt = DateFormat('dd/MM/yyyy');
@@ -1374,6 +1376,81 @@ class PdfExportService {
   static Future<void> downloadMaterialRegister(List<List<String>> rows, {String who = ''}) async =>
       downloadPdf(await materialRegisterPdf(rows, who: who),
           'MTOE-QU-02_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf');
+
+  /// Richiesta di approvvigionamento materiali di laboratorio per un corso:
+  /// stampa A4 con la testata istituzionale con stemma CAAE, corso, data,
+  /// numero frequentatori e tabella delle sole mancanze.
+  static Future<Uint8List> labProcurementPdf(
+    LabCourseNeed need, {
+    DateTime? date,
+  }) async {
+    final stemma = await _stemma();
+    final d = date ?? DateTime.now();
+    final missing = need.missingItems;
+    final rows = <List<String>>[
+      for (var i = 0; i < missing.length; i++)
+        [
+          '${i + 1}',
+          missing[i].item.nome,
+          missing[i].item.categoria.label,
+          missing[i].item.ubicazione,
+          '${fmtLabNum(missing[i].fabbisogno)} ${missing[i].item.unita}',
+          '${fmtLabNum(missing[i].giacenza)} ${missing[i].item.unita}',
+          '${fmtLabNum(missing[i].mancanza)} ${missing[i].item.unita}',
+        ],
+    ];
+    final typeLabel = need.courseType == null
+        ? need.course.courseTypeId
+        : '${need.courseType!.code} - ${need.courseType!.name}';
+    final coverage = '${need.plannedTasksCount}/${need.totalTasksCount} task con piano'
+        '${need.missingPlanTasks.isEmpty ? '' : ' (${need.missingPlanTasks.length} senza piano)'}';
+    final doc = pw.Document(title: _pdfSafe('Richiesta approvvigionamento ${need.course.title}'));
+    doc.addPage(_formPage(
+      'LAB-01',
+      stemma,
+      'Richiesta di approvvigionamento laboratorio',
+      need.course.title,
+      [
+        _bar('Dati del corso'),
+        _fields([
+          ('Corso', need.course.title),
+          ('Tipo corso', typeLabel),
+          ('Data richiesta', _dateFmt.format(d)),
+          ('Frequentatori', '${need.attendeeCount}'),
+        ], [2.6, 2.4, 1.1, 0.9]),
+        _fields([
+          ('Copertura piani di laboratorio', coverage),
+          ('Postazioni tipiche', '${need.typicalStations} (${need.typicalPerPostazione} freq./post.)'),
+          ('Voci mancanti', '${missing.length}'),
+        ], [2.5, 2.0, 1.0]),
+        _bar('Materiali da approvvigionare (solo mancanze)'),
+        _formTable(
+          ['N.', 'Articolo', 'Categoria', 'Ubicazione', 'Fabbisogno', 'Giacenza', 'Mancanza'],
+          rows,
+          [0.45, 2.8, 1.15, 1.8, 0.95, 0.95, 0.95],
+        ),
+        if (missing.isEmpty)
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 4),
+            child: pw.Text(
+              _pdfSafe('Nessuna mancanza rilevata per i piani attualmente inseriti.'),
+              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700),
+            ),
+          ),
+        _bar('Approvazione'),
+        _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)]),
+      ],
+    ));
+    return doc.save();
+  }
+
+  static Future<void> downloadLabProcurement(LabCourseNeed need, {DateTime? date}) async {
+    final d = date ?? DateTime.now();
+    await downloadPdf(
+      await labProcurementPdf(need, date: d),
+      _file('Richiesta_approvvigionamento_${need.course.title}_${DateFormat('yyyy-MM-dd').format(d)}.pdf'),
+    );
+  }
 
   static const _bandFill = {
     KpiBand.nonAccettabile: PdfColor.fromInt(0xFFF8D7D3),

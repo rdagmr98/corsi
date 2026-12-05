@@ -109,6 +109,13 @@ class GhDbService {
       final items = List<Map<String, dynamic>>.from(data as List? ?? []);
       return items.map(_decryptUser).toList();
     }
+    if (fileName == 'laboratorio.json') {
+      final m = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+      return <String, dynamic>{
+        'items': List<dynamic>.from(m['items'] as List? ?? const []),
+        'piani': Map<String, dynamic>.from(m['piani'] as Map? ?? const {}),
+      };
+    }
     return data;
   }
 
@@ -125,6 +132,7 @@ class GhDbService {
     'notifications.json',
     'push_subscriptions.json',
     'questionnaires.json',
+    'laboratorio.json',
     'maml_scans.json',
     'certificates.json',
   ];
@@ -216,7 +224,14 @@ class GhDbService {
     }
     if (res.statusCode == 404) {
       return {
-        'data': fileName == 'reference.json' ? <String, dynamic>{} : <dynamic>[],
+        'data': switch (fileName) {
+          'reference.json' => <String, dynamic>{},
+          'laboratorio.json' => <String, dynamic>{
+              'items': <dynamic>[],
+              'piani': <String, dynamic>{},
+            },
+          _ => <dynamic>[],
+        },
         'sha': '',
       };
     }
@@ -480,6 +495,30 @@ class GhDbService {
         final ids = {for (final m in cur as List? ?? const []) (m as Map)['id']};
         final add = [for (final m in b) if (!ids.contains((m as Map)['id'])) m];
         if (add.isNotEmpty) out[e.key] = (data: [...?cur, ...add], added: add.length);
+      } else if (e.key == 'laboratorio.json' && b is Map) {
+        final curMap = cur is Map ? Map<String, dynamic>.from(cur) : const {};
+        final curItems = List<dynamic>.from(curMap['items'] as List? ?? const []);
+        final curPiani = Map<String, dynamic>.from(curMap['piani'] as Map? ?? const {});
+        final itemIds = {for (final m in curItems) (m as Map)['id']};
+        final addItems = [
+          for (final m in b['items'] as List? ?? const [])
+            if (!itemIds.contains((m as Map)['id'])) m,
+        ];
+        final bPiani = Map<String, dynamic>.from(b['piani'] as Map? ?? const {});
+        final addPiani = {
+          for (final p in bPiani.entries)
+            if (!curPiani.containsKey(p.key)) p.key: p.value,
+        };
+        final added = addItems.length + addPiani.length;
+        if (added > 0) {
+          out[e.key] = (
+            data: <String, dynamic>{
+              'items': [...curItems, ...addItems],
+              'piani': {...curPiani, ...addPiani},
+            },
+            added: added,
+          );
+        }
       } else if (b is Map && b.isNotEmpty && ((cur as Map?)?.isEmpty ?? true)) {
         out[e.key] = (data: b, added: 1);
       }
@@ -587,6 +626,23 @@ class GhDbService {
           bool Function(List<Map<String, dynamic>> all) edit) =>
       _editMerge('questionnaires.json', 'aggiornamento questionari', edit);
 
+  /// Dotazioni e piani di laboratorio (`{"items": [...], "piani": {...}}`).
+  Map<String, dynamic> get laboratorio {
+    final m = _getData('laboratorio.json') as Map?;
+    if (m == null) {
+      return <String, dynamic>{'items': <dynamic>[], 'piani': <String, dynamic>{}};
+    }
+    return <String, dynamic>{
+      'items': List<dynamic>.from(m['items'] as List? ?? const []),
+      'piani': Map<String, dynamic>.from(m['piani'] as Map? ?? const {}),
+    };
+  }
+
+  /// Read-modify-write con merge su `laboratorio.json`, adattato per Map.
+  Future<void> editLaboratorio(
+          bool Function(Map<String, dynamic> doc) edit) =>
+      _editMergeMap('laboratorio.json', 'aggiornamento laboratorio', edit);
+
   /// Registro dei certificati di riconoscimento (MTOE-ES-04/05): numero
   /// progressivo per anno, moduli e date. Nome e nascita copiati e cifrati:
   /// il certificato resta ristampabile anche dopo l'eliminazione dell'account.
@@ -624,6 +680,29 @@ class GhDbService {
       if (!edit(all)) return;
       try {
         return await _writeFile(f, all, msg, merge: true);
+      } on ConflictException {
+        if (attempt == _maxWriteAttempts) rethrow;
+        await _backoff(attempt);
+      }
+    }
+  }
+
+  Future<void> _editMergeMap(
+      String f, String msg, bool Function(Map<String, dynamic> doc) edit) async {
+    for (var attempt = 1;; attempt++) {
+      _cache[f] = await _fetchFile(f);
+      final raw = _getData(f);
+      final doc = raw is Map
+          ? <String, dynamic>{
+              'items': List<dynamic>.from(raw['items'] as List? ?? const []),
+              'piani': Map<String, dynamic>.from(raw['piani'] as Map? ?? const {}),
+            }
+          : <String, dynamic>{'items': <dynamic>[], 'piani': <String, dynamic>{}};
+      if (!edit(doc)) return;
+      try {
+        await _writeFile(f, doc, msg, merge: true);
+        changes.value++;
+        return;
       } on ConflictException {
         if (attempt == _maxWriteAttempts) rethrow;
         await _backoff(attempt);
