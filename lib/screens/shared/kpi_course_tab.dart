@@ -1,6 +1,7 @@
 import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import '../../models/course_models.dart';
@@ -10,6 +11,7 @@ import '../../services/gh_db_service.dart';
 import '../../services/kpi_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
+import '../../services/schedule_service.dart';
 import '../../theme.dart';
 import 'questionnaire_kpi_card.dart';
 
@@ -39,8 +41,42 @@ String _shortTitle(KpiIndicator k) => switch (k) {
       KpiIndicator.d => 'Insufficienze esami',
     };
 
+IconData _indicatorIcon(KpiIndicator k) => switch (k) {
+      KpiIndicator.a => Icons.event_busy_outlined,
+      KpiIndicator.b => Icons.sentiment_satisfied_outlined,
+      KpiIndicator.c => Icons.school_outlined,
+      KpiIndicator.d => Icons.report_outlined,
+    };
+
+String _thresholdText(KpiIndicator k, KpiBand b) => switch (k) {
+      KpiIndicator.a => '${k.threshold(b)} gg',
+      KpiIndicator.d => '${k.threshold(b)}%',
+      _ => k.threshold(b),
+    };
+
+class _AttentionItem {
+  final int severity; // 0 = Non accettabile, 1 = Buono, 2 = Da compilare
+  final double score; // più alto = più critico a parità di fascia
+  final Color color;
+  final String text;
+  final String? detail;
+  final Course course;
+  final bool missingDelay;
+
+  const _AttentionItem({
+    required this.severity,
+    required this.score,
+    required this.color,
+    required this.text,
+    this.detail,
+    required this.course,
+    this.missingDelay = false,
+  });
+}
+
 class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   final _kpi = KpiService();
+  final _schedule = ScheduleService();
   final _fmt = DateFormat('dd/MM/yyyy');
   List<Course> _courses = [];
   Course? _selected; // null = tutti i corsi
@@ -88,16 +124,19 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
     }
   }
 
+  KpiAnalysis _analyzeScope(DateTime? from, DateTime? to) {
+    if (_selected != null) {
+      return _kpi.analyze([_selected!], from: from, to: to, attendeeIds: _attendeeFilter);
+    }
+    // Vista globale: corsi con dati nel periodo, più quelli ancora aperti.
+    final all = _kpi.analyze(_courses, from: from, to: to);
+    return KpiAnalysis(
+        all.courses.where((k) => k.modules.isNotEmpty || _open(k.course)).toList());
+  }
+
   void _recalc() {
     setState(() {
-      if (_selected != null) {
-        _an = _kpi.analyze([_selected!], from: _from, to: _to, attendeeIds: _attendeeFilter);
-      } else {
-        // Vista globale: corsi con dati nel periodo, più quelli ancora aperti.
-        final all = _kpi.analyze(_courses, from: _from, to: _to);
-        _an = KpiAnalysis(
-            all.courses.where((k) => k.modules.isNotEmpty || _open(k.course)).toList());
-      }
+      _an = _analyzeScope(_from, _to);
     });
   }
 
@@ -138,6 +177,386 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   static bool _sameDay(DateTime? a, DateTime b) =>
       a != null && a.year == b.year && a.month == b.month && a.day == b.day;
 
+  static List<(int, int)> _last4Semesters() {
+    final now = DateTime.now();
+    var y = now.year;
+    var h = now.month <= 6 ? 1 : 2;
+    final out = <(int, int)>[];
+    for (var i = 0; i < 4; i++) {
+      out.add((y, h));
+      if (h == 2) {
+        h = 1;
+      } else {
+        y -= 1;
+        h = 2;
+      }
+    }
+    return out.reversed.toList();
+  }
+
+  Course? _worstCourseFor(KpiIndicator k) {
+    switch (k) {
+      case KpiIndicator.a:
+        return _an.maxDelay?.course;
+      case KpiIndicator.b:
+        return _an.lowestIq?.$1.course;
+      case KpiIndicator.c:
+        KpiCourse? low;
+        for (final kc in _an.courses) {
+          if (kc.avg != null && (low == null || kc.avg! < low.avg!)) low = kc;
+        }
+        return low?.course;
+      case KpiIndicator.d:
+        return _an.worst?.$1.course;
+    }
+  }
+
+  List<_AttentionItem> _buildAttentionItems() {
+    final items = <_AttentionItem>[];
+    for (final kc in _an.courses) {
+      final bandA = KpiIndicator.a.band(kc.delayDays);
+      if (bandA == KpiBand.nonAccettabile || bandA == KpiBand.buono) {
+        final note = kc.course.delayNote?.trim();
+        items.add(_AttentionItem(
+          severity: bandA == KpiBand.nonAccettabile ? 0 : 1,
+          score: (kc.delayDays ?? 0) / 30.0,
+          color: _bandColor(bandA),
+          text: '${kc.course.title}: scostamento ${kc.delayDays} gg',
+          detail: note != null && note.isNotEmpty ? note : null,
+          course: kc.course,
+        ));
+      } else if (_open(kc.course) && kc.delayDays == null) {
+        items.add(_AttentionItem(
+          severity: 2,
+          score: 0,
+          color: kPrimary,
+          text: '${kc.course.title}: scostamento lezioni da compilare',
+          course: kc.course,
+          missingDelay: true,
+        ));
+      }
+
+      for (final m in kc.modules) {
+        final prefix = _selected != null
+            ? '${m.code} · ${m.info.name}'
+            : '${m.code} · ${kc.course.title}';
+
+        final bandB = KpiIndicator.b.band(m.iq);
+        if (bandB == KpiBand.nonAccettabile || bandB == KpiBand.buono) {
+          items.add(_AttentionItem(
+            severity: bandB == KpiBand.nonAccettabile ? 0 : 1,
+            score: (3.0 - m.iq!) / 2.0,
+            color: _bandColor(bandB),
+            text: '$prefix: qualità ${itNum(m.iq!, 2)} (${m.responses.length} quest.)',
+            course: kc.course,
+          ));
+        }
+
+        final bandC = KpiIndicator.c.band(m.avg);
+        if (bandC == KpiBand.nonAccettabile || bandC == KpiBand.buono) {
+          items.add(_AttentionItem(
+            severity: bandC == KpiBand.nonAccettabile ? 0 : 1,
+            score: (30.0 - m.avg!) / 12.0,
+            color: _bandColor(bandC),
+            text: '$prefix: media voti ${itNum(m.avg!, 2)} (${m.scores.length == 1 ? '1 voto' : '${m.scores.length} voti'})',
+            course: kc.course,
+          ));
+        }
+
+        final bandD = KpiIndicator.d.band(m.failPct);
+        if (bandD == KpiBand.nonAccettabile || bandD == KpiBand.buono) {
+          items.add(_AttentionItem(
+            severity: bandD == KpiBand.nonAccettabile ? 0 : 1,
+            score: m.failPct! / 100.0,
+            color: _bandColor(bandD),
+            text: '$prefix: insufficienze ${itNum(m.failPct!, 1)}% (${m.fails}/${m.exams} esami)',
+            course: kc.course,
+          ));
+        }
+      }
+    }
+    items.sort((a, b) {
+      final sev = a.severity.compareTo(b.severity);
+      if (sev != 0) return sev;
+      return b.score.compareTo(a.score);
+    });
+    return items;
+  }
+
+  Future<void> _editDelay(Course course) async {
+    final plannerDays = _kpi.plannerDelay(course);
+    DateTime? lastLesson;
+    for (final l in _schedule.getLessonsForCourse(course.id)) {
+      if (lastLesson == null || l.date.isAfter(lastLesson)) lastLesson = l.date;
+    }
+    final daysCtrl = TextEditingController(text: course.delayDays?.toString() ?? '');
+    final noteCtrl = TextEditingController(text: course.delayNote ?? '');
+    var saving = false;
+    String? errorMsg;
+
+    Widget fieldLabel(String t) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(t,
+              style: const TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+        );
+
+    String missingPlannerMsg() {
+      if (course.endDate == null && lastLesson == null) {
+        return 'Stima dal planner non disponibile (mancano fine pianificata e lezioni in calendario).';
+      }
+      if (course.endDate == null) {
+        return 'Stima dal planner non disponibile (manca fine pianificata; ultima lezione ${_fmt.format(lastLesson!)}).';
+      }
+      return 'Stima dal planner non disponibile (nessuna lezione in calendario; fine pianificata ${_fmt.format(course.endDate!)}).';
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) {
+        final rawDays = daysCtrl.text.trim();
+        final manualDays = rawDays.isEmpty ? null : int.tryParse(rawDays);
+        final psDays = course.delayWeeks == null ? null : course.delayWeeks! * 7;
+        final effectiveDays = manualDays ?? psDays;
+        final previewBand = KpiIndicator.a.band(effectiveDays);
+
+        return AlertDialog(
+          backgroundColor: kSurface,
+          title: Text('Scostamento lezioni - ${course.title}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: kText, fontSize: 16, fontWeight: FontWeight.w600)),
+          content: SizedBox(
+            width: wideDialogW(context, 560),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: kCard,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: kBorder),
+                    ),
+                    child: plannerDays != null
+                        ? Row(children: [
+                            const Icon(Icons.event_available_outlined, size: 18, color: kPrimary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('Stima dal planner: $plannerDays gg',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Ultima lezione: ${_fmt.format(lastLesson!)} · Fine pianificata: ${_fmt.format(course.endDate!)}',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: kTextDim, fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton(
+                              onPressed: saving
+                                  ? null
+                                  : () => setDlg(() => daysCtrl.text = '$plannerDays'),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                              child: const Text('Usa la stima'),
+                            ),
+                          ])
+                        : Row(children: [
+                            const Icon(Icons.info_outline, size: 18, color: kTextDim),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(missingPlannerMsg(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: kTextDim, fontSize: 12)),
+                            ),
+                          ]),
+                  ),
+                  if (course.delayWeeks != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: kCard,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: Row(children: [
+                        const Icon(Icons.description_outlined, size: 16, color: kTextDim),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ritardo sul PS: ${course.delayWeeks} ${course.delayWeeks == 1 ? 'settimana' : 'settimane'} ($psDays gg)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: kTextDim, fontSize: 12),
+                          ),
+                        ),
+                        if (rawDays.isNotEmpty)
+                          TextButton(
+                            onPressed: saving ? null : () => setDlg(daysCtrl.clear),
+                            child: const Text('Usa PS'),
+                          ),
+                      ]),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  fieldLabel('Giorni di scostamento (vuoto = torna al ritardo del PS)'),
+                  TextField(
+                    controller: daysCtrl,
+                    enabled: !saving,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: const TextStyle(color: kText, fontSize: 13),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: psDays != null
+                          ? 'Vuoto = usa ritardo PS ($psDays gg)'
+                          : 'Es. 0, 5, 14',
+                      suffixIcon: rawDays.isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Svuota campo',
+                              icon: const Icon(Icons.clear, size: 18, color: kTextDim),
+                              onPressed: saving ? null : () => setDlg(daysCtrl.clear),
+                            )
+                          : null,
+                    ),
+                    onChanged: (_) => setDlg(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: kCard,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: kBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Anteprima fascia (indicatore a)',
+                            style: TextStyle(
+                                color: kTextDim, fontSize: 11, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 8),
+                        Row(children: [
+                          Flexible(
+                            child: Text(
+                              effectiveDays == null
+                                  ? 'Non rilevato'
+                                  : '$effectiveDays gg${manualDays == null && psDays != null ? ' (da PS)' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: effectiveDays == null ? kTextDim : kText,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (previewBand != null) ...[
+                            const SizedBox(width: 10),
+                            Flexible(child: _bandPill(previewBand)),
+                          ],
+                        ]),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Ottimo ${_thresholdText(KpiIndicator.a, KpiBand.ottimo)} · '
+                          'Buono ${_thresholdText(KpiIndicator.a, KpiBand.buono)} · '
+                          'Non accettabile ${_thresholdText(KpiIndicator.a, KpiBand.nonAccettabile)}',
+                          style: const TextStyle(color: kTextDim, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  fieldLabel('Causa dello scostamento'),
+                  TextField(
+                    controller: noteCtrl,
+                    enabled: !saving,
+                    minLines: 3,
+                    maxLines: 5,
+                    style: const TextStyle(color: kText, fontSize: 13),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Motivo dello scostamento o note esplicative (facoltativo)',
+                    ),
+                  ),
+                  if (errorMsg != null) ...[
+                    const SizedBox(height: 12),
+                    Text(errorMsg!, style: const TextStyle(color: kError, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Annulla'),
+            ),
+            ElevatedButton.icon(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final t = daysCtrl.text.trim();
+                      final parsed = t.isEmpty ? null : int.tryParse(t);
+                      if (t.isNotEmpty && parsed == null) {
+                        setDlg(() => errorMsg = 'Inserisci un numero intero valido.');
+                        return;
+                      }
+                      setDlg(() {
+                        saving = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        await _kpi.saveDelay(course, parsed, noteCtrl.text);
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlg(() {
+                            saving = false;
+                            errorMsg = 'Salvataggio non riuscito: $e';
+                          });
+                        }
+                      }
+                    },
+              icon: saving
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.save_outlined, size: 16),
+              label: Text(saving ? 'Salvataggio...' : 'Salva'),
+            ),
+          ],
+        );
+      }),
+    );
+
+    daysCtrl.dispose();
+    noteCtrl.dispose();
+
+    if (ok == true && mounted) {
+      _load();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Scostamento aggiornato per ${course.title}')),
+      );
+    }
+  }
+
   // ── Stampa MTOE-QU-01 ───────────────────────────────────────────────────
 
   Future<void> _printQu01() async {
@@ -148,7 +567,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       ..sort((a, b) => (_open(a) ? 0 : 1).compareTo(_open(b) ? 0 : 1));
     final delayCtrls = {
       for (final c in courses)
-        c.id: TextEditingController(text: c.delayWeeks == null ? '' : '${c.delayWeeks! * 7}')
+        c.id: TextEditingController(text: KpiService.delayOf(c)?.toString() ?? '')
     };
     final semCtrl = TextEditingController(text: KpiService.semesterLabel(_from, _to));
     final anaCtrl = TextEditingController();
@@ -416,43 +835,60 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   @override
   Widget build(BuildContext context) {
     if (_courses.isEmpty) {
-      return const Center(
-          child: Text('Nessun corso disponibile', style: TextStyle(color: kTextDim)));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.school_outlined, size: 36, color: kTextDim),
+            const SizedBox(height: 12),
+            const Text('Nessun corso disponibile',
+                style: TextStyle(color: kText, fontSize: 15, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _reload,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Ricarica dati'),
+            ),
+          ]),
+        ),
+      );
     }
     final c = _selected;
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 1100;
+      // Istogramma sotto la tabella corsi (corta), a destra sotto i moduli (lunga).
+      final left = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        c == null ? _coursesTable() : _modulesTable(),
+        if (c == null) ...[const SizedBox(height: 16), _histogram()],
+      ]);
+      final right = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _attentionCard(),
+        const SizedBox(height: 16),
+        _semesterTrendCard(),
+        if (c != null) ...[const SizedBox(height: 16), _histogram()],
+      ]);
       return ListView(padding: const EdgeInsets.fromLTRB(24, 20, 24, 32), children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: double.infinity),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _header(c),
-              const SizedBox(height: 16),
-              _scopeBar(),
-              const SizedBox(height: 10),
-              _periodBar(c),
-              const SizedBox(height: 18),
-              _tiles(),
-              const SizedBox(height: 18),
-              _pair(wide, c == null ? _coursesTable() : _modulesTable(), _histogram()),
-              if (c != null) ...[
-                const SizedBox(height: 18),
-                QuestionnaireKpiCard(
-                  key: ValueKey('${c.id}|$_from|$_to'),
-                  course: c,
-                  modules: ReferenceService()
-                          .getEffectiveCourseType(
-                              c.courseTypeId, c.extensionTypeId, c.mamlCombinationId)
-                          ?.modules ??
-                      const [],
-                  from: _from,
-                  to: _to,
-                ),
-              ],
-            ]),
+        _header(c),
+        const SizedBox(height: 16),
+        _filtersCard(c),
+        const SizedBox(height: 16),
+        _tiles(),
+        const SizedBox(height: 16),
+        _pair(wide, left, right),
+        if (c != null) ...[
+          const SizedBox(height: 16),
+          QuestionnaireKpiCard(
+            key: ValueKey('${c.id}|$_from|$_to'),
+            course: c,
+            modules: ReferenceService()
+                    .getEffectiveCourseType(
+                        c.courseTypeId, c.extensionTypeId, c.mamlCombinationId)
+                    ?.modules ??
+                const [],
+            from: _from,
+            to: _to,
           ),
-        ),
+        ],
       ]);
     });
   }
@@ -468,7 +904,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Analisi corsi',
               style: TextStyle(color: kText, fontSize: 20, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 2),
+          const SizedBox(height: 4),
           Text('$scope · $period · fasce del MTOE-QU-01',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -489,6 +925,15 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
       ),
     ]);
   }
+
+  Widget _filtersCard(Course? c) => _card(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _scopeBar(),
+          const Divider(height: 16, color: kBorder),
+          _periodBar(c),
+        ]),
+      );
 
   Widget _choice(String label, bool selected, VoidCallback onTap) => ChoiceChip(
         label: Text(label),
@@ -524,14 +969,19 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
               PopupMenuItem(value: c, child: Text('${c.title} · ${c.courseStatus.label}')),
           ],
           child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
             decoration: BoxDecoration(
               border: Border.all(color: kBorder),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Text('Conclusi (${closed.length})',
-                  style: const TextStyle(color: kTextDim, fontSize: 13)),
+              Flexible(
+                child: Text('Conclusi (${closed.length})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kTextDim, fontSize: 13)),
+              ),
+              const SizedBox(width: 4),
               const Icon(Icons.arrow_drop_down, size: 18, color: kTextDim),
             ]),
           ),
@@ -540,7 +990,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   }
 
   Widget _periodBar(Course? c) {
-    final y = DateTime.now().year;
+    final sems = _last4Semesters();
     Widget dateChip(String l, DateTime? d, VoidCallback onTap) => ActionChip(
           avatar: const Icon(Icons.event, size: 16, color: kTextDim),
           label: Text('$l ${d == null ? '-' : _fmt.format(d)}',
@@ -550,7 +1000,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
         );
     return Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
       _rowLabel('Periodo'),
-      for (final (yy, h) in [(y - 1, 2), (y, 1), (y, 2)])
+      for (final (yy, h) in sems)
         () {
           final b = KpiService.semesterBounds(yy, h);
           return _choice('$h° sem. $yy', _sameDay(_from, b.$1) && _sameDay(_to, b.$2),
@@ -576,22 +1026,30 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   }
 
   Widget _card({required Widget child, EdgeInsets padding = const EdgeInsets.all(16)}) =>
-      Container(
-        padding: padding,
-        decoration: BoxDecoration(
-          color: kCard,
+      Material(
+        color: kCard,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kBorder),
+          side: const BorderSide(color: kBorder),
         ),
-        child: child,
+        clipBehavior: Clip.antiAlias,
+        child: Padding(padding: padding, child: child),
       );
 
-  Widget _section(String title, String sub, Widget child) => _card(
+  Widget _section(IconData icon, String title, String sub, Widget child) => _card(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title,
-              style: const TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+          Row(children: [
+            Icon(icon, size: 16, color: kTextDim),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kText, fontSize: 14, fontWeight: FontWeight.w600)),
+            ),
+          ]),
           if (sub.isNotEmpty) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(sub, style: const TextStyle(color: kTextDim, fontSize: 11)),
           ],
           const SizedBox(height: 12),
@@ -613,27 +1071,34 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
 
   Widget _bandPill(KpiBand b) {
     final col = _bandColor(b);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: col.withValues(alpha: 0.16),
-        border: Border.all(color: col.withValues(alpha: 0.6)),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(
-          switch (b) {
-            KpiBand.ottimo => Icons.check_circle_outline,
-            KpiBand.buono => Icons.adjust,
-            KpiBand.nonAccettabile => Icons.warning_amber_rounded,
-          },
-          size: 13,
-          color: col,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 160),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: col.withValues(alpha: 0.16),
+          border: Border.all(color: col.withValues(alpha: 0.6)),
+          borderRadius: BorderRadius.circular(20),
         ),
-        const SizedBox(width: 4),
-        Text(b.label,
-            style: const TextStyle(color: kText, fontSize: 11, fontWeight: FontWeight.w600)),
-      ]),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(
+            switch (b) {
+              KpiBand.ottimo => Icons.check_circle_outline,
+              KpiBand.buono => Icons.adjust,
+              KpiBand.nonAccettabile => Icons.warning_amber_rounded,
+            },
+            size: 13,
+            color: col,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(b.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kText, fontSize: 11, fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -651,6 +1116,14 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             ]),
           );
         }
+        if (box.maxWidth < 560) {
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, t) in tiles.indexed) ...[
+              if (i > 0) const SizedBox(height: 12),
+              t,
+            ],
+          ]);
+        }
         final w = (box.maxWidth - 12) / 2;
         return Wrap(spacing: 12, runSpacing: 12, children: [
           for (final t in tiles) SizedBox(width: w, child: t),
@@ -659,45 +1132,142 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
 
   Widget _tile(KpiIndicator k) {
     final r = _an.result(k);
+    final sel = _selected;
+    final canEditDelay = sel != null && k == KpiIndicator.a;
+    final worstCourse = sel == null ? _worstCourseFor(k) : null;
+    final VoidCallback? onTap = canEditDelay
+        ? () => _editDelay(sel)
+        : (worstCourse != null ? () => _select(worstCourse) : null);
+
+    final delayNote = sel?.delayNote?.trim() ?? '';
+    final missingOpen = sel != null && k == KpiIndicator.a && r.band == null && _open(sel);
+    final fromPs = sel != null &&
+        k == KpiIndicator.a &&
+        sel.delayDays == null &&
+        sel.delayWeeks != null;
+
     return _card(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Tooltip(
-          message: '${k.name}) ${k.title}',
-          child: Text('${k.name})  ${_shortTitle(k)}',
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: kPrimary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(
+                child: Tooltip(
+                  message: '${k.name}) ${k.title}',
+                  child: Row(children: [
+                    Icon(_indicatorIcon(k),
+                        size: 16, color: r.band == null ? kTextDim : _bandColor(r.band)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text('${k.name}) ${_shortTitle(k)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ),
+                  ]),
+                ),
+              ),
+              if (canEditDelay) ...[
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Modifica scostamento lezioni',
+                  icon: Icon(Icons.edit_outlined,
+                      size: 16, color: missingOpen ? kPrimary : kTextDim),
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: const EdgeInsets.all(4),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _editDelay(sel),
+                ),
+              ] else if (worstCourse != null) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: 'Seleziona il corso peggiore (${worstCourse.title})',
+                  child: const Icon(Icons.north_east, size: 14, color: kTextDim),
+                ),
+              ],
+            ]),
+            const SizedBox(height: 8),
+            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+              Flexible(
+                child: Text(r.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: r.band == null ? kTextDim : kText,
+                      fontSize: r.band == null ? 18 : 26,
+                      fontWeight: FontWeight.w700,
+                      height: 1.15,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    )),
+              ),
+              if (r.band != null) ...[
+                const SizedBox(width: 8),
+                Flexible(child: _bandPill(r.band!)),
+              ],
+            ]),
+            const SizedBox(height: 12),
+            Tooltip(
+              message: 'Ottimo: ${_thresholdText(k, KpiBand.ottimo)} · '
+                  'Buono: ${_thresholdText(k, KpiBand.buono)} · '
+                  'Non accettabile: ${_thresholdText(k, KpiBand.nonAccettabile)}',
+              child: SizedBox(
+                height: 36,
+                width: double.infinity,
+                child: CustomPaint(painter: _BulletPainter(k, r.v, true)),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              r.band != null
+                  ? 'Soglia ${r.band!.label}: ${_thresholdText(k, r.band!)}'
+                  : 'Target Ottimo: ${_thresholdText(k, KpiBand.ottimo)}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: kTextDim, fontSize: 12, fontWeight: FontWeight.w600)),
+              style: TextStyle(
+                color: r.band != null ? _bandColor(r.band) : kTextDim,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 4),
+            if (canEditDelay && delayNote.isNotEmpty)
+              Tooltip(
+                message: delayNote,
+                child: Text('Causa: $delayNote',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kText, fontSize: 11)),
+              )
+            else if (missingOpen)
+              const Row(children: [
+                Icon(Icons.edit_note_outlined, size: 14, color: kPrimary),
+                SizedBox(width: 4),
+                Expanded(
+                  child: Text('Da compilare · clicca per inserire',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: kPrimary, fontSize: 11, fontWeight: FontWeight.w500)),
+                ),
+              ])
+            else if (fromPs)
+              Text('Calcolato da PS (${sel.delayWeeks} sett.)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextDim, fontSize: 11))
+            else
+              Text(r.note.isEmpty ? ' ' : r.note,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+          ]),
         ),
-        const SizedBox(height: 8),
-        Row(children: [
-          Flexible(
-            child: Text(r.text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: r.band == null ? kTextDim : kText,
-                  fontSize: r.band == null ? 18 : 26,
-                  fontWeight: FontWeight.w700,
-                )),
-          ),
-          if (r.band != null) ...[const SizedBox(width: 10), _bandPill(r.band!)],
-        ]),
-        const SizedBox(height: 10),
-        Tooltip(
-          message: 'Non accettabile ${k.na} · Buono ${k.buono} · Ottimo ${k.ottimo}',
-          child: SizedBox(
-            height: 32,
-            width: double.infinity,
-            child: CustomPaint(painter: _BulletPainter(k, r.v, true)),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(r.note.isEmpty ? ' ' : r.note,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: kTextDim, fontSize: 11)),
-      ]),
+      ),
     );
   }
 
@@ -707,51 +1277,158 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
     final line = b?.label ?? '';
     return Padding(
       padding: const EdgeInsets.only(right: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text.rich(
-            TextSpan(text: value, children: [
-              if (sub.isNotEmpty)
-                TextSpan(
-                    text: '  $sub',
-                    style: const TextStyle(color: kTextDim, fontSize: 11, fontWeight: FontWeight.w400)),
-            ]),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                color: b == null ? kTextDim : kText, fontSize: 13, fontWeight: FontWeight.w600)),
-        if (line.isNotEmpty) ...[
-          const SizedBox(height: 2),
-          Row(children: [
-            if (b != null) ...[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(color: _bandColor(b), shape: BoxShape.circle),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text.rich(
+              TextSpan(text: value, children: [
+                if (sub.isNotEmpty)
+                  TextSpan(
+                      text: '  $sub',
+                      style: const TextStyle(
+                          color: kTextDim, fontSize: 11, fontWeight: FontWeight.w400)),
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: b == null ? kTextDim : kText,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()])),
+          if (line.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Row(children: [
+              if (b != null) ...[
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: _bandColor(b), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(line,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: kTextDim, fontSize: 11)),
               ),
-              const SizedBox(width: 5),
+            ]),
+          ],
+          if (v != null) ...[
+            const SizedBox(height: 4),
+            SizedBox(
+              height: 14,
+              width: double.infinity,
+              child: CustomPaint(painter: _BulletPainter(k, v, false)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _delayCell(KpiCourse kc) {
+    final c = kc.course;
+    final d = kc.delayDays;
+    final b = KpiIndicator.a.band(d);
+    final note = c.delayNote?.trim() ?? '';
+    final missingOpen = d == null && _open(c);
+    final fromPs = c.delayDays == null && c.delayWeeks != null;
+
+    final tipParts = <String>[
+      if (note.isNotEmpty) 'Causa: $note',
+      if (fromPs) 'Valore calcolato dal PS (${c.delayWeeks} sett.)',
+      if (missingOpen) 'Scostamento non compilato · clicca la matita per inserire',
+    ];
+
+    final content = Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (missingOpen)
+              const Text('da compilare',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: kPrimary,
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                      fontWeight: FontWeight.w500))
+            else
+              Text.rich(
+                TextSpan(text: d == null ? '-' : '$d gg', children: [
+                  if (fromPs)
+                    const TextSpan(
+                        text: '  PS',
+                        style: TextStyle(
+                            color: kTextDim, fontSize: 10, fontWeight: FontWeight.w400)),
+                ]),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: b == null ? kTextDim : kText,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            if (b != null) ...[
+              const SizedBox(height: 2),
+              Row(children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: _bandColor(b), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(b.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kTextDim, fontSize: 11)),
+                ),
+              ]),
             ],
-            Flexible(
-              child: Text(line,
+            if (note.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(note,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: kTextDim, fontSize: 11)),
-            ),
-          ]),
-        ],
-        if (v != null) ...[
-          const SizedBox(height: 4),
-          SizedBox(
-            height: 12,
-            width: double.infinity,
-            child: CustomPaint(painter: _BulletPainter(k, v, false)),
-          ),
-        ],
-      ]),
+            ],
+            if (d != null) ...[
+              const SizedBox(height: 4),
+              SizedBox(
+                height: 14,
+                width: double.infinity,
+                child: CustomPaint(painter: _BulletPainter(KpiIndicator.a, d.toDouble(), false)),
+              ),
+            ],
+          ],
+        ),
+      ),
+      IconButton(
+        tooltip: 'Modifica scostamento',
+        icon: Icon(Icons.edit_outlined, size: 16, color: missingOpen ? kPrimary : kTextDim),
+        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+        padding: const EdgeInsets.all(4),
+        visualDensity: VisualDensity.compact,
+        onPressed: () => _editDelay(c),
+      ),
+    ]);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 12),
+      child: tipParts.isEmpty
+          ? content
+          : Tooltip(message: tipParts.join(' · '), child: content),
     );
   }
 
   Widget _headRow(List<(String, int)> cols) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.only(bottom: 8),
         child: Row(children: [
           for (final (t, f) in cols)
             Expanded(
@@ -759,15 +1436,42 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
               child: Text(t,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kTextDim, fontSize: 11, fontWeight: FontWeight.w600)),
+                  style: const TextStyle(
+                      color: kTextDim, fontSize: 11, fontWeight: FontWeight.w600)),
             ),
         ]),
       );
 
-  static const _empty = Padding(
-    padding: EdgeInsets.symmetric(vertical: 12),
-    child: Text('Nessun dato nel periodo', style: TextStyle(color: kTextDim, fontSize: 12)),
-  );
+  Widget _emptyState() {
+    final hasPeriod = _from != null || _to != null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      child: Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Icon(Icons.inbox_outlined, size: 32, color: kTextDim),
+          const SizedBox(height: 8),
+          const Text('Nessun dato nel periodo',
+              style: TextStyle(color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text(
+            hasPeriod
+                ? 'Prova a selezionare un altro semestre oppure imposta "Intero periodo".'
+                : 'Nessun questionario, voto o esame registrato per questo ambito.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: kTextDim, fontSize: 12),
+          ),
+          if (hasPeriod) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => _setPeriod(null, null),
+              icon: const Icon(Icons.date_range_outlined, size: 16),
+              label: const Text('Mostra intero periodo'),
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
 
   String _num(double? v) => v == null ? '-' : itNum(v, 2);
   String _pct(double? v) => v == null ? '-' : '${itNum(v, 1)}%';
@@ -775,59 +1479,60 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   Widget _coursesTable() {
     final rows = _an.courses;
     return _section(
+      Icons.table_chart_outlined,
       'Corsi nel periodo',
-      'Clic su un corso per il dettaglio per modulo',
+      'Clic su un corso per il dettaglio per modulo · matita su a) per modificare lo scostamento',
       rows.isEmpty
-          ? _empty
+          ? _emptyState()
           : Column(children: [
               _headRow(const [
-                ('Corso', 3),
-                ('a) Scostamento', 2),
-                ('b) Qualità', 2),
-                ('c) Media voti', 2),
-                ('d) Insufficienze', 2),
+                ('Corso', 12),
+                ('a) Scostamento', 11),
+                ('b) Qualità', 8),
+                ('c) Media voti', 8),
+                ('d) Insufficienze', 8),
               ]),
               for (final k in rows) ...[
                 const Divider(height: 1, color: kBorder),
                 InkWell(
                   onTap: () => _select(k.course),
+                  hoverColor: kPrimary.withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(6),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                     child: Row(children: [
                       Expanded(
-                        flex: 3,
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(k.course.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 2),
-                          Text(
-                              '${k.course.courseStatus.label} · ${k.modules.length} moduli con dati',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kTextDim, fontSize: 11)),
-                        ]),
+                        flex: 12,
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(k.course.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: kText, fontSize: 13, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text(
+                                '${k.course.courseStatus.label} · ${k.modules.length == 1 ? '1 modulo' : '${k.modules.length} moduli'} con dati',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: kTextDim, fontSize: 11)),
+                          ]),
+                        ),
                       ),
+                      Expanded(flex: 11, child: _delayCell(k)),
                       Expanded(
-                        flex: 2,
-                        child: _metric(KpiIndicator.a, k.delayDays?.toDouble(),
-                            k.delayDays == null ? '-' : '${k.delayDays} gg', ''),
-                      ),
-                      Expanded(
-                        flex: 2,
+                        flex: 8,
                         child: _metric(KpiIndicator.b, k.iq, _num(k.iq),
                             k.responses.isEmpty ? '' : '${k.responses.length} quest.'),
                       ),
                       Expanded(
-                        flex: 2,
+                        flex: 8,
                         child: _metric(KpiIndicator.c, k.avg, _num(k.avg),
                             k.scores.isEmpty ? '' : '${k.scores.length} voti'),
                       ),
                       Expanded(
-                        flex: 2,
+                        flex: 8,
                         child: _metric(KpiIndicator.d, k.failPct, _pct(k.failPct),
                             k.exams == 0 ? '' : '${k.fails}/${k.exams} esami'),
                       ),
@@ -842,10 +1547,11 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
   Widget _modulesTable() {
     final mods = _an.courses.firstOrNull?.modules ?? const <KpiModule>[];
     return _section(
+      Icons.view_list_outlined,
       'Moduli',
       'Solo i moduli con questionari, voti o esami nel periodo',
       mods.isEmpty
-          ? _empty
+          ? _emptyState()
           : Column(children: [
               _headRow(const [
                 ('Modulo', 3),
@@ -856,7 +1562,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
               for (final m in mods) ...[
                 const Divider(height: 1, color: kBorder),
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Row(children: [
                     Expanded(
                       flex: 3,
@@ -890,6 +1596,219 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
     );
   }
 
+  Widget _attentionCard() {
+    final items = _buildAttentionItems();
+    final hasMeasured = KpiIndicator.values.any((k) => _an.result(k).band != null);
+    return _section(
+      Icons.assignment_late_outlined,
+      'Da analizzare',
+      'MTOE 3.4: valori Non accettabile o Buono e scostamenti mancanti',
+      items.isEmpty
+          ? (hasMeasured
+              ? const Row(children: [
+                  Icon(Icons.check_circle_outline, size: 18, color: kAccent),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Tutti gli indicatori in fascia Ottimo',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: kAccent, fontSize: 13, fontWeight: FontWeight.w500)),
+                  ),
+                ])
+              : const Row(children: [
+                  Icon(Icons.info_outline, size: 18, color: kTextDim),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Nessun dato rilevato nel periodo',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: kTextDim, fontSize: 12)),
+                  ),
+                ]))
+          : Column(children: [
+              for (final (i, it) in items.indexed) ...[
+                if (i > 0) const Divider(height: 1, color: kBorder),
+                InkWell(
+                  onTap: _selected == null
+                      ? () => _select(it.course)
+                      : (it.missingDelay ? () => _editDelay(it.course) : null),
+                  hoverColor: kPrimary.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                    child: Row(children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(color: it.color, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(it.text,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: kText, fontSize: 12)),
+                            if (it.detail != null) ...[
+                              const SizedBox(height: 2),
+                              Text('Causa: ${it.detail}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: kTextDim, fontSize: 11)),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (_selected == null || it.missingDelay) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          _selected == null ? Icons.chevron_right : Icons.edit_outlined,
+                          size: 16,
+                          color: kTextDim,
+                        ),
+                      ],
+                    ]),
+                  ),
+                ),
+              ],
+            ]),
+    );
+  }
+
+  Widget _semesterTrendCard() {
+    final sems = _last4Semesters();
+    final now = DateTime.now();
+    final curY = now.year;
+    final curH = now.month <= 6 ? 1 : 2;
+    final scopeSub = _selected == null
+        ? 'tutti i corsi'
+        : '${_selected!.title}${_attendeeFilter == null ? '' : ' (filtrato)'}';
+
+    return _section(
+      Icons.timeline_outlined,
+      'Andamento per semestre',
+      'Ultimi 4 semestri · $scopeSub · clic per impostare il periodo',
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, (yy, hh)) in sems.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            () {
+              final b = KpiService.semesterBounds(yy, hh);
+              final an = _analyzeScope(b.$1, b.$2);
+              final isCurrent = yy == curY && hh == curH;
+              final isSelected = _sameDay(_from, b.$1) && _sameDay(_to, b.$2);
+              final tip = [
+                for (final k in KpiIndicator.values)
+                  () {
+                    final r = an.result(k);
+                    return '${k.name}) ${r.text}${r.band == null ? '' : ' (${r.band!.label})'}';
+                  }()
+              ].join('\n');
+
+              return Expanded(
+                child: Tooltip(
+                  message: '$hh° semestre $yy\n$tip',
+                  child: Material(
+                    color: isSelected
+                        ? kPrimary.withValues(alpha: 0.12)
+                        : (isCurrent ? kAccent.withValues(alpha: 0.06) : kSurface),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      side: BorderSide(
+                        color: isSelected
+                            ? kPrimary
+                            : (isCurrent ? kAccent.withValues(alpha: 0.55) : kBorder),
+                        width: isSelected ? 1.5 : 1.0,
+                      ),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _setPeriod(b.$1, b.$2),
+                      hoverColor: kPrimary.withValues(alpha: 0.06),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('$hh° sem. $yy',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isSelected ? kText : (isCurrent ? kAccent : kTextDim),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                )),
+                            const SizedBox(height: 4),
+                            Text(
+                              isCurrent ? 'Corrente' : (isSelected ? 'Attivo' : ' '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: isCurrent ? kAccent : kPrimary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final k in KpiIndicator.values)
+                              () {
+                                final r = an.result(k);
+                                final valStr = r.band == null ? '-' : r.text;
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: r.band == null ? kBorder : _bandColor(r.band),
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text('${k.name})',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: kTextDim,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600)),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      flex: 4,
+                                      child: Text(valStr,
+                                          textAlign: TextAlign.right,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: r.band == null ? kTextDim : kText,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: const [FontFeature.tabularFigures()],
+                                          )),
+                                    ),
+                                  ]),
+                                );
+                              }(),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }(),
+          ],
+        ]),
+      ),
+    );
+  }
+
   Widget _histogram() {
     const edges = [18.0, 20.0, 22.5, 25.0, 27.5];
     const labels = ['< 18', '18-20', '20-22,5', '22,5-25', '25-27,5', '27,5-30'];
@@ -910,15 +1829,30 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
             decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(2)),
           ),
           const SizedBox(width: 6),
-          Text(t, style: const TextStyle(color: kTextDim, fontSize: 11)),
+          Flexible(
+            child: Text(t,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTextDim, fontSize: 11)),
+          ),
         ]);
     return _section(
+      Icons.bar_chart_rounded,
       'Distribuzione dei voti',
       total == 0
           ? 'Nessun voto nel periodo'
           : '$total voti · media ${itNum(_an.avg!, 2)} · sufficienza da 22,5',
       total == 0
-          ? const SizedBox(height: 4)
+          ? const Row(children: [
+              Icon(Icons.bar_chart_outlined, size: 18, color: kTextDim),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text('Nessun voto registrato nel periodo selezionato',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: kTextDim, fontSize: 12)),
+              ),
+            ])
           : Column(children: [
               SizedBox(
                 height: 160,
@@ -929,11 +1863,17 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                         message:
                             '${labels[i]}: ${counts[i]} voti (${itNum(counts[i] * 100 / total, 1)}%)',
                         child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                          Text('${counts[i]}', style: const TextStyle(color: kText, fontSize: 11)),
+                          Text('${counts[i]}',
+                              style: const TextStyle(
+                                color: kText,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              )),
                           const SizedBox(height: 4),
                           Container(
                             width: 28,
-                            height: top == 0 ? 0 : 130 * counts[i] / top,
+                            height: top == 0 ? 0 : 128 * counts[i] / top,
                             decoration: BoxDecoration(
                               color: i < 3 ? kError : kPrimary,
                               borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
@@ -951,11 +1891,13 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
                   Expanded(
                     child: Text(l,
                         textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: kTextDim, fontSize: 10)),
                   ),
               ]),
               const SizedBox(height: 12),
-              Wrap(spacing: 16, runSpacing: 6, children: [
+              Wrap(spacing: 16, runSpacing: 8, children: [
                 legend(kError, 'Insufficiente (sotto 22,5)'),
                 legend(kPrimary, 'Sufficiente'),
               ]),
@@ -965,7 +1907,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab> {
 }
 
 /// Barra a tre fasce (Non accettabile / Buono / Ottimo) con il valore come
-/// marcatore; con [ticks] scrive le soglie sotto la barra.
+/// marcatore a triangolo; con [ticks] scrive le soglie leggibili sotto la barra.
 class _BulletPainter extends CustomPainter {
   final KpiIndicator k;
   final double? v;
@@ -988,32 +1930,88 @@ class _BulletPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0) return;
     final (lo, hi, segs) = _scale(k);
-    final barH = ticks ? 10.0 : 6.0;
-    const top = 3.0;
+    final barH = ticks ? 8.0 : 5.0;
+    final top = ticks ? 8.0 : 5.0;
     double x(double t) => ((t - lo) / (hi - lo)).clamp(0.0, 1.0) * size.width;
+
+    void paintLabel(String text, double centerX, {double alpha = 1.0}) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: TextStyle(
+            color: kTextDim.withValues(alpha: alpha),
+            fontSize: 10,
+            fontWeight: alpha == 1.0 ? FontWeight.w500 : FontWeight.w400,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final dx = (centerX - tp.width / 2).clamp(0.0, max(0.0, size.width - tp.width)).toDouble();
+      tp.paint(canvas, Offset(dx, top + barH + 5));
+    }
+
     var start = lo;
+    final internalXs = <double>[];
     for (final (end, band) in segs) {
-      final r = Rect.fromLTRB(
-          x(start) + (start == lo ? 0 : 1), top, x(end) - (end == hi ? 0 : 1), top + barH);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(3)),
-          Paint()..color = _bandColor(band).withValues(alpha: 0.3));
+      final left = x(start) + (start == lo ? 0 : 1);
+      final right = x(end) - (end == hi ? 0 : 1);
+      if (right > left) {
+        final r = Rect.fromLTRB(left, top, right, top + barH);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(r, const Radius.circular(3)),
+          Paint()..color = _bandColor(band).withValues(alpha: 0.36),
+        );
+      }
       if (ticks && end != hi) {
-        final tp = TextPainter(
-          text: TextSpan(text: _tick(k, end), style: const TextStyle(color: kTextDim, fontSize: 10)),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        tp.paint(canvas, Offset(x(end) - tp.width / 2, top + barH + 4));
+        final tx = x(end);
+        internalXs.add(tx);
+        canvas.drawLine(
+          Offset(tx, top + barH + 1),
+          Offset(tx, top + barH + 4),
+          Paint()
+            ..color = kTextDim.withValues(alpha: 0.5)
+            ..strokeWidth = 1,
+        );
+        paintLabel(_tick(k, end), tx);
       }
       start = end;
     }
+
+    if (ticks && internalXs.isNotEmpty) {
+      if (internalXs.first > 28) {
+        paintLabel(_tick(k, lo), 0, alpha: 0.65);
+      }
+      if (size.width - internalXs.last > 28) {
+        paintLabel('${_tick(k, hi)}${k == KpiIndicator.a ? '+' : ''}', size.width, alpha: 0.65);
+      }
+    }
+
     if (v != null) {
-      final cx = x(v!).clamp(2.0, size.width - 2);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTRB(cx - 2, 0, cx + 2, top * 2 + barH), const Radius.circular(2)),
-        Paint()..color = kText,
+      final triW = ticks ? 4.5 : 3.0;
+      final triH = ticks ? 5.5 : 3.5;
+      final cx = x(v!).clamp(triW, max(triW, size.width - triW)).toDouble();
+      final tri = Path()
+        ..moveTo(cx - triW, top - triH - 1)
+        ..lineTo(cx + triW, top - triH - 1)
+        ..lineTo(cx, top - 1)
+        ..close();
+      final halo = Paint()
+        ..color = kCard
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..strokeJoin = StrokeJoin.round;
+      final fill = Paint()..color = kText;
+      canvas.drawPath(tri, halo);
+      canvas.drawPath(tri, fill);
+
+      final barMarker = RRect.fromRectAndRadius(
+        Rect.fromLTRB(cx - 1.5, top - 1, cx + 1.5, top + barH + 1),
+        const Radius.circular(1.5),
       );
+      canvas.drawRRect(barMarker, Paint()..color = kCard);
+      canvas.drawRRect(barMarker, fill);
     }
   }
 
