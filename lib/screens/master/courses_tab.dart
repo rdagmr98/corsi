@@ -9,6 +9,7 @@ import '../../services/attendance_service.dart';
 import '../../services/course_archive_service.dart';
 import '../../services/course_service.dart';
 import '../../services/grade_service.dart';
+import '../../services/kpi_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
@@ -45,6 +46,7 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
   final _attendanceService = AttendanceService();
   List<Course> _courses = [];
   bool _loading = true;
+  bool _showClosed = false;
 
   @override
   void initState() {
@@ -527,17 +529,14 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
     }
   }
 
-  /// Corsi in corso (pianificazione e attivi) e conclusi, i più recenti prima.
-  List<(String, List<Course>)> _sections() {
-    final sorted = [..._courses]..sort((a, b) =>
-        (b.startDate ?? DateTime(2100)).compareTo(a.startDate ?? DateTime(2100)));
-    bool current(Course c) =>
-        c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
-    return [
-      ('IN CORSO', sorted.where(current).toList()),
-      ('CONCLUSI', sorted.where((c) => !current(c)).toList()),
-    ].where((s) => s.$2.isNotEmpty).toList();
-  }
+  static bool _current(Course c) =>
+      c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
+
+  /// Corsi della scheda scelta, i più recenti prima.
+  List<Course> _visible() => [
+        for (final c in _courses)
+          if (_current(c) != _showClosed) c
+      ]..sort((a, b) => (b.startDate ?? DateTime(2100)).compareTo(a.startDate ?? DateTime(2100)));
 
   Widget _badge(String text, Color color) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -548,6 +547,75 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
         child: Text(text, style: TextStyle(color: color, fontSize: 11)),
       );
 
+  Widget _info(IconData icon, String text) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Row(children: [
+          Icon(icon, size: 15, color: kTextDim),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: kTextDim, fontSize: 12)),
+          ),
+        ]),
+      );
+
+  PopupMenuButton<String> _menu(Course c) {
+    final canExtend = c.extensionTypeId == null && (c.courseTypeId == 'b1' || c.courseTypeId == 'b2');
+    return PopupMenuButton<String>(
+      color: kSurface,
+      tooltip: 'Altre azioni',
+      icon: const Icon(Icons.more_vert, color: kTextDim, size: 20),
+      onSelected: (v) => switch (v) {
+        'extend' => _extendCourse(c),
+        'archive' => _downloadArchive(c),
+        'delete' => _deleteCourse(c),
+        _ => _changeStatus(c, v),
+      },
+      itemBuilder: (_) => [
+        for (final s in CourseStatus.values)
+          PopupMenuItem(
+            value: s.value,
+            enabled: s != c.courseStatus,
+            child: Row(children: [
+              Icon(s == c.courseStatus ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 18, color: _statusColor(s)),
+              const SizedBox(width: 10),
+              Text(s.label, style: const TextStyle(color: kText)),
+            ]),
+          ),
+        const PopupMenuDivider(),
+        if (canExtend)
+          const PopupMenuItem(
+            value: 'extend',
+            child: ListTile(
+              dense: true,
+              leading: Icon(Icons.military_tech_outlined, color: kWarning),
+              title: Text('Estendi con moduli MIL', style: TextStyle(color: kText)),
+            ),
+          ),
+        const PopupMenuItem(
+          value: 'archive',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.archive_outlined, color: kTextDim),
+            title: Text('Scarica archivio (PDF e dati)', style: TextStyle(color: kText)),
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'delete',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.delete_outline, color: kError),
+            title: Text('Elimina corso', style: TextStyle(color: kError)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Card del corso per la griglia: stessa altezza per tutte (righe fisse).
   Widget _courseCard(Course c) {
     final typeInfo = _refService.getEffectiveCourseType(c.courseTypeId, c.extensionTypeId, c.mamlCombinationId);
     final color = _statusColor(c.courseStatus);
@@ -557,18 +625,28 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
         .toList();
     final (done, planned) = courseHours(typeInfo?.modules ?? const [], confirmed);
     final pct = planned > 0 ? done / planned : 0.0;
-    final current = c.courseStatus == CourseStatus.planning || c.courseStatus == CourseStatus.active;
-    final canExtend = c.extensionTypeId == null && (c.courseTypeId == 'b1' || c.courseTypeId == 'b2');
-    const dim = TextStyle(color: kTextDim, fontSize: 12);
+    final fmt = DateFormat('dd/MM/yyyy');
+    final dirs = [
+      for (final id in c.directorIds) _userService.findById(id)?.fullName
+    ].whereType<String>().join(', ');
+    final delay = KpiService.delayOf(c);
+    final band = KpiIndicator.a.band(delay);
+    final bandColor = switch (band) {
+      KpiBand.nonAccettabile => kError,
+      KpiBand.buono => kWarning,
+      KpiBand.ottimo => kAccent,
+      null => kTextDim,
+    };
     return Card(
       color: kCard,
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: color.withValues(alpha: 0.3)),
+        side: const BorderSide(color: kBorder),
       ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        hoverColor: kPrimary.withValues(alpha: 0.05),
         onTap: () => showDialog(
           context: context,
           barrierDismissible: true,
@@ -577,144 +655,131 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
             onOpenPlanner: () => _openPlanner(c),
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-          child: Row(children: [
-            Container(
-              width: 4,
-              height: current ? 64 : 40,
-              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(
-                    child: Text(c.title,
-                        style: const TextStyle(color: kText, fontWeight: FontWeight.w600, fontSize: 16),
-                        overflow: TextOverflow.ellipsis),
-                  ),
-                  const SizedBox(width: 8),
-                  if (typeInfo != null) _badge(typeInfo.code, kPrimary),
-                  if (c.extensionTypeId != null) ...[
-                    const SizedBox(width: 4),
-                    _badge('+MIL', kWarning),
-                  ],
-                  const SizedBox(width: 4),
-                  _badge(c.courseStatus.label, color),
-                ]),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    c.startDate != null
-                        ? 'Inizio ${DateFormat('dd/MM/yyyy').format(c.startDate!)}'
-                        : 'Data da definire',
-                    c.attendeeIds.length == 1 ? '1 frequentatore' : '${c.attendeeIds.length} frequentatori',
-                    if (confirmed.isEmpty)
-                      'nessuna lezione svolta'
-                    else ...[
-                      '${instructorsIn(confirmed)} istruttori impiegati',
-                      if (!current) '$done/$planned h',
-                    ],
-                  ].join(' · '),
-                  style: dim,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (current && planned > 0) ...[
-                  const SizedBox(height: 8),
-                  Row(children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: pct.clamp(0.0, 1.0),
-                          minHeight: 6,
-                          color: kPrimary,
-                          backgroundColor: kBorder,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text('$done/$planned h · ${(pct * 100).toStringAsFixed(0)}%', style: dim),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(height: 4, color: color),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 6, 0),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(c.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: kText, fontWeight: FontWeight.w600, fontSize: 16)),
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 4, runSpacing: 4, children: [
+                    if (typeInfo != null) _badge(typeInfo.code, kPrimary),
+                    if (c.extensionTypeId != null) _badge('+MIL', kWarning),
+                    _badge(c.courseStatus.label, color),
                   ]),
-                ],
-              ]),
-            ),
-            const SizedBox(width: 12),
-            TextButton.icon(
-              onPressed: () => _openPlanner(c),
-              icon: const Icon(Icons.calendar_month, size: 18),
-              label: const Text('Planner'),
-            ),
-            IconButton(
-              icon: const Icon(Icons.edit_outlined, color: kTextDim, size: 20),
-              tooltip: 'Modifica corso',
-              onPressed: () => _showCourseDialog(course: c),
-            ),
-            PopupMenuButton<String>(
-              color: kSurface,
-              tooltip: 'Altre azioni',
-              icon: const Icon(Icons.more_vert, color: kTextDim, size: 20),
-              onSelected: (v) => switch (v) {
-                'extend' => _extendCourse(c),
-                'archive' => _downloadArchive(c),
-                'delete' => _deleteCourse(c),
-                _ => _changeStatus(c, v),
-              },
-              itemBuilder: (_) => [
-                for (final s in CourseStatus.values)
-                  PopupMenuItem(
-                    value: s.value,
-                    enabled: s != c.courseStatus,
-                    child: Row(children: [
-                      Icon(s == c.courseStatus ? Icons.radio_button_checked : Icons.radio_button_off,
-                          size: 18, color: _statusColor(s)),
-                      const SizedBox(width: 10),
-                      Text(s.label, style: const TextStyle(color: kText)),
-                    ]),
+                ]),
+              ),
+              _menu(c),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _info(
+                  Icons.event_outlined,
+                  c.startDate == null
+                      ? 'Date da definire'
+                      : '${fmt.format(c.startDate!)} - ${c.endDate == null ? '...' : fmt.format(c.endDate!)}'),
+              _info(Icons.person_outline, dirs.isEmpty ? 'Direttore non assegnato' : 'Dir. $dirs'),
+              _info(
+                  Icons.groups_outlined,
+                  [
+                    c.attendeeIds.length == 1 ? '1 frequentatore' : '${c.attendeeIds.length} frequentatori',
+                    confirmed.isEmpty ? 'nessuna lezione svolta' : '${instructorsIn(confirmed)} istruttori',
+                  ].join(' · ')),
+              const SizedBox(height: 12),
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('${(pct * 100).toStringAsFixed(0)}%',
+                    style: const TextStyle(color: kText, fontSize: 22, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text('$done / $planned h svolte',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: kTextDim, fontSize: 12)),
                   ),
-                const PopupMenuDivider(),
-                if (canExtend)
-                  const PopupMenuItem(
-                    value: 'extend',
-                    child: ListTile(
-                      dense: true,
-                      leading: Icon(Icons.military_tech_outlined, color: kWarning),
-                      title: Text('Estendi con moduli MIL', style: TextStyle(color: kText)),
+                ),
+                if (delay != null)
+                  Tooltip(
+                    message: 'Scostamento lezioni (MTOE-QU-01 a)'
+                        '${band == null ? '' : ': ${band.label}'}'
+                        '${c.delayNote == null ? '' : '\n${c.delayNote}'}',
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: bandColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.event_busy_outlined, size: 13, color: bandColor),
+                        const SizedBox(width: 4),
+                        Text('$delay gg', style: TextStyle(color: bandColor, fontSize: 11)),
+                      ]),
                     ),
                   ),
-                const PopupMenuItem(
-                  value: 'archive',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.archive_outlined, color: kTextDim),
-                    title: Text('Scarica archivio (PDF e dati)', style: TextStyle(color: kText)),
-                  ),
+              ]),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: pct.clamp(0.0, 1.0),
+                  minHeight: 6,
+                  color: _current(c) ? kPrimary : kTextDim,
+                  backgroundColor: kBorder,
                 ),
-                const PopupMenuItem(
-                  value: 'delete',
-                  child: ListTile(
-                    dense: true,
-                    leading: Icon(Icons.delete_outline, color: kError),
-                    title: Text('Elimina corso', style: TextStyle(color: kError)),
-                  ),
-                ),
-              ],
-            ),
-          ]),
-        ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 8),
+          const Divider(height: 1, color: kBorder),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Row(children: [
+              TextButton.icon(
+                onPressed: () => _openPlanner(c),
+                icon: const Icon(Icons.calendar_month, size: 18),
+                label: const Text('Planner'),
+              ),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.edit_outlined, color: kTextDim, size: 20),
+                tooltip: 'Modifica corso',
+                onPressed: () => _showCourseDialog(course: c),
+              ),
+            ]),
+          ),
+        ]),
       ),
+    );
+  }
+
+  Widget _tabChip(String label, bool closed) {
+    final sel = _showClosed == closed;
+    final n = _courses.where((c) => _current(c) != closed).length;
+    return ChoiceChip(
+      label: Text('$label ($n)'),
+      selected: sel,
+      showCheckmark: false,
+      onSelected: (_) => setState(() => _showClosed = closed),
+      selectedColor: kPrimary.withValues(alpha: 0.22),
+      side: BorderSide(color: sel ? kPrimary : kBorder),
+      labelStyle: TextStyle(color: sel ? kText : kTextDim, fontSize: 13),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: kPrimary));
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: double.infinity),
-      child: Column(
+    final list = _visible();
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
@@ -722,9 +787,14 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
           child: Row(
             children: [
               Text('Corsi', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(width: 20),
+              _tabChip('In corso', false),
+              const SizedBox(width: 8),
+              _tabChip('Conclusi', true),
               const Spacer(),
               IconButton(
                 icon: const Icon(Icons.refresh, color: kTextDim),
+                tooltip: 'Ricarica',
                 onPressed: _reload,
               ),
               const SizedBox(width: 8),
@@ -744,26 +814,25 @@ class _CoursesTabState extends ConsumerState<CoursesTab> {
         ),
         const SizedBox(height: 16),
         Expanded(
-          child: _courses.isEmpty
-              ? const Center(child: Text('Nessun corso', style: TextStyle(color: kTextDim)))
-              : ListView(
-                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-                  children: [
-                    for (final (title, list) in _sections()) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(top: 14, bottom: 6),
-                        child: Text(title,
-                            style: const TextStyle(
-                                color: kTextDim, fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.5)),
-                      ),
-                      for (final c in list) _courseCard(c),
-                    ],
-                  ],
-                ),
+          child: list.isEmpty
+              ? Center(
+                  child: Text(_showClosed ? 'Nessun corso concluso' : 'Nessun corso in corso',
+                      style: const TextStyle(color: kTextDim)))
+              : LayoutBuilder(builder: (context, box) {
+                  // ponytail: colonne da ~360 px, la card si allarga a riempire la riga.
+                  const gap = 16.0;
+                  final w = box.maxWidth - 48;
+                  final cols = ((w + gap) / (360 + gap)).floor().clamp(1, 6);
+                  final cw = (w - gap * (cols - 1)) / cols;
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                    child: Wrap(spacing: gap, runSpacing: gap, children: [
+                      for (final c in list) SizedBox(width: cw, child: _courseCard(c)),
+                    ]),
+                  );
+                }),
         ),
       ],
-      ),
-      ),
     );
   }
 }

@@ -8,6 +8,7 @@ import 'course_service.dart';
 import 'grade_service.dart';
 import 'questionnaire_service.dart';
 import 'reference_service.dart';
+import 'schedule_service.dart';
 import 'user_service.dart';
 
 String itNum(double v, int dec) => v.toStringAsFixed(dec).replaceAll('.', ',');
@@ -223,6 +224,35 @@ class KpiService {
   final _questionnaires = QuestionnaireService();
   final _ref = ReferenceService();
   final _users = UserService();
+  final _schedule = ScheduleService();
+
+  /// Scostamento a) del corso: giorni scritti da TM/direttore, altrimenti
+  /// ritardo PS (settimane x 7).
+  static int? delayOf(Course c) => c.delayDays ?? (c.delayWeeks == null ? null : c.delayWeeks! * 7);
+
+  /// Stima dal planner: giorni fra l'ultima lezione in calendario e la fine
+  /// pianificata del corso (0 se in anticipo). Null senza fine o lezioni.
+  // ponytail: proxy, l'app non conserva la data originaria di ogni lezione.
+  int? plannerDelay(Course c) {
+    final end = c.endDate;
+    if (end == null) return null;
+    DateTime? last;
+    for (final l in _schedule.getLessonsForCourse(c.id)) {
+      if (last == null || l.date.isAfter(last)) last = l.date;
+    }
+    if (last == null) return null;
+    final d = DateTime(last.year, last.month, last.day)
+        .difference(DateTime(end.year, end.month, end.day))
+        .inDays;
+    return d < 0 ? 0 : d;
+  }
+
+  /// Salva lo scostamento a) (giorni null = torna al ritardo PS).
+  Future<Course> saveDelay(Course c, int? days, String note) async {
+    final up = c.copyWith(delayDays: days, delayNote: note.trim().isEmpty ? null : note.trim());
+    await _courses.updateCourse(up);
+    return up;
+  }
 
   static (DateTime, DateTime) semesterBounds(int year, int half) => half == 1
       ? (DateTime(year, 1, 1), DateTime(year, 6, 30))
@@ -263,7 +293,7 @@ class KpiService {
   /// Indicatori dei [courses] nel periodo. Voti: tutti i tentativi, accertamenti
   /// ed esami con lo stesso peso, insufficienze recuperate incluse (non è la
   /// graduatoria). [attendeeIds] filtra solo i voti (i questionari sono anonimi).
-  /// [delayDays] sostituisce il ritardo dei Dati corso PS (settimane x 7).
+  /// [delayDays] sostituisce lo scostamento salvato sul corso ([delayOf]).
   KpiAnalysis analyze(
     List<Course> courses, {
     DateTime? from,
@@ -292,9 +322,7 @@ class KpiService {
               const <ModuleInfo>[];
           return KpiCourse(
             c,
-            delayDays.containsKey(c.id)
-                ? delayDays[c.id]
-                : (c.delayWeeks == null ? null : c.delayWeeks! * 7),
+            delayDays.containsKey(c.id) ? delayDays[c.id] : delayOf(c),
             [
               for (final m in mods)
                 () {

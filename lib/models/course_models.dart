@@ -44,6 +44,11 @@ class Course {
   final int? durationWeeks;
   /// EVENTUALE RITARDO (N. SETT.) sul PS (J7). Null = cella vuota.
   final int? delayWeeks;
+  /// Scostamento lezioni (MTOE-QU-01 a), giorni, scritto da TM o direttore.
+  /// Null = si usa [delayWeeks] x 7.
+  final int? delayDays;
+  /// Causa dello scostamento, a cura di TM o direttore.
+  final String? delayNote;
   final String createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -64,6 +69,8 @@ class Course {
     this.defaultAula,
     this.durationWeeks,
     this.delayWeeks,
+    this.delayDays,
+    this.delayNote,
     required this.createdBy,
     required this.createdAt,
     required this.updatedAt,
@@ -128,6 +135,8 @@ class Course {
       defaultAula: defAula,
       durationWeeks: parsePosInt(j['duration_weeks']),
       delayWeeks: parsePosInt(j['delay_weeks']),
+      delayDays: parsePosInt(j['delay_days']),
+      delayNote: j['delay_note'] as String?,
       createdBy: j['created_by'] as String? ?? '',
       createdAt: DateTime.parse(
         j['created_at'] as String? ?? DateTime.now().toIso8601String(),
@@ -155,6 +164,8 @@ class Course {
     // Sempre presenti così il clear in UI sovrascrive il merge updateCourse.
     'duration_weeks': durationWeeks,
     'delay_weeks': delayWeeks,
+    'delay_days': delayDays,
+    'delay_note': delayNote,
     'created_by': createdBy,
     'created_at': createdAt.toIso8601String(),
     'updated_at': updatedAt.toIso8601String(),
@@ -175,6 +186,8 @@ class Course {
     Object? defaultAula = _s,
     Object? durationWeeks = _s,
     Object? delayWeeks = _s,
+    Object? delayDays = _s,
+    Object? delayNote = _s,
   }) => Course(
     id: id,
     courseTypeId: courseTypeId ?? this.courseTypeId,
@@ -191,6 +204,8 @@ class Course {
     defaultAula: identical(defaultAula, _s) ? this.defaultAula : defaultAula as int?,
     durationWeeks: identical(durationWeeks, _s) ? this.durationWeeks : durationWeeks as int?,
     delayWeeks: identical(delayWeeks, _s) ? this.delayWeeks : delayWeeks as int?,
+    delayDays: identical(delayDays, _s) ? this.delayDays : delayDays as int?,
+    delayNote: identical(delayNote, _s) ? this.delayNote : delayNote as String?,
     createdBy: createdBy,
     createdAt: createdAt,
     updatedAt: DateTime.now(),
