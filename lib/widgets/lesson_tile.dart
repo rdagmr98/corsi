@@ -208,7 +208,7 @@ class LessonDescriber {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(lab ? Icons.science_outlined : Icons.menu_book_outlined,
+                      Icon(lab ? Icons.handyman_outlined : Icons.menu_book_outlined,
                           color: Colors.white, size: 13),
                       const SizedBox(width: 4),
                       Text(lab ? 'Piano' : 'PDF',
@@ -301,7 +301,7 @@ class LessonDescriber {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.science_outlined, size: 16, color: kPrimary),
+                  Icon(Icons.handyman_outlined, size: 16, color: kPrimary),
                   SizedBox(width: 6),
                   Flexible(
                     child: Text(

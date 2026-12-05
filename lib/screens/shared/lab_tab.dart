@@ -213,6 +213,18 @@ class _LabTabState extends State<LabTab>
     return withTasks.isNotEmpty ? withTasks : all;
   }
 
+  Future<void> _approve(LabTaskRef taskRef, LabPlan plan) async {
+    try {
+      final saved =
+          await _lab.savePlan(taskRef.task.id, plan.copyWith(bozza: false));
+      if (!mounted) return;
+      setState(() {});
+      showAppInfo('Piano approvato (rev. ${saved.rev})');
+    } catch (e) {
+      showAppError('Approvazione non riuscita: $e');
+    }
+  }
+
   Future<void> _openPlanEditor(
     LabTaskRef taskRef, {
     LabPlan? existing,
@@ -902,6 +914,17 @@ class _LabTabState extends State<LabTab>
                   spacing: 8,
                   runSpacing: 6,
                   children: [
+                    if (_canEdit && plan != null && plan.bozza)
+                      Tooltip(
+                        message:
+                            'Il piano diventa definitivo: niente più segno di bozza, entra nel manuale «solo approvati»',
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: kAccent),
+                          onPressed: () => _approve(taskRef, plan),
+                          icon: const Icon(Icons.verified_outlined, size: 16),
+                          label: const Text('Approva'),
+                        ),
+                      ),
                     if (_canEdit) ...[
                       FilledButton.icon(
                         onPressed: () async {

@@ -58,11 +58,6 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
         )),
         actions: [
           IconButton(
-            tooltip: 'Laboratorio',
-            onPressed: () => context.go('/instructor/laboratorio'),
-            icon: const Icon(Icons.science_outlined, color: kText),
-          ),
-          IconButton(
             tooltip: 'Notifiche',
             onPressed: () => showNotifications(context, userId),
             icon: Badge.count(
@@ -154,13 +149,31 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
         ],
       ),
       // Una sola schermata (currency, oggi, prossime lezioni), come AVES Tecnici.
-      floatingActionButton: FloatingActionButton(
-        heroTag: null,
-        backgroundColor: kPrimary,
-        foregroundColor: Colors.white,
-        tooltip: 'Materiale didattico',
-        onPressed: () => context.go('/instructor/materiale'),
-        child: const Icon(Icons.menu_book_outlined),
+      // Laboratorio a sinistra, materiale didattico a destra.
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            FloatingActionButton(
+              heroTag: null,
+              backgroundColor: kPrimary,
+              foregroundColor: Colors.white,
+              tooltip: 'Piani di laboratorio',
+              onPressed: () => context.go('/instructor/laboratorio'),
+              child: const Icon(Icons.handyman_outlined),
+            ),
+            FloatingActionButton(
+              heroTag: null,
+              backgroundColor: kPrimary,
+              foregroundColor: Colors.white,
+              tooltip: 'Materiale didattico',
+              onPressed: () => context.go('/instructor/materiale'),
+              child: const Icon(Icons.menu_book_outlined),
+            ),
+          ],
+        ),
       ),
       body: Column(
         children: [

@@ -33,7 +33,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
     (Icons.history, 'Storico'),
     (Icons.insights, 'Analisi'),
     (Icons.menu_book, 'Materiale'),
-    (Icons.science_outlined, 'Laboratorio'),
+    (Icons.handyman_outlined, 'Laboratorio'),
   ];
 
   @override
