@@ -99,6 +99,15 @@ final _router = GoRouter(
           builder: (c, _) => _detail('Materiale didattico', MaterialTab(attendeeId: _uid(c))),
         ),
         GoRoute(
+          path: 'laboratorio/task/:taskId',
+          builder: (c, s) => _detail(
+            'Piano di laboratorio',
+            InstructorLabTaskScreen(
+              taskId: int.tryParse(s.pathParameters['taskId'] ?? '') ?? -1,
+            ),
+          ),
+        ),
+        GoRoute(
           path: 'presenze/:course',
           builder: (c, s) => _detail(
               'Presenze', AttendeeAttendanceScreen(userId: _uid(c), courseId: s.pathParameters['course']!)),

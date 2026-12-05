@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../models/course_models.dart';
 import '../../models/lab_models.dart';
 import '../../models/reference_models.dart';
-import '../../services/course_service.dart';
 import '../../services/gh_db_service.dart';
 import '../../services/lab_service.dart';
+import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
+import '../../utils/snackbar.dart';
 import '../../widgets/status_card.dart';
 import '../shared/lab_widgets.dart';
 
@@ -31,11 +31,12 @@ class InstructorLabScreen extends StatefulWidget {
 class _InstructorLabScreenState extends State<InstructorLabScreen> {
   final _lab = LabService();
   final _ref = ReferenceService();
-  final _courses = CourseService();
   final _schedule = ScheduleService();
 
   final _searchCtrl = TextEditingController();
-  late bool _onlyMyCourses = _myCourses().isNotEmpty;
+  // Come «Le mie» del Materiale: di default solo i task che l'istruttore è
+  // abilitato AMC a insegnare in pratica.
+  late bool _onlyMine = _hasMine();
   String? _selectedTypeId;
   bool _onlyWithPlan = false;
 
@@ -45,46 +46,15 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
     super.dispose();
   }
 
-  List<Course> _myCourses() {
-    final relevantCourseIds = {
-      for (final l in _schedule
-          .getAllRelevantLessonsForInstructor(widget.instructorId))
-        l.courseId,
-    };
-    return [
-      for (final c in _courses.getAllCourses())
-        if (c.courseStatus != CourseStatus.archived &&
-            (c.instructorIds.contains(widget.instructorId) ||
-                relevantCourseIds.contains(c.id)))
-          c,
-    ];
-  }
+  bool _mine(String code) => _schedule
+      .qualifiedInstructorIds(code, 'pratica')
+      .contains(widget.instructorId);
 
-  List<CourseTypeInfo> _visibleTypes(List<Course> myCourses) {
-    final allTypes = _ref.getCourseTypes();
-    if (!_onlyMyCourses || myCourses.isEmpty) {
-      return [
-        for (final t in allTypes)
-          if (t.modules
-              .any((m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty)))
-            t,
-      ];
-    }
-    final myTypeIds = <String>{
-      for (final c in myCourses) ...[
-        c.courseTypeId,
-        if (c.extensionTypeId != null) c.extensionTypeId!,
-      ],
-    };
-    final filtered = [
-      for (final t in allTypes)
-        if (myTypeIds.contains(t.id) &&
-            t.modules
-                .any((m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty)))
-          t,
-    ];
-    return filtered;
-  }
+  bool _typeHasTasks(CourseTypeInfo t) => t.modules.any((m) => m.submodules
+      .any((s) => s.practicalTasks.isNotEmpty && (!_onlyMine || _mine(s.code))));
+
+  bool _hasMine() => _ref.getCourseTypes().any((t) => t.modules.any(
+      (m) => m.submodules.any((s) => s.practicalTasks.isNotEmpty && _mine(s.code))));
 
   Future<void> _reload() async {
     if (widget.onReload != null) {
@@ -97,8 +67,7 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final myCourses = _myCourses();
-    final types = _visibleTypes(myCourses);
+    final types = _ref.getCourseTypes().where(_typeHasTasks).toList();
     final piani = _lab.getPiani();
     final selType = types.where((t) => t.id == _selectedTypeId).firstOrNull;
     final activeTypes = selType != null ? [selType] : types;
@@ -111,6 +80,7 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
       for (final m in ct.modules) {
         for (final s in m.submodules) {
           for (final t in s.practicalTasks) {
+            if (_onlyMine && !_mine(s.code)) continue;
             if (!seenTaskIds.add(t.id)) continue;
             final plan = piani['${t.id}'];
             if (_onlyWithPlan && plan == null) continue;
@@ -170,12 +140,11 @@ class _InstructorLabScreenState extends State<InstructorLabScreen> {
             spacing: 8,
             runSpacing: 6,
             children: [
-              if (myCourses.isNotEmpty)
-                FilterChip(
-                  label: const Text('I miei corsi'),
-                  selected: _onlyMyCourses,
+              FilterChip(
+                  label: const Text('Le mie'),
+                  selected: _onlyMine,
                   onSelected: (v) => setState(() {
-                    _onlyMyCourses = v;
+                    _onlyMine = v;
                     _selectedTypeId = null;
                   }),
                 ),
@@ -368,6 +337,22 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
   final Set<int> _checkedMaterials = {};
   final Set<int> _checkedSteps = {};
 
+  Future<void> _printDataModule(
+    LabTaskRef taskRef,
+    LabPlan plan,
+    Map<String, LabItem> itemsMap,
+  ) async {
+    try {
+      await PdfExportService.downloadLabPlan(
+        taskRef: taskRef,
+        plan: plan,
+        itemsMap: itemsMap,
+      );
+    } catch (e) {
+      showAppError('Stampa PDF non riuscita: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final taskRef = _lab.findTaskById(widget.taskId);
@@ -465,6 +450,18 @@ class _InstructorLabTaskScreenState extends State<InstructorLabTaskScreen> {
                   ],
                 ],
               ),
+              if (plan != null) ...[
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        _printDataModule(taskRef, plan, itemsMap),
+                    icon: const Icon(Icons.print_outlined, size: 17),
+                    label: const Text('Stampa data module'),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

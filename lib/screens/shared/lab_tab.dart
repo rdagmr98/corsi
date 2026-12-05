@@ -246,6 +246,45 @@ class _LabTabState extends State<LabTab>
     );
   }
 
+  Future<void> _printDataModule(
+    LabTaskRef taskRef,
+    LabPlan plan,
+    Map<String, LabItem> itemsMap,
+  ) async {
+    try {
+      await PdfExportService.downloadLabPlan(
+        taskRef: taskRef,
+        plan: plan,
+        itemsMap: itemsMap,
+      );
+    } catch (e) {
+      showAppError('Stampa PDF non riuscita: $e');
+    }
+  }
+
+  Future<void> _printManual(
+    CourseTypeInfo courseType,
+    Map<String, LabPlan> piani,
+    Map<String, LabItem> itemsMap,
+  ) async {
+    final includeDrafts = await showLabManualPrintDialog(
+      context,
+      courseType: courseType,
+      piani: piani,
+    );
+    if (includeDrafts == null || !mounted) return;
+    try {
+      await PdfExportService.downloadLabManual(
+        courseType: courseType,
+        piani: piani,
+        itemsMap: itemsMap,
+        includeDrafts: includeDrafts,
+      );
+    } catch (e) {
+      showAppError('Stampa manuale non riuscita: $e');
+    }
+  }
+
   Widget _buildPlansTab(double width) {
     final types = _courseTypesWithTasks();
     if (types.isEmpty) {
@@ -674,21 +713,34 @@ class _LabTabState extends State<LabTab>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            for (final ct in types)
-              ChoiceChip(
-                label: Text(ct.code),
-                selected: ct.id == selType.id,
-                onSelected: (_) => setState(() {
-                  _selectedTypeId = ct.id;
-                  _selectedModuleCode = null;
-                  _selectedTaskId = null;
-                }),
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final ct in types)
+                    ChoiceChip(
+                      label: Text(ct.code),
+                      selected: ct.id == selType.id,
+                      onSelected: (_) => setState(() {
+                        _selectedTypeId = ct.id;
+                        _selectedModuleCode = null;
+                        _selectedTaskId = null;
+                      }),
+                    ),
+                ],
               ),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton.icon(
+              onPressed: () => _printManual(selType, piani, itemsMap),
+              icon: const Icon(Icons.print_outlined, size: 17),
+              label: const Text('Stampa manuale'),
+            ),
           ],
         ),
         const SizedBox(height: 10),
@@ -844,28 +896,37 @@ class _LabTabState extends State<LabTab>
                 ].join(' · '),
                 style: const TextStyle(color: kTextDim, fontSize: 12),
               ),
-              if (_canEdit) ...[
+              if (_canEdit || plan != null) ...[
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    FilledButton.icon(
-                      onPressed: () async {
-                        await _openPlanEditor(taskRef, existing: plan);
-                        if (onClose != null && mounted) setState(() {});
-                      },
-                      icon: Icon(
-                        plan == null ? Icons.add : Icons.edit_outlined,
-                        size: 16,
+                    if (_canEdit) ...[
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await _openPlanEditor(taskRef, existing: plan);
+                          if (onClose != null && mounted) setState(() {});
+                        },
+                        icon: Icon(
+                          plan == null ? Icons.add : Icons.edit_outlined,
+                          size: 16,
+                        ),
+                        label: Text(plan == null ? 'Crea piano' : 'Modifica'),
                       ),
-                      label: Text(plan == null ? 'Crea piano' : 'Modifica'),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: () => _copyFromAnotherTask(taskRef),
-                      icon: const Icon(Icons.content_copy_outlined, size: 16),
-                      label: const Text('Copia da altro task'),
-                    ),
+                      OutlinedButton.icon(
+                        onPressed: () => _copyFromAnotherTask(taskRef),
+                        icon: const Icon(Icons.content_copy_outlined, size: 16),
+                        label: const Text('Copia da altro task'),
+                      ),
+                    ],
+                    if (plan != null)
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            _printDataModule(taskRef, plan, itemsMap),
+                        icon: const Icon(Icons.print_outlined, size: 16),
+                        label: const Text('Stampa data module'),
+                      ),
                   ],
                 ),
               ],
@@ -1666,22 +1727,99 @@ class _LabTabState extends State<LabTab>
                 ],
               ),
             ),
-            FilledButton.icon(
-              onPressed: () async {
-                if (need.missingItems.isEmpty) {
-                  showAppInfo(
-                    'Nessuna voce da approvvigionare: le giacenze coprono tutto il fabbisogno.',
-                  );
-                  return;
-                }
-                try {
-                  await PdfExportService.downloadLabProcurement(need);
-                } catch (e) {
-                  showAppError('Stampa PDF non riuscita: $e');
+            PopupMenuButton<String>(
+              tooltip: 'Stampa fabbisogno',
+              onSelected: (choice) async {
+                switch (choice) {
+                  case 'full':
+                    final notes = await showLabNeedsNotesDialog(
+                      context,
+                      courseTitle: course.title,
+                    );
+                    if (notes == null || !mounted) return;
+                    try {
+                      await PdfExportService.downloadLabNeedsReport(
+                        need,
+                        notes: notes,
+                      );
+                    } catch (e) {
+                      showAppError('Stampa PDF non riuscita: $e');
+                    }
+                  case 'procurement':
+                    if (need.missingItems.isEmpty) {
+                      showAppInfo(
+                        'Nessuna voce da approvvigionare: le giacenze coprono tutto il fabbisogno.',
+                      );
+                      return;
+                    }
+                    try {
+                      await PdfExportService.downloadLabProcurement(need);
+                    } catch (e) {
+                      showAppError('Stampa PDF non riuscita: $e');
+                    }
                 }
               },
-              icon: const Icon(Icons.print_outlined, size: 18),
-              label: const Text('Stampa richiesta di approvvigionamento'),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'full',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.assignment_outlined,
+                      color: kPrimary,
+                      size: 20,
+                    ),
+                    title: Text(
+                      'Fabbisogno completo (giustificativo / riesame)',
+                      style: TextStyle(color: kText, fontSize: 13),
+                    ),
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'procurement',
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.shopping_cart_outlined,
+                      color: kWarning,
+                      size: 20,
+                    ),
+                    title: Text(
+                      'Solo da approvvigionare',
+                      style: TextStyle(color: kText, fontSize: 13),
+                    ),
+                  ),
+                ),
+              ],
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 11,
+                ),
+                decoration: BoxDecoration(
+                  color: kPrimary,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.print_outlined, size: 18, color: Colors.white),
+                    SizedBox(width: 8),
+                    Text(
+                      'Stampa fabbisogno',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(width: 4),
+                    Icon(Icons.arrow_drop_down, size: 18, color: Colors.white),
+                  ],
+                ),
+              ),
             ),
           ],
         ),

@@ -74,7 +74,7 @@ class LessonDescriber {
   final MaterialIndex? index;
   final void Function(String path, String title)? openPdf;
 
-  /// Laboratorio: link "Piano di laboratorio" sulle lezioni di pratica (solo istruttore).
+  /// Laboratorio: sulle lezioni di pratica foto e link aprono il piano del task.
   final void Function(int taskId)? openLabPlan;
 
   LessonDescriber(
@@ -172,6 +172,12 @@ class LessonDescriber {
             [c.courseTypeId, if (c.extensionTypeId != null) c.extensionTypeId!],
             l.submoduleCode,
           );
+    final resolvedTask =
+        l.taskId == null ? null : _taskObjects['$cid|${l.taskId}'];
+    final labTaskId =
+        resolvedTask?.id ?? (l.taskId is int ? l.taskId as int : null);
+    // Pratica con task: la foto apre il piano di laboratorio, non il materiale.
+    final lab = !l.isTheory && labTaskId != null && openLabPlan != null;
     Widget buildThumb(bool banner) {
       Widget t = ClipRRect(
         borderRadius: banner ? BorderRadius.zero : BorderRadius.circular(6),
@@ -186,7 +192,7 @@ class LessonDescriber {
               size: banner ? 24 : 13,
             ),
             // Card grande: segnala in modo discreto che la foto apre il PDF.
-            if (banner && pdf != null && openPdf != null)
+            if (banner && (lab || (pdf != null && openPdf != null)))
               Positioned(
                 right: 10,
                 bottom: 10,
@@ -199,13 +205,13 @@ class LessonDescriber {
                     border: Border.all(
                         color: Colors.white.withValues(alpha: 0.18)),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.menu_book_outlined,
+                      Icon(lab ? Icons.science_outlined : Icons.menu_book_outlined,
                           color: Colors.white, size: 13),
-                      SizedBox(width: 4),
-                      Text('PDF',
+                      const SizedBox(width: 4),
+                      Text(lab ? 'Piano' : 'PDF',
                           style: TextStyle(
                               color: Colors.white,
                               fontSize: 11,
@@ -217,7 +223,17 @@ class LessonDescriber {
           ]),
         ),
       );
-      if (pdf != null && openPdf != null) {
+      if (lab) {
+        t = Tooltip(
+          message: 'Apri il piano di laboratorio',
+          child: InkWell(
+            borderRadius:
+                banner ? BorderRadius.zero : BorderRadius.circular(6),
+            onTap: () => openLabPlan!(labTaskId),
+            child: t,
+          ),
+        );
+      } else if (pdf != null && openPdf != null) {
         t = Tooltip(
           message: 'Apri il materiale',
           child: InkWell(
@@ -232,10 +248,6 @@ class LessonDescriber {
       return t;
     }
 
-    final resolvedTask =
-        l.taskId == null ? null : _taskObjects['$cid|${l.taskId}'];
-    final labTaskId =
-        resolvedTask?.id ?? (l.taskId is int ? l.taskId as int : null);
     final task = l.taskId == null
         ? null
         : 'Task ${_taskNames['$cid|${l.taskId}'] ?? l.taskId}';
@@ -279,7 +291,7 @@ class LessonDescriber {
           ].join(' · '),
           style: dimTextStyle,
         ),
-        if (!l.isTheory && labTaskId != null && openLabPlan != null) ...[
+        if (lab) ...[
           const SizedBox(height: 6),
           InkWell(
             borderRadius: BorderRadius.circular(6),

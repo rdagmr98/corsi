@@ -91,6 +91,23 @@ class LabCourseNeed {
       items.where((i) => i.mancanza > 0).toList();
 
   int get missingItemsCount => items.where((i) => i.mancanza > 0).length;
+
+  List<LabItemNeed> itemsForCategory(LabCategory category) => [
+        for (final i in items)
+          if (i.item.categoria == category) i,
+      ];
+
+  ({int total, int missing}) categoryStats(LabCategory category) {
+    var total = 0;
+    var missing = 0;
+    for (final i in items) {
+      if (i.item.categoria == category) {
+        total++;
+        if (i.isMissing) missing++;
+      }
+    }
+    return (total: total, missing: missing);
+  }
 }
 
 class LabService {
@@ -314,6 +331,38 @@ class LabService {
     if (attendeeCount <= 0) return 0;
     final step = perPostazione < 1 ? 1 : perPostazione;
     return (attendeeCount + step - 1) ~/ step;
+  }
+
+  /// Elenco ordinato (modulo / sottomodulo / task) dei task pratici di [courseType].
+  static List<LabTaskRef> tasksForCourseType(CourseTypeInfo courseType) => [
+        for (final m in courseType.modules)
+          for (final s in m.submodules)
+            for (final t in s.practicalTasks)
+              LabTaskRef(
+                courseType: courseType,
+                module: m,
+                submodule: s,
+                task: t,
+              ),
+      ];
+
+  /// Codice identificativo del data module (DMC) in stile S1000D:
+  /// `DMC-SMAM-<CODICE TIPO CORSO>-<sottomodulo con trattini>-T<programTaskId 2 cifre>-<rev 2 cifre>`.
+  static String dataModuleCode(LabTaskRef taskRef, {int rev = 1}) {
+    final rawCourse =
+        (taskRef.courseType?.code ?? taskRef.courseType?.id ?? 'SMAM')
+            .trim()
+            .toUpperCase();
+    final courseCode =
+        rawCourse.isEmpty ? 'SMAM' : rawCourse.replaceAll(RegExp(r'\s+'), '-');
+    final subCode = taskRef.submodule.code
+        .trim()
+        .replaceAll('.', '-')
+        .replaceAll(RegExp(r'\s+'), '-')
+        .toUpperCase();
+    final taskPart = 'T${taskRef.task.programTaskId.toString().padLeft(2, '0')}';
+    final revPart = (rev < 0 ? 0 : rev).toString().padLeft(2, '0');
+    return 'DMC-SMAM-$courseCode-$subCode-$taskPart-$revPart';
   }
 
   /// Calcolo puro e testabile del fabbisogno di laboratorio di un corso.

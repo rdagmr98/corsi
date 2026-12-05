@@ -128,6 +128,7 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
       index: _material,
       openPdf: (path, title) =>
           showPdfViewer(context, path: path, title: title),
+      openLabPlan: (taskId) => context.go('/attendee/laboratorio/task/$taskId'),
     );
     final byDate = <String, List<ScheduledLesson>>{};
     for (final l in upcoming) {

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../models/lab_models.dart';
+import '../../models/reference_models.dart';
 import '../../services/lab_service.dart';
 import '../../theme.dart';
 import '../../utils/snackbar.dart';
@@ -1258,4 +1259,221 @@ Future<LabPlan?> showLabPlanEditorDialog(
     d.dispose();
   }
   return saved;
+}
+
+/// Dialog di scelta prima della stampa del manuale dei piani di laboratorio:
+/// `false` = solo approvati, `true` = anche bozze, `null` = annullato.
+Future<bool?> showLabManualPrintDialog(
+  BuildContext context, {
+  required CourseTypeInfo courseType,
+  required Map<String, LabPlan> piani,
+}) {
+  final tasks = LabService.tasksForCourseType(courseType);
+  var approved = 0;
+  var drafts = 0;
+  var missing = 0;
+  for (final ref in tasks) {
+    final p = piani['${ref.task.id}'];
+    if (p == null) {
+      missing++;
+    } else if (p.bozza) {
+      drafts++;
+    } else {
+      approved++;
+    }
+  }
+  var includeDrafts = false;
+
+  return showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDlg) => AlertDialog(
+        backgroundColor: kCard,
+        title: Text(
+          'Stampa manuale · ${courseType.code}',
+          style: const TextStyle(color: kText),
+        ),
+        content: SizedBox(
+          width: wideDialogW(ctx, 500),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: kSurface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: kBorder),
+                  ),
+                  child: Text(
+                    '${tasks.length} task pratici: $approved approvati · '
+                    '$drafts ${drafts == 1 ? 'bozza' : 'bozze'} · '
+                    '$missing senza piano',
+                    style: const TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                labFieldLabel('Piani da includere nel manuale'),
+                RadioGroup<bool>(
+                  groupValue: includeDrafts,
+                  onChanged: (v) {
+                    if (v != null) setDlg(() => includeDrafts = v);
+                  },
+                  child: Column(
+                    children: [
+                      RadioListTile<bool>(
+                        value: false,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Solo approvati',
+                          style: TextStyle(
+                            color: kText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Esclude i piani in bozza dal corpo del manuale',
+                          style: TextStyle(color: kTextDim, fontSize: 11),
+                        ),
+                      ),
+                      RadioListTile<bool>(
+                        value: true,
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Anche bozze',
+                          style: TextStyle(
+                            color: kText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: const Text(
+                          'Include i piani in bozza marcati come BOZZA',
+                          style: TextStyle(color: kTextDim, fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (missing > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'I $missing task senza piano saranno comunque elencati nell’indice come "piano non redatto".',
+                    style: const TextStyle(color: kWarning, fontSize: 12),
+                  ),
+                ],
+                if (!includeDrafts && approved == 0 && tasks.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Nessun piano approvato presente: verranno stampati solo copertina e indice.',
+                    style: TextStyle(color: kTextDim, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Annulla'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, includeDrafts),
+            icon: const Icon(Icons.print_outlined, size: 18),
+            label: const Text('Stampa PDF'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Dialog facoltativo per inserire "Motivazione / note" prima di stampare
+/// il fabbisogno completo di un corso. Restituisce `null` se annullato.
+Future<String?> showLabNeedsNotesDialog(
+  BuildContext context, {
+  required String courseTitle,
+}) =>
+    showDialog<String>(
+      context: context,
+      builder: (_) => _LabNeedsNotesDialog(courseTitle: courseTitle),
+    );
+
+class _LabNeedsNotesDialog extends StatefulWidget {
+  const _LabNeedsNotesDialog({required this.courseTitle});
+
+  final String courseTitle;
+
+  @override
+  State<_LabNeedsNotesDialog> createState() => _LabNeedsNotesDialogState();
+}
+
+class _LabNeedsNotesDialogState extends State<_LabNeedsNotesDialog> {
+  final _notesCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: kCard,
+      title: const Text(
+        'Fabbisogno completo di laboratorio',
+        style: TextStyle(color: kText),
+      ),
+      content: SizedBox(
+        width: wideDialogW(context, 520),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                widget.courseTitle,
+                style: const TextStyle(
+                  color: kTextDim,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              labFieldLabel('Motivazione / note (facoltativo)'),
+              TextField(
+                controller: _notesCtrl,
+                minLines: 3,
+                maxLines: 6,
+                style: const TextStyle(color: kText, fontSize: 13),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText:
+                      'Es. Allegato a giustificativo di acquisto o riesame di direzione…',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Annulla'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, _notesCtrl.text.trim()),
+          icon: const Icon(Icons.print_outlined, size: 18),
+          label: const Text('Stampa PDF'),
+        ),
+      ],
+    );
+  }
 }

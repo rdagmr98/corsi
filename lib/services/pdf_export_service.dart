@@ -1406,7 +1406,7 @@ class PdfExportService {
         '${need.missingPlanTasks.isEmpty ? '' : ' (${need.missingPlanTasks.length} senza piano)'}';
     final doc = pw.Document(title: _pdfSafe('Richiesta approvvigionamento ${need.course.title}'));
     doc.addPage(_formPage(
-      'LAB-01',
+      'LABORATORIO',
       stemma,
       'Richiesta di approvvigionamento laboratorio',
       need.course.title,
@@ -1449,6 +1449,1114 @@ class PdfExportService {
     await downloadPdf(
       await labProcurementPdf(need, date: d),
       _file('Richiesta_approvvigionamento_${need.course.title}_${DateFormat('yyyy-MM-dd').format(d)}.pdf'),
+    );
+  }
+
+  // ── Piani di laboratorio (Data Module IETP / S1000D) e Fabbisogno completo ──
+
+  static String _fmtLabAgg(String agg) {
+    final d = DateTime.tryParse(agg.trim());
+    if (d != null) return _dateFmt.format(d);
+    return agg.trim().isEmpty ? '-' : agg.trim();
+  }
+
+  static String _labTaskTitle(PracticalTask task) =>
+      task.name.trim().isNotEmpty ? task.name.trim() : 'Task ${task.programTaskId}';
+
+  static pw.Widget _labEmptyNote(String text) => pw.Container(
+        width: double.infinity,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(left: _line, right: _line, bottom: _line),
+        ),
+        child: pw.Text(
+          _pdfSafe(text),
+          style: const pw.TextStyle(fontSize: 8.5, color: PdfColors.grey700),
+        ),
+      );
+
+  static pw.Widget _labMaterialTable(
+    List<(LabMaterial, LabItem?)> entries,
+    String emptyMessage,
+  ) {
+    if (entries.isEmpty) return _labEmptyNote(emptyMessage);
+    const zebra = pw.BoxDecoration(color: PdfColors.grey50);
+    const headBg = pw.BoxDecoration(color: PdfColors.grey200);
+    return pw.Table(
+      border: const pw.TableBorder(
+        left: _line,
+        right: _line,
+        bottom: _line,
+        horizontalInside: _line,
+        verticalInside: _line,
+      ),
+      columnWidths: const {
+        0: pw.FixedColumnWidth(26),
+        1: pw.FlexColumnWidth(4.2),
+        2: pw.FixedColumnWidth(68),
+        3: pw.FixedColumnWidth(92),
+      },
+      defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+      children: [
+        pw.TableRow(
+          repeat: true,
+          decoration: headBg,
+          children: [
+            _cell('N.', bold: true, size: 7.5, center: true),
+            _cell('Denominazione', bold: true, size: 7.5),
+            _cell('Quantità', bold: true, size: 7.5, center: true),
+            _cell('Assegnazione', bold: true, size: 7.5),
+          ],
+        ),
+        for (var i = 0; i < entries.length; i++)
+          () {
+            final (mat, item) = entries[i];
+            final baseName = item?.nome.trim().isNotEmpty == true
+                ? item!.nome.trim()
+                : 'Articolo non trovato (${mat.item})';
+            final label = item?.categoria == LabCategory.strumento
+                ? '$baseName (strumento)'
+                : baseName;
+            final qty = '${fmtLabNum(mat.qta)} ${item?.unita ?? 'pz'}';
+            final per = mat.isPerFrequentatore
+                ? 'Per frequentatore'
+                : 'Per postazione';
+            return pw.TableRow(
+              decoration: i.isOdd ? zebra : null,
+              children: [
+                _cell('${i + 1}', size: 8.5, center: true),
+                _cell(label, size: 8.5),
+                _cell(qty, size: 8.5, center: true),
+                _cell(per, size: 8.5),
+              ],
+            );
+          }(),
+      ],
+    );
+  }
+
+  static pw.Widget _labDmIdentificationBar({
+    required String dmc,
+    required String title,
+    required LabPlan plan,
+  }) {
+    final revStr = plan.rev.toString().padLeft(2, '0');
+    final aggStr = _fmtLabAgg(plan.agg);
+    final statusFill = plan.bozza
+        ? const PdfColor.fromInt(0xFFFDE68A)
+        : const PdfColor.fromInt(0xFFD3EFDF);
+    final statusBorder =
+        plan.bozza ? PdfColors.red700 : PdfColors.green800;
+    final statusText = plan.bozza ? PdfColors.red900 : PdfColors.green900;
+
+    return pw.Container(
+      margin: const pw.EdgeInsets.only(bottom: 8),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.grey100,
+        border: pw.Border.all(color: PdfColors.grey700, width: 0.7),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  _pdfSafe('DMC: $dmc'),
+                  style: pw.TextStyle(
+                    fontSize: 9,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Container(
+                padding:
+                    const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: pw.BoxDecoration(
+                  color: statusFill,
+                  border: pw.Border.all(color: statusBorder, width: 0.9),
+                ),
+                child: pw.Text(
+                  plan.bozza ? 'BOZZA' : 'APPROVATO',
+                  style: pw.TextStyle(
+                    fontSize: 8.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: statusText,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 3),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  _pdfSafe(title),
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+              pw.SizedBox(width: 10),
+              pw.Text(
+                _pdfSafe('Rev. $revStr  |  Agg. $aggStr'),
+                style: const pw.TextStyle(
+                    fontSize: 8, color: PdfColors.grey700),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static void _addLabPlanPages(
+    pw.Document doc, {
+    required pw.MemoryImage stemma,
+    required LabTaskRef taskRef,
+    required LabPlan plan,
+    required Map<String, LabItem> itemsMap,
+    String? outlineAnchor,
+  }) {
+    final t = taskRef.task;
+    final m = taskRef.module;
+    final s = taskRef.submodule;
+    final dmc = LabService.dataModuleCode(taskRef, rev: plan.rev);
+    final taskTitle = 'Task ${t.programTaskId} - ${_labTaskTitle(t)}';
+    final courseTypeLabel = _courseTypeLine(taskRef.courseType) ?? '-';
+    final effectivePerPost = plan.perPostazione < 1 ? 1 : plan.perPostazione;
+    final perPostLabel = effectivePerPost == 1
+        ? '1 frequentatore per postazione'
+        : '$effectivePerPost frequentatori per postazione';
+
+    final supportEntries = <(LabMaterial, LabItem?)>[];
+    final consumableEntries = <(LabMaterial, LabItem?)>[];
+    final componentEntries = <(LabMaterial, LabItem?)>[];
+    for (final mat in plan.materiali) {
+      final item = itemsMap[mat.item];
+      final cat = item?.categoria ?? LabCategory.attrezzo;
+      switch (cat) {
+        case LabCategory.attrezzo:
+        case LabCategory.strumento:
+          supportEntries.add((mat, item));
+        case LabCategory.consumabile:
+          consumableEntries.add((mat, item));
+        case LabCategory.componente:
+          componentEntries.add((mat, item));
+      }
+    }
+
+    final safetyText = plan.sicurezza.trim().isNotEmpty
+        ? plan.sicurezza.trim()
+        : 'Attenersi alle prescrizioni di sicurezza e ai DPI previsti dalla pubblicazione tecnica del sistema.';
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+        maxPages: _maxPages,
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        header: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            _formHead(stemma, 'IETP-LAB', 'Piano di laboratorio', ctx),
+            _labDmIdentificationBar(dmc: dmc, title: taskTitle, plan: plan),
+          ],
+        ),
+        footer: (ctx) => pw.Container(
+          margin: const pw.EdgeInsets.only(top: 6),
+          padding: const pw.EdgeInsets.only(top: 4),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              top: pw.BorderSide(color: PdfColors.grey400, width: 0.4),
+            ),
+          ),
+          child: pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Text(
+                _pdfSafe(dmc),
+                style: const pw.TextStyle(
+                    fontSize: 7, color: PdfColors.grey700),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Expanded(
+                child: pw.Text(
+                  _pdfSafe(
+                    'Documento didattico - non sostituisce la pubblicazione tecnica del sistema',
+                  ),
+                  textAlign: pw.TextAlign.center,
+                  style: const pw.TextStyle(
+                      fontSize: 7, color: PdfColors.grey600),
+                ),
+              ),
+              pw.SizedBox(width: 8),
+              pw.Text(
+                'Pagina ${ctx.pageNumber} di ${ctx.pagesCount}',
+                style: pw.TextStyle(
+                  fontSize: 7,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        build: (ctx) => [
+          if (outlineAnchor != null)
+            pw.Outline(
+              name: outlineAnchor,
+              title: _pdfSafe('$dmc - $taskTitle'),
+            ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('1. Identificazione e applicabilità'),
+              _fields([
+                ('Tipo corso', courseTypeLabel),
+                ('Modulo', 'M${m.displayCode} - ${m.name}'),
+              ], [1.4, 2.6]),
+              _fields([
+                ('Sottomodulo', '${s.code} - ${s.name}'),
+                ('Task n.', '${t.programTaskId} - ${_labTaskTitle(t)}'),
+                ('Ore previste', '${fmtLabNum(t.plannedHours)} h'),
+              ], [2.2, 2.3, 0.8]),
+              if (plan.obiettivo.trim().isNotEmpty)
+                _fields([('Obiettivo didattico', plan.obiettivo.trim())]),
+            ],
+          ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('2. Condizioni preliminari'),
+              _fields([
+                ('Postazione', perPostLabel),
+                ('Tempo previsto', '${fmtLabNum(t.plannedHours)} h'),
+                ('Documentazione', 'Pubblicazione tecnica del sistema'),
+              ], [1.6, 0.9, 2.2]),
+            ],
+          ),
+          _bar('3. Attrezzature di supporto'),
+          _labMaterialTable(
+            supportEntries,
+            'Nessuna attrezzatura o strumento di supporto previsto.',
+          ),
+          _bar('4. Consumabili'),
+          _labMaterialTable(
+            consumableEntries,
+            'Nessun materiale consumabile previsto.',
+          ),
+          _bar('5. Componenti, mockup e simulacri'),
+          _labMaterialTable(
+            componentEntries,
+            'Nessun componente, mockup o simulacro previsto.',
+          ),
+          _bar('6. Sicurezza'),
+          pw.Container(
+            margin: const pw.EdgeInsets.only(top: 4),
+            padding: const pw.EdgeInsets.all(8),
+            decoration: pw.BoxDecoration(
+              color: const PdfColor.fromInt(0xFFFEF2F2),
+              border: pw.Border.all(color: PdfColors.red700, width: 1.5),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'AVVERTENZA',
+                  style: pw.TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: PdfColors.red700,
+                  ),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  _pdfSafe(safetyText),
+                  softWrap: true,
+                  style: const pw.TextStyle(fontSize: 9, lineSpacing: 1.5),
+                ),
+              ],
+            ),
+          ),
+          _bar('7. Procedura'),
+          if (plan.passi.isEmpty)
+            _labEmptyNote('Nessun passo operativo definito.')
+          else
+            pw.Table(
+              border: const pw.TableBorder(
+                left: _line,
+                right: _line,
+                bottom: _line,
+                horizontalInside: _line,
+                verticalInside: _line,
+              ),
+              columnWidths: const {
+                0: pw.FixedColumnWidth(26),
+                1: pw.FlexColumnWidth(),
+                2: pw.FixedColumnWidth(34),
+              },
+              defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+              children: [
+                pw.TableRow(
+                  repeat: true,
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                  children: [
+                    _cell('N.', bold: true, size: 7.5, center: true),
+                    _cell('Descrizione operazione', bold: true, size: 7.5),
+                    _cell('Eseg.', bold: true, size: 7.5, center: true),
+                  ],
+                ),
+                for (var i = 0; i < plan.passi.length; i++)
+                  pw.TableRow(
+                    decoration: i.isOdd
+                        ? const pw.BoxDecoration(color: PdfColors.grey50)
+                        : null,
+                    children: [
+                      pw.Container(
+                        alignment: pw.Alignment.topCenter,
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 5),
+                        child: pw.Text(
+                          '${i + 1}.',
+                          style: pw.TextStyle(
+                            fontSize: 9,
+                            fontWeight: pw.FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 5),
+                        child: pw.Text(
+                          _pdfSafe(plan.passi[i]),
+                          softWrap: true,
+                          style: const pw.TextStyle(
+                              fontSize: 9, lineSpacing: 1.5),
+                        ),
+                      ),
+                      pw.Container(
+                        alignment: pw.Alignment.center,
+                        padding: const pw.EdgeInsets.symmetric(vertical: 5),
+                        child: pw.Container(
+                          width: 11,
+                          height: 11,
+                          decoration: pw.BoxDecoration(
+                            border: pw.Border.all(
+                              color: PdfColors.grey800,
+                              width: 0.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('8. Requisiti dopo il lavoro'),
+              pw.Container(
+                padding:
+                    const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                decoration: const pw.BoxDecoration(
+                  border: pw.Border(left: _line, right: _line, bottom: _line),
+                ),
+                child: pw.Text(
+                  _pdfSafe(
+                    'Al termine dell\'attività pratica procedere alla registrazione sul libretto dei task pratici del frequentatore e alla valutazione a cura del Tecnico Istruttore.',
+                  ),
+                  style: const pw.TextStyle(fontSize: 8.5, lineSpacing: 1.4),
+                ),
+              ),
+              _fields(
+                [('Tecnico Istruttore', _firma), ('Data', _firma)],
+                [2, 1],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Piano di laboratorio come Data Module IETP (stile S1000D, in italiano).
+  static Future<Uint8List> labPlanPdf({
+    required LabTaskRef taskRef,
+    required LabPlan plan,
+    Map<String, LabItem> itemsMap = const {},
+  }) async {
+    final stemma = await _stemma();
+    final dmc = LabService.dataModuleCode(taskRef, rev: plan.rev);
+    final doc = pw.Document(title: _pdfSafe(dmc));
+    _addLabPlanPages(
+      doc,
+      stemma: stemma,
+      taskRef: taskRef,
+      plan: plan,
+      itemsMap: itemsMap,
+    );
+    return doc.save();
+  }
+
+  static Future<void> downloadLabPlan({
+    required LabTaskRef taskRef,
+    required LabPlan plan,
+    Map<String, LabItem> itemsMap = const {},
+  }) async {
+    final dmc = LabService.dataModuleCode(taskRef, rev: plan.rev);
+    await downloadPdf(
+      await labPlanPdf(taskRef: taskRef, plan: plan, itemsMap: itemsMap),
+      _file('$dmc.pdf'),
+    );
+  }
+
+  /// Manuale completo dei piani di laboratorio per un tipo corso: copertina,
+  /// indice dei data module (con stato e pagina) e ogni data module su pagina nuova.
+  static Future<Uint8List> labManualPdf({
+    required CourseTypeInfo courseType,
+    required Map<String, LabPlan> piani,
+    Map<String, LabItem> itemsMap = const {},
+    bool includeDrafts = false,
+    DateTime? date,
+  }) async {
+    final stemma = await _stemma();
+    final d = date ?? DateTime.now();
+    final tasks = LabService.tasksForCourseType(courseType);
+    final doc = pw.Document(
+      title: _pdfSafe('Piani di laboratorio - ${courseType.name}'),
+    );
+
+    final indexEntries = <({
+      String dmc,
+      String title,
+      String rev,
+      String status,
+      bool isDraft,
+      bool isMissing,
+      String? anchor,
+    })>[];
+
+    var includedCount = 0;
+    for (var i = 0; i < tasks.length; i++) {
+      final ref = tasks[i];
+      final plan = piani['${ref.task.id}'];
+      final title = 'Task ${ref.task.programTaskId} - ${_labTaskTitle(ref.task)}';
+
+      if (plan == null) {
+        indexEntries.add((
+          dmc: LabService.dataModuleCode(ref, rev: 0),
+          title: title,
+          rev: '-',
+          status: 'Piano non redatto',
+          isDraft: false,
+          isMissing: true,
+          anchor: null,
+        ));
+        continue;
+      }
+
+      final dmc = LabService.dataModuleCode(ref, rev: plan.rev);
+      final revStr = plan.rev.toString().padLeft(2, '0');
+      if (plan.bozza && !includeDrafts) {
+        indexEntries.add((
+          dmc: dmc,
+          title: title,
+          rev: revStr,
+          status: 'Bozza (non incluso)',
+          isDraft: true,
+          isMissing: true,
+          anchor: null,
+        ));
+        continue;
+      }
+
+      final anchor = 'dm_${i}_${ref.task.id}';
+      includedCount++;
+      _addLabPlanPages(
+        doc,
+        stemma: stemma,
+        taskRef: ref,
+        plan: plan,
+        itemsMap: itemsMap,
+        outlineAnchor: anchor,
+      );
+      indexEntries.add((
+        dmc: dmc,
+        title: title,
+        rev: revStr,
+        status: plan.bozza ? 'BOZZA' : 'Approvato',
+        isDraft: plan.bozza,
+        isMissing: false,
+        anchor: anchor,
+      ));
+    }
+
+    final outlinesByAnchor = <String, PdfOutline>{
+      for (final o in doc.document.outline.outlines)
+        if (o.anchor != null) o.anchor!: o,
+    };
+
+    final courseTypeLabel = _courseTypeLine(courseType) ?? courseType.code;
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+        maxPages: _maxPages,
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        header: (ctx) =>
+            _formHead(stemma, 'IETP-LAB', 'Manuale dei piani di laboratorio', ctx),
+        footer: (ctx) => pw.Container(
+          margin: const pw.EdgeInsets.only(top: 6),
+          padding: const pw.EdgeInsets.only(top: 4),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              top: pw.BorderSide(color: PdfColors.grey400, width: 0.4),
+            ),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                _pdfSafe(
+                  'Piani di laboratorio - ${courseType.code} - ${_dateFmt.format(d)}',
+                ),
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+              ),
+              pw.Text(
+                'Pagina ${ctx.pageNumber} di ${ctx.pagesCount}',
+                style: pw.TextStyle(
+                  fontSize: 7,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        build: (ctx) => [
+          pw.SizedBox(height: 6),
+          pw.Text(
+            _pdfSafe('Piani di laboratorio - ${courseType.name}'),
+            style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 6),
+          _fields([
+            ('Tipo corso', courseTypeLabel),
+            ('Data di stampa', _dateFmt.format(d)),
+            ('Data module inclusi', '$includedCount'),
+          ], [2.4, 1.1, 1.1]),
+          _fields([
+            (
+              'Copertura e ambito',
+              '$includedCount data module su ${tasks.length} task pratici del programma (${includeDrafts ? 'inclusi piani in bozza' : 'solo piani approvati'})',
+            ),
+          ]),
+          _bar('Indice dei data module'),
+          if (indexEntries.isEmpty)
+            _labEmptyNote('Nessun task pratico definito per questo tipo corso.')
+          else
+            pw.Table(
+              border: const pw.TableBorder(
+                left: _line,
+                right: _line,
+                bottom: _line,
+                horizontalInside: _line,
+                verticalInside: _line,
+              ),
+              columnWidths: const {
+                0: pw.FlexColumnWidth(2.6),
+                1: pw.FlexColumnWidth(3.4),
+                2: pw.FixedColumnWidth(32),
+                3: pw.FlexColumnWidth(1.5),
+                4: pw.FixedColumnWidth(34),
+              },
+              defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+              children: [
+                pw.TableRow(
+                  repeat: true,
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                  children: [
+                    _cell('DMC', bold: true, size: 7.5),
+                    _cell('Titolo', bold: true, size: 7.5),
+                    _cell('Rev.', bold: true, size: 7.5, center: true),
+                    _cell('Stato', bold: true, size: 7.5, center: true),
+                    _cell('Pag.', bold: true, size: 7.5, center: true),
+                  ],
+                ),
+                for (var i = 0; i < indexEntries.length; i++)
+                  () {
+                    final e = indexEntries[i];
+                    final outline =
+                        e.anchor == null ? null : outlinesByAnchor[e.anchor!];
+                    final statusFill = e.isMissing
+                        ? null
+                        : (e.isDraft
+                            ? const PdfColor.fromInt(0xFFFDE68A)
+                            : const PdfColor.fromInt(0xFFD3EFDF));
+                    final dmcCell = outline?.anchor != null
+                        ? pw.Link(
+                            destination: outline!.anchor!,
+                            child: pw.Padding(
+                              padding: const pw.EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 3),
+                              child: pw.Text(
+                                _pdfSafe(e.dmc),
+                                style: const pw.TextStyle(
+                                  fontSize: 7.5,
+                                  color: PdfColors.blue800,
+                                ),
+                              ),
+                            ),
+                          )
+                        : _cell(e.dmc, size: 7.5);
+                    final pageCell = outline != null && outline.anchor != null
+                        ? pw.Link(
+                            destination: outline.anchor!,
+                            child: pw.Container(
+                              alignment: pw.Alignment.centerRight,
+                              padding: const pw.EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 3),
+                              child: pw.DelayedWidget(
+                                build: (_) => pw.Text(
+                                  outline.page ?? '',
+                                  textAlign: pw.TextAlign.right,
+                                  style: const pw.TextStyle(fontSize: 8),
+                                ),
+                              ),
+                            ),
+                          )
+                        : _cell('-', size: 8, center: true);
+
+                    return pw.TableRow(
+                      decoration: i.isOdd
+                          ? const pw.BoxDecoration(color: PdfColors.grey50)
+                          : null,
+                      children: [
+                        dmcCell,
+                        _cell(e.title, size: 8),
+                        _cell(e.rev, size: 8, center: true),
+                        _cell(
+                          e.status,
+                          size: 7.5,
+                          bold: !e.isMissing && e.isDraft,
+                          fill: statusFill,
+                          center: true,
+                        ),
+                        pageCell,
+                      ],
+                    );
+                  }(),
+              ],
+            ),
+        ],
+      ),
+      index: 0,
+    );
+
+    return doc.save();
+  }
+
+  static Future<void> downloadLabManual({
+    required CourseTypeInfo courseType,
+    required Map<String, LabPlan> piani,
+    Map<String, LabItem> itemsMap = const {},
+    bool includeDrafts = false,
+    DateTime? date,
+  }) async {
+    final d = date ?? DateTime.now();
+    await downloadPdf(
+      await labManualPdf(
+        courseType: courseType,
+        piani: piani,
+        itemsMap: itemsMap,
+        includeDrafts: includeDrafts,
+        date: d,
+      ),
+      _file(
+        'Piani_laboratorio_${courseType.code}_${DateFormat('yyyy-MM-dd').format(d)}.pdf',
+      ),
+    );
+  }
+
+  /// Fabbisogno completo di laboratorio di un corso (da allegare a giustificativo
+  /// di acquisto o riesame di direzione), basato su [LabService.computeCourseNeed].
+  static Future<Uint8List> labNeedsReportPdf(
+    LabCourseNeed need, {
+    String notes = '',
+    DateTime? date,
+  }) async {
+    final stemma = await _stemma();
+    final d = date ?? DateTime.now();
+    final course = need.course;
+    final typeLabel =
+        _courseTypeLine(need.courseType) ?? need.course.courseTypeId;
+    final startStr =
+        course.startDate == null ? 'Da definire' : _dateFmt.format(course.startDate!);
+    final endStr =
+        course.endDate == null ? 'Da definire' : _dateFmt.format(course.endDate!);
+    final stationsStr = need.minStations != need.maxStations
+        ? '${need.typicalStations} tipiche (da ${need.minStations} a ${need.maxStations} nei task, ${need.typicalPerPostazione}/post.)'
+        : '${need.typicalStations} (${need.typicalPerPostazione} freq./post.)';
+    final coverageStr =
+        '${need.plannedTasksCount}/${need.totalTasksCount} task con piano (${need.draftPlansCount} in bozza)';
+
+    pw.Widget numCell(String text, {bool bold = false, PdfColor? fill, PdfColor? color}) =>
+        pw.Container(
+          color: fill,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          alignment: pw.Alignment.centerRight,
+          child: pw.Text(
+            _pdfSafe(text),
+            textAlign: pw.TextAlign.right,
+            style: pw.TextStyle(
+              fontSize: 8.5,
+              fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+              color: color,
+            ),
+          ),
+        );
+
+    final doc = pw.Document(
+      title: _pdfSafe('Fabbisogno di laboratorio ${course.title}'),
+    );
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 30, 36, 30),
+        maxPages: _maxPages,
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        header: (ctx) => _formHead(
+          stemma,
+          'LABORATORIO',
+          'Fabbisogno di laboratorio del corso',
+          ctx,
+        ),
+        footer: (ctx) => pw.Container(
+          margin: const pw.EdgeInsets.only(top: 6),
+          padding: const pw.EdgeInsets.only(top: 4),
+          decoration: const pw.BoxDecoration(
+            border: pw.Border(
+              top: pw.BorderSide(color: PdfColors.grey400, width: 0.4),
+            ),
+          ),
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                _pdfSafe(
+                  'Fabbisogno di laboratorio - ${course.title} - stampato il ${_dateFmt.format(d)}',
+                ),
+                style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600),
+              ),
+              pw.Text(
+                'Pagina ${ctx.pageNumber} di ${ctx.pagesCount}',
+                style: pw.TextStyle(
+                  fontSize: 7,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        build: (ctx) => [
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('Dati del corso'),
+              _fields([
+                ('Corso', course.title),
+                ('Tipo corso', typeLabel),
+                ('Data stampa', _dateFmt.format(d)),
+              ], [2.4, 2.2, 1.0]),
+              _fields([
+                ('Data inizio', startStr),
+                ('Data fine', endStr),
+                ('Frequentatori', '${need.attendeeCount}'),
+                ('Postazioni', stationsStr),
+              ], [1.0, 1.0, 0.9, 2.2]),
+              _fields([
+                ('Copertura piani di laboratorio', coverageStr),
+                ('Voci totali / da approvvigionare', '${need.items.length} / ${need.missingItemsCount}'),
+              ], [2.5, 1.8]),
+            ],
+          ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('Sintesi per categoria'),
+              pw.Table(
+                border: const pw.TableBorder(
+                  left: _line,
+                  right: _line,
+                  bottom: _line,
+                  horizontalInside: _line,
+                  verticalInside: _line,
+                ),
+                columnWidths: const {
+                  0: pw.FlexColumnWidth(2.6),
+                  1: pw.FlexColumnWidth(1.2),
+                  2: pw.FlexColumnWidth(1.4),
+                },
+                children: [
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                    children: [
+                      _cell('Categoria', bold: true, size: 7.5),
+                      _cell('Voci totali', bold: true, size: 7.5, center: true),
+                      _cell('Voci da approvvigionare',
+                          bold: true, size: 7.5, center: true),
+                    ],
+                  ),
+                  for (final cat in LabCategory.values)
+                    () {
+                      final st = need.categoryStats(cat);
+                      return pw.TableRow(
+                        children: [
+                          _cell(cat.pluralLabel, size: 8.5),
+                          _cell('${st.total}', size: 8.5, center: true),
+                          _cell(
+                            '${st.missing}',
+                            size: 8.5,
+                            bold: st.missing > 0,
+                            center: true,
+                          ),
+                        ],
+                      );
+                    }(),
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: PdfColors.grey100),
+                    children: [
+                      _cell('Totale complessivo', bold: true, size: 8.5),
+                      _cell('${need.items.length}',
+                          bold: true, size: 8.5, center: true),
+                      _cell(
+                        '${need.missingItemsCount}',
+                        bold: true,
+                        size: 8.5,
+                        center: true,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+          for (final cat in LabCategory.values) ...[
+            _bar(
+              '${cat.pluralLabel} (${need.itemsForCategory(cat).length})',
+            ),
+            () {
+              final catItems = need.itemsForCategory(cat);
+              if (catItems.isEmpty) {
+                return _labEmptyNote(
+                  'Nessuna voce prevista per questa categoria.',
+                );
+              }
+              return pw.Table(
+                border: const pw.TableBorder(
+                  left: _line,
+                  right: _line,
+                  bottom: _line,
+                  horizontalInside: _line,
+                  verticalInside: _line,
+                ),
+                columnWidths: const {
+                  0: pw.FlexColumnWidth(2.5),
+                  1: pw.FixedColumnWidth(34),
+                  2: pw.FixedColumnWidth(54),
+                  3: pw.FixedColumnWidth(48),
+                  4: pw.FixedColumnWidth(52),
+                  5: pw.FlexColumnWidth(1.5),
+                  6: pw.FlexColumnWidth(1.5),
+                },
+                defaultVerticalAlignment: pw.TableCellVerticalAlignment.middle,
+                children: [
+                  pw.TableRow(
+                    repeat: true,
+                    decoration:
+                        const pw.BoxDecoration(color: PdfColors.grey200),
+                    children: [
+                      _cell('Articolo', bold: true, size: 7.5),
+                      _cell('Unità', bold: true, size: 7.5, center: true),
+                      _cell('Fabbisogno', bold: true, size: 7.5, center: true),
+                      _cell('Giacenza', bold: true, size: 7.5, center: true),
+                      _cell('Mancanza', bold: true, size: 7.5, center: true),
+                      _cell('Task che lo usano', bold: true, size: 7.5),
+                      _cell('Ubicazione', bold: true, size: 7.5),
+                    ],
+                  ),
+                  for (var i = 0; i < catItems.length; i++)
+                    () {
+                      final r = catItems[i];
+                      final taskIds = [
+                        for (final u in r.usages)
+                          '${u.taskRef.task.programTaskId}',
+                      ].join(', ');
+                      final ubic = r.item.ubicazione.trim().isEmpty
+                          ? '-'
+                          : r.item.ubicazione.trim();
+                      final missing = r.isMissing;
+                      return pw.TableRow(
+                        decoration: i.isOdd
+                            ? const pw.BoxDecoration(color: PdfColors.grey50)
+                            : null,
+                        children: [
+                          _cell(r.item.nome, size: 8.5),
+                          _cell(r.item.unita, size: 8, center: true),
+                          numCell(fmtLabNum(r.fabbisogno)),
+                          numCell(fmtLabNum(r.giacenza)),
+                          numCell(
+                            missing ? fmtLabNum(r.mancanza) : '0',
+                            bold: missing,
+                            fill: missing
+                                ? const PdfColor.fromInt(0xFFFEE2E2)
+                                : null,
+                            color: missing ? PdfColors.red900 : null,
+                          ),
+                          _cell(taskIds.isEmpty ? '-' : taskIds, size: 8),
+                          _cell(ubic, size: 8),
+                        ],
+                      );
+                    }(),
+                ],
+              );
+            }(),
+          ],
+          if (need.missingPlanTasks.isNotEmpty) ...[
+            _bar(
+              'Task pratici senza piano (${need.missingPlanTasks.length})',
+            ),
+            pw.Container(
+              width: double.infinity,
+              padding:
+                  const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              decoration: const pw.BoxDecoration(
+                color: PdfColor.fromInt(0xFFFFFBEB),
+                border: pw.Border(left: _line, right: _line, bottom: _line),
+              ),
+              child: pw.Text(
+                _pdfSafe(
+                  'Nota: fabbisogno non calcolato per questi task in quanto privi di piano di laboratorio.',
+                ),
+                style: pw.TextStyle(
+                  fontSize: 8.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.amber900,
+                ),
+              ),
+            ),
+            pw.Table(
+              border: const pw.TableBorder(
+                left: _line,
+                right: _line,
+                bottom: _line,
+                horizontalInside: _line,
+                verticalInside: _line,
+              ),
+              columnWidths: const {
+                0: pw.FixedColumnWidth(44),
+                1: pw.FixedColumnWidth(54),
+                2: pw.FixedColumnWidth(48),
+                3: pw.FlexColumnWidth(),
+                4: pw.FixedColumnWidth(38),
+              },
+              children: [
+                pw.TableRow(
+                  repeat: true,
+                  decoration: const pw.BoxDecoration(color: PdfColors.grey200),
+                  children: [
+                    _cell('Mod.', bold: true, size: 7.5, center: true),
+                    _cell('Sottomod.', bold: true, size: 7.5, center: true),
+                    _cell('Task', bold: true, size: 7.5, center: true),
+                    _cell('Denominazione', bold: true, size: 7.5),
+                    _cell('Ore', bold: true, size: 7.5, center: true),
+                  ],
+                ),
+                for (var i = 0; i < need.missingPlanTasks.length; i++)
+                  () {
+                    final r = need.missingPlanTasks[i];
+                    return pw.TableRow(
+                      decoration: i.isOdd
+                          ? const pw.BoxDecoration(color: PdfColors.grey50)
+                          : null,
+                      children: [
+                        _cell('M${r.module.displayCode}',
+                            size: 8, center: true),
+                        _cell(r.submodule.code, size: 8, center: true),
+                        _cell('Task ${r.task.programTaskId}',
+                            size: 8, center: true),
+                        _cell(_labTaskTitle(r.task), size: 8),
+                        _cell('${fmtLabNum(r.task.plannedHours)} h',
+                            size: 8, center: true),
+                      ],
+                    );
+                  }(),
+              ],
+            ),
+          ],
+          _bar('Motivazione / note'),
+          if (notes.trim().isEmpty)
+            _labEmptyNote('Nessuna nota o motivazione inserita.')
+          else
+            pw.Table(
+              border: const pw.TableBorder(
+                left: _line,
+                right: _line,
+                bottom: _line,
+              ),
+              columnWidths: const {0: pw.FlexColumnWidth()},
+              children: [
+                for (final para
+                    in notes.trim().replaceAll('\r\n', '\n').split('\n'))
+                  pw.TableRow(
+                    children: [
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 3),
+                        child: pw.Text(
+                          _pdfSafe(para.isEmpty ? ' ' : para),
+                          softWrap: true,
+                          style: const pw.TextStyle(
+                              fontSize: 9, lineSpacing: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _bar('Approvazione'),
+              _fields([('Training Manager', _firma), ('Data', _firma)], [2, 1]),
+            ],
+          ),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  static Future<void> downloadLabNeedsReport(
+    LabCourseNeed need, {
+    String notes = '',
+    DateTime? date,
+  }) async {
+    final d = date ?? DateTime.now();
+    await downloadPdf(
+      await labNeedsReportPdf(need, notes: notes, date: d),
+      _file(
+        'Fabbisogno_laboratorio_${need.course.title}_${DateFormat('yyyy-MM-dd').format(d)}.pdf',
+      ),
     );
   }
 
