@@ -254,7 +254,7 @@ class _AttendeeAttendanceScreenState
                                   const Text('Avanzamento corso',
                                       style: mainTextStyle),
                                   Text(
-                                    '$totalConfirmed su $totalPlanned ore confermate',
+                                    'Su $totalPlanned ore previste',
                                     style: dimTextStyle,
                                   ),
                                 ],
@@ -285,7 +285,7 @@ class _AttendeeAttendanceScreenState
                           child: IntrinsicHeight(
                             child: Row(
                               children: [
-                                _statCell('$totalConfirmed', 'Lezioni', kText),
+                                _statCell('$totalConfirmed', 'Svolte', kText),
                                 const VerticalDivider(
                                     width: 1, thickness: 1, color: kBorder),
                                 _statCell(

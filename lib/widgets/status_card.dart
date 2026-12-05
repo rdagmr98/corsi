@@ -142,7 +142,7 @@ class StatusCard extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(title, style: mainTextStyle),
+                  child: Text(title, softWrap: false, style: mainTextStyle),
                 ),
               ),
               const Icon(Icons.chevron_right, color: kTextDim, size: 18),
@@ -157,6 +157,7 @@ class StatusCard extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     value,
+                    softWrap: false,
                     style: TextStyle(
                       color: valueColor,
                       fontSize: 32,

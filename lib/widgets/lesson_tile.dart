@@ -166,68 +166,74 @@ class LessonDescriber {
             [c.courseTypeId, if (c.extensionTypeId != null) c.extensionTypeId!],
             l.submoduleCode,
           );
-    Widget thumb = ClipRRect(
-      borderRadius: featured ? BorderRadius.zero : BorderRadius.circular(6),
-      child: SizedBox(
-        width: featured ? double.infinity : 72,
-        height: featured ? 124 : 52,
-        child: Stack(fit: StackFit.expand, children: [
-          CoverPhoto(
-            pdf == null ? null : index!.same['${pdf.$1}/${pdf.$2}.pdf'],
-            moduleColor(l.moduleNumber),
-            modLabel,
-            size: featured ? 24 : 13,
-          ),
-          // Oggi: segnala in modo discreto che la foto apre il materiale PDF.
-          if (featured && pdf != null && openPdf != null)
-            Positioned(
-              right: 10,
-              bottom: 10,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.68),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18)),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.menu_book_outlined,
-                        color: Colors.white, size: 13),
-                    SizedBox(width: 4),
-                    Text('PDF',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600)),
-                  ],
+    Widget buildThumb(bool banner) {
+      Widget t = ClipRRect(
+        borderRadius: banner ? BorderRadius.zero : BorderRadius.circular(6),
+        child: SizedBox(
+          width: banner ? double.infinity : 72,
+          height: banner ? 124 : 52,
+          child: Stack(fit: StackFit.expand, children: [
+            CoverPhoto(
+              pdf == null ? null : index!.same['${pdf.$1}/${pdf.$2}.pdf'],
+              moduleColor(l.moduleNumber),
+              modLabel,
+              size: banner ? 24 : 13,
+            ),
+            // Card grande: segnala in modo discreto che la foto apre il PDF.
+            if (banner && pdf != null && openPdf != null)
+              Positioned(
+                right: 10,
+                bottom: 10,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.68),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18)),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.menu_book_outlined,
+                          color: Colors.white, size: 13),
+                      SizedBox(width: 4),
+                      Text('PDF',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        ]),
-      ),
-    );
-    if (pdf != null && openPdf != null) {
-      thumb = Tooltip(
-        message: 'Apri il materiale',
-        child: InkWell(
-          borderRadius: featured ? BorderRadius.zero : BorderRadius.circular(6),
-          onTap: () => openPdf!('materiale/${pdf.$1}/${pdf.$2}.pdf',
-              '${l.submoduleCode}  $topic'),
-          child: thumb,
+          ]),
         ),
       );
+      if (pdf != null && openPdf != null) {
+        t = Tooltip(
+          message: 'Apri il materiale',
+          child: InkWell(
+            borderRadius:
+                banner ? BorderRadius.zero : BorderRadius.circular(6),
+            onTap: () => openPdf!('materiale/${pdf.$1}/${pdf.$2}.pdf',
+                '${l.submoduleCode}  $topic'),
+            child: t,
+          ),
+        );
+      }
+      return t;
     }
+
     final task = l.taskId == null
         ? null
         : 'Task ${_taskNames['$cid|${l.taskId}'] ?? l.taskId}';
 
     return _LessonRow(
       key: ValueKey(l.id),
-      thumb: thumb,
+      compactThumb: buildThumb(false),
+      bannerThumb: buildThumb(true),
       head: head,
       course: showCourse ? c?.title : null,
       meta: Text.rich(
@@ -250,13 +256,19 @@ class LessonDescriber {
       details: [
         Text(
           topic,
-          style: TextStyle(
+          style: const TextStyle(
             color: kText,
-            fontSize: featured ? 15 : 14,
-            fontWeight: featured ? FontWeight.w600 : FontWeight.w400,
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
           ),
         ),
-        if (task != null) Text(task, style: dimTextStyle),
+        Text(
+          [
+            l.isTheory ? 'Teoria' : 'Pratica',
+            if (task != null) task,
+          ].join(' · '),
+          style: dimTextStyle,
+        ),
       ],
       confirmed: g.every((x) => x.confirmed),
       featured: featured,
@@ -268,7 +280,8 @@ class LessonDescriber {
 class _LessonRow extends StatefulWidget {
   const _LessonRow({
     super.key,
-    required this.thumb,
+    required this.compactThumb,
+    required this.bannerThumb,
     required this.head,
     required this.course,
     required this.meta,
@@ -278,7 +291,8 @@ class _LessonRow extends StatefulWidget {
     required this.action,
   });
 
-  final Widget thumb;
+  final Widget compactThumb;
+  final Widget bannerThumb;
   final String head;
   final String? course;
   final Widget meta;
@@ -297,7 +311,7 @@ class _LessonRowState extends State<_LessonRow> {
   @override
   Widget build(BuildContext context) {
     final w = widget;
-    final showDetails = w.featured || _open;
+    final expanded = w.featured || _open;
     final texts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -307,8 +321,8 @@ class _LessonRowState extends State<_LessonRow> {
               style: dimTextStyle.copyWith(
                   color: kText, fontWeight: FontWeight.w500)),
         w.meta,
-        if (showDetails) ...[
-          const SizedBox(height: 4),
+        if (expanded) ...[
+          const SizedBox(height: 6),
           ...w.details,
         ],
       ],
@@ -319,50 +333,94 @@ class _LessonRowState extends State<_LessonRow> {
             child: Icon(Icons.check_circle, color: kAccent, size: 16),
           )
         : null;
-    // Oggi: foto a banner a filo sopra, testo con padding sotto; altrimenti miniatura a sinistra.
-    final row = w.featured
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              w.thumb,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Expanded(child: texts), if (check != null) check],
-                ),
+
+    Widget content;
+    if (expanded) {
+      final body = Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: texts),
+            if (check != null) check,
+            if (!w.featured)
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: Icon(Icons.expand_less, color: kTextDim, size: 20),
               ),
-            ],
-          )
-        : Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+        ),
+      );
+      final cardBody = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          w.thumb,
-          const SizedBox(width: 12),
-          Expanded(child: texts),
-          if (check != null) check,
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Icon(_open ? Icons.expand_less : Icons.expand_more,
-                color: kTextDim, size: 20),
-          ),
+          w.bannerThumb,
+          w.featured
+              ? body
+              : InkWell(
+                  onTap: () => setState(() => _open = false),
+                  child: body,
+                ),
+          if (w.action != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: w.action,
+            ),
         ],
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        w.featured
-            ? row
-            : InkWell(onTap: () => setState(() => _open = !_open), child: row),
-        if (w.action != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            child: w.action,
+      );
+      // In "Oggi" è già dentro una PlainCard; in "Prossime lezioni" aperta diventa card grande.
+      content = w.featured
+          ? cardBody
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: kSurface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                      color: kPrimary.withValues(alpha: 0.35)),
+                ),
+                child: cardBody,
+              ),
+            );
+    } else {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _open = true),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  w.compactThumb,
+                  const SizedBox(width: 12),
+                  Expanded(child: texts),
+                  if (check != null) check,
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(Icons.expand_more, color: kTextDim, size: 20),
+                  ),
+                ],
+              ),
+            ),
           ),
-      ],
+          if (w.action != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              child: w.action,
+            ),
+        ],
+      );
+    }
+
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: content,
     );
   }
 }

@@ -173,9 +173,22 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
                 ],
               ),
             ),
-          for (final m in gradedModules) ...[
-            const SizedBox(height: 12),
-            _gradedModuleCard(m, summary[m.number]!),
+          if (gradedModules.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Text('Per modulo', style: sectionTitleStyle),
+            const SizedBox(height: 10),
+            PlainCard(
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final m in gradedModules) ...[
+                    if (m != gradedModules.first) rowDivider,
+                    _gradedModuleTile(m, summary[m.number]!),
+                  ],
+                ],
+              ),
+            ),
           ],
           if (pendingModules.isNotEmpty) ...[
             const SizedBox(height: 24),
@@ -214,57 +227,73 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
         style: mainTextStyle,
       );
 
-  /// Modulo valutato: intestazione con la media, poi un voto per riga.
-  Widget _gradedModuleCard(ModuleInfo module, AttendeeGradeSummary s) {
+  /// Modulo valutato collassabile: intestazione con media e numero prove, al
+  /// tap si apre il dettaglio dei singoli accertamenti ed esami.
+  Widget _gradedModuleTile(ModuleInfo module, AttendeeGradeSummary s) {
     final avgColor = s.isPassing ? kAccent : kError;
-    return PlainCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final count = s.grades.length;
+    return ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      iconColor: kTextDim,
+      collapsedIconColor: kTextDim,
+      tilePadding: const EdgeInsets.fromLTRB(14, 4, 10, 4),
+      title: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _moduleTitle(module)),
-                const SizedBox(width: 10),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: avgColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(8),
-                    border:
-                        Border.all(color: avgColor.withValues(alpha: 0.35)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Text(
-                        s.weightedAverage > 0
-                            ? s.weightedAverage.toStringAsFixed(1)
-                            : '—',
-                        style: TextStyle(
-                          color: avgColor,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          height: 1.05,
-                        ),
-                      ),
-                      Text('media',
-                          style: dimTextStyle.copyWith(
-                              color: avgColor.withValues(alpha: 0.85),
-                              fontSize: 10)),
-                    ],
-                  ),
+                _moduleTitle(module),
+                Text(
+                  '$count ${count == 1 ? 'prova' : 'prove'}',
+                  style: dimTextStyle,
                 ),
               ],
             ),
           ),
-          for (final g in s.grades) ...[rowDivider, _gradeRow(s, g)],
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: avgColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: avgColor.withValues(alpha: 0.35)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(
+                  s.weightedAverage > 0
+                      ? s.weightedAverage.toStringAsFixed(1)
+                      : '—',
+                  style: TextStyle(
+                    color: avgColor,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    height: 1.05,
+                  ),
+                ),
+                Text('media',
+                    style: dimTextStyle.copyWith(
+                        color: avgColor.withValues(alpha: 0.85), fontSize: 10)),
+              ],
+            ),
+          ),
         ],
       ),
+      children: [
+        Container(
+          color: kSurface.withValues(alpha: 0.5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final g in s.grades) ...[rowDivider, _gradeRow(s, g)],
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -273,8 +302,12 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
     final capNote = s.recoveryCapNote(g);
     final label = s.chipLabel(g);
     final isExam = label.toLowerCase().startsWith('esame');
+    final rawNote = g.notes?.trim() ?? '';
+    // Evita ripetizioni come "Esame" + "01/06/2025 · Esame".
+    final showNote =
+        rawNote.isNotEmpty && rawNote.toLowerCase() != label.toLowerCase();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -293,7 +326,7 @@ class _AttendeeGradesScreenState extends ConsumerState<AttendeeGradesScreen> {
                 Text(
                   [
                     DateFormat('dd/MM/yyyy').format(g.date),
-                    if (g.notes != null && g.notes!.isNotEmpty) g.notes!,
+                    if (showNote) rawNote,
                     if (s.attemptLabel(g) != null) s.attemptLabel(g)!,
                   ].join(' · '),
                   style: dimTextStyle,

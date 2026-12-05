@@ -188,11 +188,11 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
                     icon: Icons.event_available_outlined,
                     valueColor: toRecover > 0 ? kError : kAccent,
                     progress: completion,
-                    subtitle: 'Avanzamento corso',
+                    subtitle: 'Avanzamento',
                     value: '${(completion * 100).round()}%',
                     footer: toRecover > 0
                         ? 'Da recuperare: $toRecover h'
-                        : 'Niente da recuperare',
+                        : 'Nessun recupero',
                     color: toRecover > 0 ? kError : kTextDim,
                     onTap: () => context.go(
                       '/attendee/presenze/${Uri.encodeComponent(course.id)}',
@@ -266,28 +266,32 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
           const SizedBox(height: 10),
           if (dates.isEmpty)
             const Text('Nessuna lezione programmata', style: dimTextStyle)
-          else
-            PlainCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final d in dates) ...[
-                    if (d != dates.first) rowDivider,
-                    lessonDay(
-                      d,
-                      byDate[d] ?? [],
-                      notesByDate[d] ?? [],
-                      describer,
-                      expanded: open.contains(d),
-                      onToggle: () => setState(() {
-                        if (!open.remove(d)) open.add(d);
-                      }),
-                    ),
+          else ...[
+            Builder(builder: (_) {
+              final entries = groupCalendarDays(dates, byDate, notesByDate);
+              return PlainCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final entry in entries) ...[
+                      if (entry != entries.first) rowDivider,
+                      lessonDayEntry(
+                        entry,
+                        describer,
+                        expanded: open.contains(entry.startDay),
+                        onToggle: () => setState(() {
+                          if (!open.remove(entry.startDay)) {
+                            open.add(entry.startDay);
+                          }
+                        }),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            ),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );

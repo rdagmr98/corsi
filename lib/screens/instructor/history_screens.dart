@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:corsi/widgets/caae_title.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../models/course_models.dart';
 import '../../models/grade_models.dart';
 import '../../models/reference_models.dart';
 import '../../providers/auth_provider.dart';
@@ -133,24 +134,98 @@ List<Widget> _lessonsByCourse(String instructorId) {
       Text('Nessuna lezione confermata', style: dimTextStyle),
     ];
   }
-  List<Widget> section(MapEntry<String, List<ConfirmedLesson>> e) {
-    final course = courses.findById(e.key);
+  Widget moduleTile(
+    int m,
+    List<ConfirmedLesson> ls,
+    Map<int, String> moduleNames, {
+    bool historical = false,
+  }) {
+    final rec = ls.where((l) => l.date.isAfter(cutoff)).length;
+    return ExpansionTile(
+      // Niente linee dell'ExpansionTile: le righe le separa il Divider.
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
+      iconColor: kTextDim,
+      collapsedIconColor: kTextDim,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: moduleDot(m),
+                ),
+                TextSpan(
+                  text: m == 0
+                      ? 'Altro'
+                      : 'M${refs.moduleLabel(m)} ${moduleNames[m] ?? ''}',
+                ),
+              ]),
+              style: mainTextStyle.copyWith(
+                  color: historical ? kTextDim : kText),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${historical ? ls.length : rec} h',
+            style: mainTextStyle.copyWith(
+              color: !historical && rec > 0 ? kAccent : kTextDim,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      children: [lessonRows(ls)],
+    );
+  }
+
+  Map<int, String> namesFor(Course? course) {
     final type = course == null
         ? null
         : refs.getEffectiveCourseType(course.courseTypeId,
             course.extensionTypeId, course.mamlCombinationId);
-    final moduleNames = {
+    return {
       for (final m in type?.modules ?? <ModuleInfo>[]) m.number: m.name
     };
-    final recent = e.value.where((l) => l.date.isAfter(cutoff)).length;
-    final older = e.value.length - recent;
-    final byModule = <int, List<ConfirmedLesson>>{};
-    for (final l in e.value) {
-      byModule.putIfAbsent(l.module, () => []).add(l);
+  }
+
+  Map<int, List<ConfirmedLesson>> groupMod(List<ConfirmedLesson> ls) {
+    final out = <int, List<ConfirmedLesson>>{};
+    for (final l in ls) {
+      out.putIfAbsent(l.module, () => []).add(l);
     }
+    return out;
+  }
+
+  final active = <MapEntry<String, List<ConfirmedLesson>>>[];
+  final archived = <MapEntry<String, List<ConfirmedLesson>>>[];
+  for (final e in entries) {
+    if (e.value.any((l) => l.date.isAfter(cutoff))) {
+      active.add(e);
+    } else {
+      archived.add(e);
+    }
+  }
+
+  List<Widget> activeSection(MapEntry<String, List<ConfirmedLesson>> e) {
+    final course = courses.findById(e.key);
+    final moduleNames = namesFor(course);
+    final recent = e.value.where((l) => l.date.isAfter(cutoff)).length;
+    final byModule = groupMod(e.value);
     final modules = byModule.keys.toList()..sort();
-    int recentIn(int m) =>
-        byModule[m]!.where((l) => l.date.isAfter(cutoff)).length;
+    final recentMods = [
+      for (final m in modules)
+        if (byModule[m]!.any((l) => l.date.isAfter(cutoff))) m,
+    ];
+    final olderMods = [
+      for (final m in modules)
+        if (!byModule[m]!.any((l) => l.date.isAfter(cutoff))) m,
+    ];
+    final olderModsHours =
+        olderMods.fold<int>(0, (s, m) => s + byModule[m]!.length);
     return [
       const SizedBox(height: 24),
       Row(
@@ -161,24 +236,23 @@ List<Widget> _lessonsByCourse(String instructorId) {
           const SizedBox(width: 8),
           Text(
             '$recent h',
-            style: sectionTitleStyle.copyWith(
-              color: recent > 0 ? kAccent : kTextDim,
-            ),
+            style: sectionTitleStyle.copyWith(color: kAccent),
           ),
         ],
       ),
-      if (older > 0)
-        Text('Più $older h oltre i 365 giorni', style: dimTextStyle),
       const SizedBox(height: 10),
       PlainCard(
         padding: EdgeInsets.zero,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final m in modules) ...[
-              if (m != modules.first) rowDivider,
+            for (final m in recentMods) ...[
+              if (m != recentMods.first) rowDivider,
+              moduleTile(m, byModule[m]!, moduleNames),
+            ],
+            if (olderMods.isNotEmpty) ...[
+              if (recentMods.isNotEmpty) rowDivider,
               ExpansionTile(
-                // Niente linee dell'ExpansionTile: le righe le separa il Divider.
                 shape: const Border(),
                 collapsedShape: const Border(),
                 tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
@@ -187,34 +261,30 @@ List<Widget> _lessonsByCourse(String instructorId) {
                 title: Row(
                   children: [
                     Expanded(
-                      child: Text.rich(
-                        TextSpan(children: [
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: moduleDot(m),
-                          ),
-                          TextSpan(
-                            text: m == 0
-                                ? 'Altro'
-                                : 'M${refs.moduleLabel(m)} ${moduleNames[m] ?? ''}',
-                          ),
-                        ]),
-                        style: mainTextStyle,
+                      child: Text(
+                        'Oltre i 365 giorni (${olderMods.length} moduli)',
+                        style: dimTextStyle.copyWith(fontSize: 13),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Text(
-                      '${recentIn(m)} h',
-                      // Solo ore oltre i 365 giorni: attenuate come le loro righe.
-                      style: mainTextStyle.copyWith(
-                        color: recentIn(m) > 0 ? kAccent : kTextDim,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    Text('$olderModsHours h', style: dimTextStyle),
                   ],
                 ),
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [lessonRows(byModule[m]!)],
+                children: [
+                  Container(
+                    color: kSurface.withValues(alpha: 0.45),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final m in olderMods) ...[
+                          rowDivider,
+                          moduleTile(m, byModule[m]!, moduleNames,
+                              historical: true),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -223,7 +293,65 @@ List<Widget> _lessonsByCourse(String instructorId) {
     ];
   }
 
-  return [for (final e in entries) ...section(e)];
+  return [
+    for (final e in active) ...activeSection(e),
+    if (archived.isNotEmpty) ...[
+      const SizedBox(height: 24),
+      const Text('Oltre i 365 giorni', style: sectionTitleStyle),
+      const SizedBox(height: 10),
+      PlainCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final e in archived) ...[
+              if (e != archived.first) rowDivider,
+              Builder(builder: (_) {
+                final course = courses.findById(e.key);
+                final moduleNames = namesFor(course);
+                final byModule = groupMod(e.value);
+                final modules = byModule.keys.toList()..sort();
+                return ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
+                  iconColor: kTextDim,
+                  collapsedIconColor: kTextDim,
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          course?.title ?? 'Corso',
+                          style: mainTextStyle.copyWith(color: kTextDim),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${e.value.length} h', style: dimTextStyle),
+                    ],
+                  ),
+                  children: [
+                    Container(
+                      color: kSurface.withValues(alpha: 0.45),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final m in modules) ...[
+                            rowDivider,
+                            moduleTile(m, byModule[m]!, moduleNames,
+                                historical: true),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              }),
+            ],
+          ],
+        ),
+      ),
+    ],
+  ];
 }
 
 /// Storico aggiornamenti (dalla card currency della home) con l'invio di
@@ -251,7 +379,17 @@ class _UpdatesHistoryScreenState extends ConsumerState<UpdatesHistoryScreen> {
   Widget build(BuildContext context) {
     final profH =
         _gradeService.getProfessionalUpdateHoursLast2Years(widget.userId);
-    final updates = _gradeService.getUpdatesForInstructor(widget.userId);
+    final updates =
+        _gradeService.getUpdatesForInstructor(widget.userId).reversed.toList();
+    final cutoff = DateTime.now().subtract(const Duration(days: 730));
+    final recent = [
+      for (final u in updates)
+        if (u.isPending || u.date.isAfter(cutoff)) u,
+    ];
+    final older = [
+      for (final u in updates)
+        if (!u.isPending && !u.date.isAfter(cutoff)) u,
+    ];
     return Scaffold(
       backgroundColor: kBg,
       appBar: AppBar(
@@ -281,12 +419,36 @@ class _UpdatesHistoryScreenState extends ConsumerState<UpdatesHistoryScreen> {
               _grace(widget.userId).prof,
             ),
             const SizedBox(height: 24),
-            const Text('Registrazioni', style: sectionTitleStyle),
+            const Text('Ultimi 2 anni', style: sectionTitleStyle),
             const SizedBox(height: 10),
-            if (updates.isEmpty)
-              const Text('Nessuna registrazione', style: dimTextStyle)
+            if (recent.isEmpty)
+              const Text('Nessuna registrazione negli ultimi 2 anni',
+                  style: dimTextStyle)
             else
-              _updatesCard(updates.reversed.toList()),
+              _updatesCard(recent),
+            if (older.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              PlainCard(
+                padding: EdgeInsets.zero,
+                child: ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
+                  iconColor: kTextDim,
+                  collapsedIconColor: kTextDim,
+                  title: Text(
+                    'Oltre i 2 anni (${older.length})',
+                    style: dimTextStyle.copyWith(fontSize: 13),
+                  ),
+                  children: [
+                    Container(
+                      color: kSurface.withValues(alpha: 0.45),
+                      child: _updateRows(older, muted: true),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -483,7 +645,17 @@ Widget _total(
 
 /// Registrazioni in una card, una per riga: descrizione, data (e tipo se
 /// [showType] e non è un aggiornamento professionale), ore a destra.
-Widget _updatesCard(List<InstructorUpdate> updates, {bool showType = true}) {
+Widget _updatesCard(List<InstructorUpdate> updates, {bool showType = true}) =>
+    PlainCard(
+      padding: EdgeInsets.zero,
+      child: _updateRows(updates, showType: showType),
+    );
+
+Widget _updateRows(
+  List<InstructorUpdate> updates, {
+  bool showType = true,
+  bool muted = false,
+}) {
   String? typeLabel(InstructorUpdate u) => u.isCurrencyLoss
       ? 'Perdita currency'
       : u.isOjt
@@ -491,52 +663,64 @@ Widget _updatesCard(List<InstructorUpdate> updates, {bool showType = true}) {
           : u.isTeaching
               ? 'Insegnamento'
               : null;
-  return PlainCard(
-    padding: EdgeInsets.zero,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final u in updates) ...[
-          if (u != updates.first) rowDivider,
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(u.description, style: mainTextStyle),
-                      Text(
-                        [
-                          DateFormat('dd/MM/yyyy').format(u.date),
-                          if (showType && typeLabel(u) != null) typeLabel(u)!,
-                        ].join(' · '),
-                        style: dimTextStyle.copyWith(
-                            color: u.isCurrencyLoss ? kError : kTextDim),
-                      ),
-                      if (u.isPending)
-                        Text('In attesa di convalida',
-                            style: dimTextStyle.copyWith(color: kWarning)),
-                    ],
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final u in updates) ...[
+        if (muted || u != updates.first) rowDivider,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      u.description,
+                      style: mainTextStyle.copyWith(
+                          color: muted ? kTextDim : kText),
+                    ),
+                    Text.rich(
+                      TextSpan(children: [
+                        TextSpan(text: DateFormat('dd/MM/yyyy').format(u.date)),
+                        if (showType && typeLabel(u) != null) ...[
+                          const TextSpan(text: ' · '),
+                          TextSpan(
+                            text: typeLabel(u)!,
+                            style: TextStyle(
+                              color: u.isCurrencyLoss
+                                  ? kError
+                                  : (muted ? kTextDim : kPrimary),
+                            ),
+                          ),
+                        ],
+                      ]),
+                      style: dimTextStyle,
+                    ),
+                    if (u.isPending)
+                      Text('In attesa di convalida',
+                          style: dimTextStyle.copyWith(color: kWarning)),
+                  ],
+                ),
+              ),
+              if (!u.isCurrencyLoss && !u.isOjt) ...[
+                const SizedBox(width: 10),
+                Text(
+                  '${_fmt(u.hours)} h',
+                  style: mainTextStyle.copyWith(
+                    color: muted
+                        ? kTextDim
+                        : (u.isTeaching ? kPrimary : kAccent),
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (!u.isCurrencyLoss && !u.isOjt) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    '${_fmt(u.hours)} h',
-                    style: mainTextStyle.copyWith(
-                      color: u.isTeaching ? kPrimary : kAccent,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
-        ],
+        ),
       ],
-    ),
+    ],
   );
 }
