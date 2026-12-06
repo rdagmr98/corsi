@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
@@ -10,7 +12,6 @@ import '../../services/gh_db_service.dart';
 import '../../services/lab_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../services/reference_service.dart';
-import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../utils/snackbar.dart';
 import 'lab_widgets.dart';
@@ -26,22 +27,17 @@ class _ItemEditRow {
     required String nome,
     required String unita,
     required String giacenzaText,
-    required String scortaText,
-    this.taratura,
   })  : nomeCtrl = TextEditingController(text: nome),
         unitaCtrl = TextEditingController(text: unita),
-        giacenzaCtrl = TextEditingController(text: giacenzaText),
-        scortaCtrl = TextEditingController(text: scortaText);
+        giacenzaCtrl = TextEditingController(text: giacenzaText);
 
   final String keyId;
   final LabItem? original;
   final bool isNew;
   LabCategory categoria;
-  String? taratura;
   final TextEditingController nomeCtrl;
   final TextEditingController unitaCtrl;
   final TextEditingController giacenzaCtrl;
-  final TextEditingController scortaCtrl;
   final FocusNode nomeFocus = FocusNode();
   final FocusNode giacenzaFocus = FocusNode();
 
@@ -49,7 +45,6 @@ class _ItemEditRow {
     nomeCtrl.dispose();
     unitaCtrl.dispose();
     giacenzaCtrl.dispose();
-    scortaCtrl.dispose();
     nomeFocus.dispose();
     giacenzaFocus.dispose();
   }
@@ -84,7 +79,7 @@ class _LabTabState extends State<LabTab>
   final _ref = ReferenceService();
   final _courses = CourseService();
 
-  late final TabController _tabCtrl = TabController(length: 3, vsync: this);
+  late final TabController _tabCtrl = TabController(length: 4, vsync: this);
   bool _reloading = false;
 
   // Tab 1: Piani dei task
@@ -96,8 +91,6 @@ class _LabTabState extends State<LabTab>
   // Tab 2: Dotazioni
   final _itemSearchCtrl = TextEditingController();
   LabCategory? _itemCatFilter;
-  bool _onlyLowStock = false;
-  bool _onlyCalDue = false;
   final Map<LabCategory, bool> _dotExpanded = {};
   final Set<String> _expandedItemIds = {};
   bool _editingItems = false;
@@ -204,6 +197,8 @@ class _LabTabState extends State<LabTab>
                         controller: _tabCtrl,
                         isScrollable: true,
                         tabAlignment: TabAlignment.start,
+                        labelPadding:
+                            const EdgeInsets.symmetric(horizontal: 12),
                         dividerColor: Colors.transparent,
                         indicatorSize: TabBarIndicatorSize.tab,
                         indicator: BoxDecoration(
@@ -224,6 +219,7 @@ class _LabTabState extends State<LabTab>
                           _tabItem(Icons.inventory_2_outlined, 'Dotazioni'),
                           _tabItem(
                               Icons.fact_check_outlined, 'Fabbisogno corso'),
+                          _tabItem(Icons.bar_chart_rounded, 'Sintesi'),
                         ],
                       ),
                     ),
@@ -253,6 +249,7 @@ class _LabTabState extends State<LabTab>
                     _buildPlansTab(box.maxWidth),
                     _buildItemsTab(box.maxWidth),
                     _buildNeedTab(box.maxWidth),
+                    _buildSummaryTab(box.maxWidth),
                   ],
                 ),
               ),
@@ -1196,8 +1193,7 @@ class _LabTabState extends State<LabTab>
     required bool forceExpandAll,
     required bool Function(LabCategory cat, List<T> items) isExpanded,
     required void Function(LabCategory cat, bool nextExpanded) onToggle,
-    required ({String label, Color color})? Function(
-            LabCategory cat, List<T> items)
+    ({String label, Color color})? Function(LabCategory cat, List<T> items)?
         alertFor,
     required List<Widget> Function(LabCategory cat) headerColumnsFor,
     required Widget Function(LabCategory cat, T item) buildRow,
@@ -1209,7 +1205,7 @@ class _LabTabState extends State<LabTab>
         separatorBuilder: (_, __) => const SizedBox(height: 8),
         itemBuilder: (_, gi) {
           final (cat, items) = groups[gi];
-          final alert = alertFor(cat, items);
+          final alert = alertFor?.call(cat, items);
           final expanded = forceExpandAll || isExpanded(cat, items);
           final minW = minTableWidthFor?.call(cat) ?? 0.0;
           final tableContent = Column(
@@ -1356,108 +1352,6 @@ class _LabTabState extends State<LabTab>
   // SCHEDA 2: DOTAZIONI
   // ═══════════════════════════════════════════════════════════════════════════
 
-  List<Course> _allCoursesForLookup() {
-    if (widget.courses != null) return widget.courses!;
-    return _courses.getAllCourses();
-  }
-
-  String _resolveCourseTitle(String courseId) {
-    for (final c in _allCoursesForLookup()) {
-      if (c.id == courseId) return c.title;
-    }
-    return courseId;
-  }
-
-  String _resolveUserName(String userId) {
-    if (userId.isEmpty) return '—';
-    if (widget.tm != null && widget.tm!.id == userId) {
-      return widget.tm!.fullName;
-    }
-    return UserService().findById(userId)?.fullName ?? userId;
-  }
-
-  ({String label, Color color})? _dotAlertFor(
-    LabCategory cat,
-    List<LabItem> items,
-  ) {
-    var low = 0;
-    var calExp = 0;
-    var calSoon = 0;
-    for (final it in items) {
-      if (it.isLowStock) low++;
-      if (cat == LabCategory.strumento) {
-        switch (it.calibrationStatus()) {
-          case LabCalibrationStatus.expired:
-            calExp++;
-          case LabCalibrationStatus.expiringSoon:
-            calSoon++;
-          case LabCalibrationStatus.none:
-          case LabCalibrationStatus.ok:
-            break;
-        }
-      }
-    }
-    final calDue = calExp + calSoon;
-    if (low == 0 && calDue == 0) return null;
-    if (calDue == 0) {
-      return (label: '$low sotto scorta', color: kWarning);
-    }
-    final calText = calExp > 0 && calSoon == 0
-        ? '$calExp ${calExp == 1 ? 'taratura scaduta' : 'tarature scadute'}'
-        : (calExp == 0
-            ? '$calSoon ${calSoon == 1 ? 'taratura in scadenza' : 'tarature in scadenza'}'
-            : '$calDue tarature ($calExp scad.)');
-    final color = calExp > 0 ? kError : kWarning;
-    if (low == 0) return (label: calText, color: color);
-    return (label: '$low sotto scorta · $calText', color: color);
-  }
-
-  ({String label, Color color})? _dotDraftAlertFor(
-    LabCategory cat,
-    List<_ItemEditRow> rows,
-  ) =>
-      _dotAlertFor(cat, [
-        for (final r in rows)
-          LabItem(
-            id: r.keyId,
-            nome: r.nomeCtrl.text.trim(),
-            categoria: r.categoria,
-            unita: r.unitaCtrl.text.trim(),
-            giacenza: parseLabDecimal(r.giacenzaCtrl.text) ?? 0,
-            scortaMin: r.scortaCtrl.text.trim().isEmpty
-                ? null
-                : parseLabDecimal(r.scortaCtrl.text),
-            taratura:
-                r.categoria == LabCategory.strumento ? r.taratura : null,
-          ),
-      ]);
-
-  Future<void> _printInventory() async {
-    try {
-      await PdfExportService.downloadLabInventory(_lab.getItems());
-    } catch (e) {
-      showAppError('Stampa inventario non riuscita: $e');
-    }
-  }
-
-  Future<void> _openMovementDialog({required bool isUnload}) async {
-    final mov = await showLabMovementDialog(
-      context,
-      isUnload: isUnload,
-      labService: _lab,
-      by: widget.tm?.id ?? '',
-      courses: _openCourses(),
-    );
-    if (mov == null || !mounted) return;
-    setState(() {});
-    final item = _lab.getItemsMap()[mov.item];
-    final unit = item?.unita ?? '';
-    final sign = mov.qta > 0 ? '+' : '';
-    showAppInfo(
-      '${isUnload ? 'Scarico' : 'Carico'} registrato: $sign${fmtLabNum(mov.qta)} $unit',
-    );
-  }
-
   void _enterItemEditMode() {
     _disposeItemDrafts();
     _deletedItemIds.clear();
@@ -1471,8 +1365,6 @@ class _LabTabState extends State<LabTab>
         nome: it.nome,
         unita: it.unita,
         giacenzaText: fmtLabNum(it.giacenza),
-        scortaText: it.scortaMin != null ? fmtLabNum(it.scortaMin!) : '',
-        taratura: it.categoria == LabCategory.strumento ? it.taratura : null,
       ));
     }
     setState(() => _editingItems = true);
@@ -1493,7 +1385,6 @@ class _LabTabState extends State<LabTab>
       nome: '',
       unita: 'pz',
       giacenzaText: '0',
-      scortaText: '',
     );
     setState(() {
       _itemDrafts.insert(0, row);
@@ -1529,14 +1420,6 @@ class _LabTabState extends State<LabTab>
     return null;
   }
 
-  String? _scortaError(_ItemEditRow r) {
-    final raw = r.scortaCtrl.text.trim();
-    if (raw.isEmpty) return null;
-    final v = parseLabDecimal(raw);
-    if (v == null || !v.isFinite || v < 0) return 'Numero ≥ 0';
-    return null;
-  }
-
   bool _isNomeChanged(_ItemEditRow r) {
     if (r.isNew) return true;
     return r.nomeCtrl.text.trim() != r.original!.nome;
@@ -1559,29 +1442,12 @@ class _LabTabState extends State<LabTab>
     return parsed != r.original!.giacenza;
   }
 
-  bool _isScortaChanged(_ItemEditRow r) {
-    if (r.isNew) return true;
-    final raw = r.scortaCtrl.text.trim();
-    if (raw.isEmpty) return r.original!.scortaMin != null;
-    final parsed = parseLabDecimal(raw);
-    if (parsed == null) return true;
-    return parsed != r.original!.scortaMin;
-  }
-
-  bool _isTaraturaChanged(_ItemEditRow r) {
-    if (r.isNew) return true;
-    final eff = r.categoria == LabCategory.strumento ? r.taratura : null;
-    return eff != r.original!.taratura;
-  }
-
   bool _isRowChanged(_ItemEditRow r) =>
       r.isNew ||
       _isNomeChanged(r) ||
       _isCatChanged(r) ||
       _isUnitaChanged(r) ||
-      _isGiacChanged(r) ||
-      _isScortaChanged(r) ||
-      _isTaraturaChanged(r);
+      _isGiacChanged(r);
 
   int _editChangeCount() {
     var n = _deletedItemIds.length;
@@ -1595,8 +1461,7 @@ class _LabTabState extends State<LabTab>
         (r) =>
             _nomeError(r) != null ||
             _unitaError(r) != null ||
-            _giacError(r) != null ||
-            _scortaError(r) != null,
+            _giacError(r) != null,
       );
 
   Future<bool> _confirmDiscardItemEdits() async {
@@ -1642,13 +1507,8 @@ class _LabTabState extends State<LabTab>
         if (_isRowChanged(r))
           () {
             final giac = parseLabDecimal(r.giacenzaCtrl.text)!;
-            final scortaRaw = r.scortaCtrl.text.trim();
-            final scorta =
-                scortaRaw.isEmpty ? null : parseLabDecimal(scortaRaw);
             final nome = r.nomeCtrl.text.trim();
             final unita = r.unitaCtrl.text.trim();
-            final tar =
-                r.categoria == LabCategory.strumento ? r.taratura : null;
             return r.isNew || r.original == null
                 ? LabItem(
                     id: '',
@@ -1656,16 +1516,12 @@ class _LabTabState extends State<LabTab>
                     categoria: r.categoria,
                     unita: unita,
                     giacenza: giac,
-                    scortaMin: scorta,
-                    taratura: tar,
                   )
                 : r.original!.copyWith(
                     nome: nome,
                     categoria: r.categoria,
                     unita: unita,
                     giacenza: giac,
-                    scortaMin: scorta,
-                    taratura: tar,
                   );
           }(),
     ];
@@ -1681,7 +1537,6 @@ class _LabTabState extends State<LabTab>
       await _lab.saveItems(
         toSave,
         deleteIds: delIds,
-        by: widget.tm?.id ?? '',
       );
       if (!mounted) return;
       setState(() {
@@ -1753,100 +1608,42 @@ class _LabTabState extends State<LabTab>
       final filtered = [
         for (final it in allItems)
           if ((_itemCatFilter == null || it.categoria == _itemCatFilter) &&
-              (!_onlyLowStock || it.isLowStock) &&
-              (!_onlyCalDue ||
-                  (it.categoria == LabCategory.strumento &&
-                      it.calibrationDue())) &&
               (q.isEmpty ||
                   it.nome.toLowerCase().contains(q) ||
                   it.note.toLowerCase().contains(q)))
             it,
       ];
       final grouped = _groupByCategory(filtered, (it) => it.categoria);
-      final forceExpand = q.isNotEmpty ||
-          _onlyLowStock ||
-          _onlyCalDue ||
-          _itemCatFilter != null;
+      final forceExpand = q.isNotEmpty || _itemCatFilter != null;
 
       bool isCatExpanded(LabCategory cat, List<LabItem> items) =>
-          _dotExpanded[cat] ?? _dotAlertFor(cat, items) != null;
+          _dotExpanded[cat] ?? false;
 
       final allExpanded = grouped.isNotEmpty &&
           grouped.every((g) => forceExpand || isCatExpanded(g.$1, g.$2));
 
-      final printMenu = PopupMenuButton<String>(
-        tooltip: 'Stampa dotazioni',
-        onSelected: (choice) {
-          if (choice == 'inventory') _printInventory();
-        },
-        itemBuilder: (_) => const [
-          PopupMenuItem(
-            value: 'inventory',
-            child: ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                Icons.fact_check_outlined,
-                color: kPrimary,
-                size: 20,
-              ),
-              title: Text(
-                'Stampa inventario fisico (PDF)',
-                style: TextStyle(color: kText, fontSize: 13),
-              ),
-            ),
-          ),
-        ],
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: kCard,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: kBorder),
-          ),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.print_outlined, size: 17, color: kText),
-              SizedBox(width: 6),
-              Text(
-                'Stampa',
-                style: TextStyle(
-                  color: kText,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              SizedBox(width: 2),
-              Icon(Icons.arrow_drop_down, size: 18, color: kTextDim),
-            ],
-          ),
-        ),
-      );
-
       final actionWidgets = <Widget>[
         _categoryFilterButton(),
-        printMenu,
-        if (_canEdit) ...[
-          OutlinedButton.icon(
-            onPressed: () => _openMovementDialog(isUnload: false),
-            icon: const Icon(Icons.add_box_outlined, size: 17),
-            label: const Text('Carico'),
+        if (grouped.isNotEmpty)
+          _expandAllButton(
+            allExpanded: allExpanded,
+            disabled: forceExpand,
+            onPressed: () => setState(() {
+              final next = !allExpanded;
+              for (final g in grouped) {
+                _dotExpanded[g.$1] = next;
+              }
+            }),
           ),
-          OutlinedButton.icon(
-            onPressed: () => _openMovementDialog(isUnload: true),
-            icon: const Icon(Icons.indeterminate_check_box_outlined, size: 17),
-            label: const Text('Scarico'),
-          ),
+        if (_canEdit)
           FilledButton.icon(
             onPressed: _enterItemEditMode,
             icon: const Icon(Icons.edit_outlined, size: 17),
             label: const Text('Modifica'),
           ),
-        ],
       ];
 
-      final wideBar = width >= 980;
+      final wideBar = width >= 820;
 
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1874,40 +1671,6 @@ class _LabTabState extends State<LabTab>
               children: actionWidgets,
             ),
           ],
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    FilterChip(
-                      label: const Text('Sotto scorta'),
-                      selected: _onlyLowStock,
-                      onSelected: (v) => setState(() => _onlyLowStock = v),
-                    ),
-                    FilterChip(
-                      label: const Text('Tarature da fare'),
-                      selected: _onlyCalDue,
-                      onSelected: (v) => setState(() => _onlyCalDue = v),
-                    ),
-                  ],
-                ),
-              ),
-              if (grouped.isNotEmpty)
-                _expandAllButton(
-                  allExpanded: allExpanded,
-                  disabled: forceExpand,
-                  onPressed: () => setState(() {
-                    final next = !allExpanded;
-                    for (final g in grouped) {
-                      _dotExpanded[g.$1] = next;
-                    }
-                  }),
-                ),
-            ],
-          ),
           const SizedBox(height: 10),
           Expanded(
             child: grouped.isEmpty
@@ -1925,38 +1688,24 @@ class _LabTabState extends State<LabTab>
                     isExpanded: isCatExpanded,
                     onToggle: (cat, next) =>
                         setState(() => _dotExpanded[cat] = next),
-                    alertFor: _dotAlertFor,
-                    minTableWidthFor: (cat) =>
-                        cat == LabCategory.strumento ? 740 : 620,
-                    headerColumnsFor: (cat) => [
+                    minTableWidthFor: (_) => 520,
+                    headerColumnsFor: (_) => [
                       Expanded(flex: 5, child: _tableHeaderLabel('Nome')),
                       SizedBox(
-                        width: 72,
+                        width: 84,
                         child:
                             _tableHeaderLabel('Unità', align: TextAlign.center),
                       ),
                       SizedBox(
-                        width: 92,
+                        width: 108,
                         child: _tableHeaderLabel('Giacenza',
                             align: TextAlign.right),
                       ),
                       SizedBox(
-                        width: 92,
-                        child: _tableHeaderLabel('Scorta min.',
-                            align: TextAlign.right),
-                      ),
-                      if (cat == LabCategory.strumento)
-                        SizedBox(
-                          width: 108,
-                          child: _tableHeaderLabel('Taratura',
-                              align: TextAlign.center),
-                        ),
-                      SizedBox(
-                        width: 112,
+                        width: 132,
                         child: _tableHeaderLabel('Usata in',
                             align: TextAlign.right),
                       ),
-                      const SizedBox(width: 42),
                     ],
                     buildRow: (cat, it) {
                       final used = usageCounts[it.id] ?? 0;
@@ -1969,28 +1718,6 @@ class _LabTabState extends State<LabTab>
                               .map((u) =>
                                   'Task ${u.ref.task.programTaskId} · ${u.ref.task.name}')
                               .join('\n');
-                      final lowStock = it.isLowStock;
-                      final calStatus = cat == LabCategory.strumento
-                          ? it.calibrationStatus()
-                          : LabCalibrationStatus.none;
-                      final calColor = switch (calStatus) {
-                        LabCalibrationStatus.expired => kError,
-                        LabCalibrationStatus.expiringSoon => kWarning,
-                        LabCalibrationStatus.none ||
-                        LabCalibrationStatus.ok =>
-                          kTextDim,
-                      };
-                      final calText = it.taratura != null
-                          ? fmtLabAggDate(it.taratura!)
-                          : '—';
-                      final calTooltip = switch (calStatus) {
-                        LabCalibrationStatus.expired =>
-                          'Taratura scaduta ($calText)',
-                        LabCalibrationStatus.expiringSoon =>
-                          'Taratura in scadenza ($calText)',
-                        LabCalibrationStatus.ok => 'Taratura valida ($calText)',
-                        LabCalibrationStatus.none => '',
-                      };
 
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2036,7 +1763,7 @@ class _LabTabState extends State<LabTab>
                                     ),
                                   ),
                                   SizedBox(
-                                    width: 72,
+                                    width: 84,
                                     child: Text(
                                       it.unita,
                                       textAlign: TextAlign.center,
@@ -2048,75 +1775,21 @@ class _LabTabState extends State<LabTab>
                                     ),
                                   ),
                                   SizedBox(
-                                    width: 92,
+                                    width: 108,
                                     child: Text(
                                       fmtLabNum(it.giacenza),
                                       textAlign: TextAlign.right,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
-                                        color: lowStock
-                                            ? kWarning
-                                            : (it.giacenza > 0
-                                                ? kText
-                                                : kTextDim),
-                                        fontSize: 13,
-                                        fontWeight: lowStock
-                                            ? FontWeight.w700
-                                            : FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                                  SizedBox(
-                                    width: 92,
-                                    child: Text(
-                                      it.scortaMin != null
-                                          ? fmtLabNum(it.scortaMin!)
-                                          : '—',
-                                      textAlign: TextAlign.right,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
                                         color:
-                                            lowStock ? kWarning : kTextDim,
-                                        fontSize: 12,
+                                            it.giacenza > 0 ? kText : kTextDim,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
-                                  if (cat == LabCategory.strumento)
-                                    SizedBox(
-                                      width: 108,
-                                      child: calTooltip.isEmpty
-                                          ? const Text(
-                                              '—',
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                color: kTextDim,
-                                                fontSize: 12,
-                                              ),
-                                            )
-                                          : Tooltip(
-                                              message: calTooltip,
-                                              child: Text(
-                                                calText,
-                                                textAlign: TextAlign.center,
-                                                overflow:
-                                                    TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: calColor,
-                                                  fontSize: 12,
-                                                  fontWeight: calStatus ==
-                                                              LabCalibrationStatus
-                                                                  .expired ||
-                                                          calStatus ==
-                                                              LabCalibrationStatus
-                                                                  .expiringSoon
-                                                      ? FontWeight.w700
-                                                      : FontWeight.normal,
-                                                ),
-                                              ),
-                                            ),
-                                    ),
                                   SizedBox(
-                                    width: 112,
+                                    width: 132,
                                     child: used == 0
                                         ? const Text(
                                             '—',
@@ -2151,30 +1824,6 @@ class _LabTabState extends State<LabTab>
                                               ],
                                             ),
                                           ),
-                                  ),
-                                  SizedBox(
-                                    width: 42,
-                                    child: IconButton(
-                                      tooltip: 'Storico movimenti',
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 32,
-                                        minHeight: 32,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.history,
-                                        size: 18,
-                                        color: kTextDim,
-                                      ),
-                                      onPressed: () =>
-                                          showLabItemHistoryDialog(
-                                        context,
-                                        item: it,
-                                        labService: _lab,
-                                        resolveUserName: _resolveUserName,
-                                        resolveCourseTitle: _resolveCourseTitle,
-                                      ),
-                                    ),
                                   ),
                                 ],
                               ),
@@ -2238,22 +1887,6 @@ class _LabTabState extends State<LabTab>
     final visibleDrafts = [
       for (final d in _itemDrafts)
         if ((_itemCatFilter == null || d.categoria == _itemCatFilter) &&
-            (!_onlyLowStock ||
-                (() {
-                  final g = parseLabDecimal(d.giacenzaCtrl.text) ?? 0;
-                  final s = d.scortaCtrl.text.trim().isEmpty
-                      ? null
-                      : parseLabDecimal(d.scortaCtrl.text);
-                  return s != null && g < s;
-                })()) &&
-            (!_onlyCalDue ||
-                (d.categoria == LabCategory.strumento &&
-                    LabItem(
-                      id: d.keyId,
-                      nome: '',
-                      categoria: LabCategory.strumento,
-                      taratura: d.taratura,
-                    ).calibrationDue())) &&
             (q.isEmpty ||
                 d.isNew ||
                 _isRowChanged(d) ||
@@ -2262,13 +1895,10 @@ class _LabTabState extends State<LabTab>
           d,
     ];
     final groupedEdit = _groupByCategory(visibleDrafts, (d) => d.categoria);
-    final forceExpandEdit = q.isNotEmpty ||
-        _onlyLowStock ||
-        _onlyCalDue ||
-        _itemCatFilter != null;
+    final forceExpandEdit = q.isNotEmpty || _itemCatFilter != null;
 
     bool isEditCatExpanded(LabCategory cat, List<_ItemEditRow> rows) =>
-        _dotExpanded[cat] ?? _dotDraftAlertFor(cat, rows) != null;
+        _dotExpanded[cat] ?? false;
 
     final allEditExpanded = groupedEdit.isNotEmpty &&
         groupedEdit
@@ -2281,13 +1911,11 @@ class _LabTabState extends State<LabTab>
 
     final changeCount = _editChangeCount();
     final hasErrors = _hasEditValidationErrors();
-    final wideCols = width >= 1120;
-    final catW = wideCols ? 185.0 : 150.0;
-    final unitW = wideCols ? 74.0 : 64.0;
-    final giacW = wideCols ? 94.0 : 82.0;
-    final scortaW = wideCols ? 94.0 : 82.0;
-    final tarW = wideCols ? 148.0 : 134.0;
-    final usedW = wideCols ? 88.0 : 74.0;
+    final wideCols = width >= 1100;
+    final catW = wideCols ? 210.0 : 165.0;
+    final unitW = wideCols ? 90.0 : 74.0;
+    final giacW = wideCols ? 110.0 : 92.0;
+    final usedW = wideCols ? 105.0 : 84.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2424,36 +2052,21 @@ class _LabTabState extends State<LabTab>
                   isExpanded: isEditCatExpanded,
                   onToggle: (cat, next) =>
                       setState(() => _dotExpanded[cat] = next),
-                  alertFor: _dotDraftAlertFor,
-                  minTableWidthFor: (cat) =>
-                      cat == LabCategory.strumento ? 960 : 810,
-                  headerColumnsFor: (cat) => [
+                  minTableWidthFor: (_) => 740,
+                  headerColumnsFor: (_) => [
                     Expanded(flex: 4, child: _tableHeaderLabel('Nome')),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     SizedBox(
                         width: catW, child: _tableHeaderLabel('Categoria')),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     SizedBox(width: unitW, child: _tableHeaderLabel('Unità')),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     SizedBox(
                       width: giacW,
                       child:
                           _tableHeaderLabel('Giacenza', align: TextAlign.right),
                     ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: scortaW,
-                      child: _tableHeaderLabel('Scorta min.',
-                          align: TextAlign.right),
-                    ),
-                    if (cat == LabCategory.strumento) ...[
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: tarW,
-                        child: _tableHeaderLabel('Taratura'),
-                      ),
-                    ],
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     SizedBox(
                       width: usedW,
                       child:
@@ -2469,14 +2082,12 @@ class _LabTabState extends State<LabTab>
                     final nomeErr = _nomeError(r);
                     final unitaErr = _unitaError(r);
                     final giacErr = _giacError(r);
-                    final scortaErr = _scortaError(r);
                     final tooltipMsg = usages.isEmpty
                         ? '$used ${used == 1 ? 'piano' : 'piani'}'
                         : usages
                             .map((u) =>
                                 'Task ${u.ref.task.programTaskId} · ${u.ref.task.name}')
                             .join('\n');
-                    final tarChanged = _isTaraturaChanged(r);
                     return KeyedSubtree(
                       key: ValueKey(r.keyId),
                       child: Padding(
@@ -2516,7 +2127,7 @@ class _LabTabState extends State<LabTab>
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             SizedBox(
                               width: catW,
                               child: DropdownButtonFormField<LabCategory>(
@@ -2554,7 +2165,7 @@ class _LabTabState extends State<LabTab>
                                       },
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             SizedBox(
                               width: unitW,
                               child: Column(
@@ -2585,7 +2196,7 @@ class _LabTabState extends State<LabTab>
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             SizedBox(
                               width: giacW,
                               child: Column(
@@ -2629,125 +2240,7 @@ class _LabTabState extends State<LabTab>
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              width: scortaW,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  TextField(
-                                    controller: r.scortaCtrl,
-                                    enabled: !_savingItems,
-                                    textAlign: TextAlign.right,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                            decimal: true),
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.allow(
-                                          RegExp(r'[0-9.,]')),
-                                    ],
-                                    onChanged: (_) => setState(() {}),
-                                    style: const TextStyle(
-                                        color: kText, fontSize: 13),
-                                    decoration: _editCellDecoration(
-                                      hint: '—',
-                                      changed: _isScortaChanged(r),
-                                      error: scortaErr,
-                                    ),
-                                  ),
-                                  if (scortaErr != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                          top: 3, right: 2),
-                                      child: Text(
-                                        scortaErr,
-                                        style: const TextStyle(
-                                            color: kError, fontSize: 11),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            if (cat == LabCategory.strumento) ...[
-                              const SizedBox(width: 8),
-                              SizedBox(
-                                width: tarW,
-                                height: 36,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(8),
-                                  onTap: _savingItems
-                                      ? null
-                                      : () async {
-                                          final init =
-                                              DateTime.tryParse(r.taratura ?? '') ??
-                                                  DateTime.now();
-                                          final picked = await showDatePicker(
-                                            context: context,
-                                            initialDate: init,
-                                            firstDate: DateTime(2000),
-                                            lastDate: DateTime(2100),
-                                          );
-                                          if (picked != null && mounted) {
-                                            setState(() => r.taratura =
-                                                fmtLabIsoDate(picked));
-                                          }
-                                        },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF183148),
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color:
-                                            tarChanged ? kWarning : kBorder,
-                                        width: tarChanged ? 1.4 : 1.0,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.calendar_today_outlined,
-                                          size: 14,
-                                          color: kTextDim,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            r.taratura != null
-                                                ? fmtLabAggDate(r.taratura!)
-                                                : '—',
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: r.taratura != null
-                                                  ? kText
-                                                  : kTextDim,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                        if (r.taratura != null)
-                                          InkWell(
-                                            onTap: _savingItems
-                                                ? null
-                                                : () => setState(
-                                                    () => r.taratura = null),
-                                            child: const Padding(
-                                              padding: EdgeInsets.all(2),
-                                              child: Icon(
-                                                Icons.close,
-                                                size: 14,
-                                                color: kTextDim,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 10),
                             SizedBox(
                               width: usedW,
                               height: 36,
@@ -2812,12 +2305,12 @@ class _LabTabState extends State<LabTab>
   // ═══════════════════════════════════════════════════════════════════════════
 
   List<Course> _openCourses() {
-    if (widget.courses != null) return widget.courses!;
-    final all = (widget.tm == null &&
-            widget.directorUserId != null &&
-            widget.directorUserId!.isNotEmpty)
-        ? _courses.getCoursesForDirector(widget.directorUserId!)
-        : _courses.getAllCourses();
+    final all = widget.courses ??
+        ((widget.tm == null &&
+                widget.directorUserId != null &&
+                widget.directorUserId!.isNotEmpty)
+            ? _courses.getCoursesForDirector(widget.directorUserId!)
+            : _courses.getAllCourses());
     return [
       for (final c in all)
         if (c.courseStatus == CourseStatus.planning ||
@@ -2875,88 +2368,6 @@ class _LabTabState extends State<LabTab>
         ),
       );
 
-  Future<void> _openArrivalsDialog(LabCourseNeed need) async {
-    final catalogMissing = [
-      for (final r in need.missingItems)
-        if (!r.missingFromCatalog) r,
-    ];
-    if (catalogMissing.isEmpty) {
-      showAppInfo(
-        'Nessuna voce da approvvigionare: le giacenze coprono tutto il fabbisogno.',
-      );
-      return;
-    }
-    final created = await showLabArrivalsDialog(
-      context,
-      need: need,
-      labService: _lab,
-      by: widget.tm?.id ?? '',
-    );
-    if (created == null || created.isEmpty || !mounted) return;
-    setState(() {});
-    showAppInfo(
-      'Registrati ${created.length} ${created.length == 1 ? 'carico' : 'carichi'} in magazzino',
-    );
-  }
-
-  Future<void> _openCourseConsumablesUnload(
-    LabCourseNeed need,
-    String? lastUnloadDate,
-  ) async {
-    final consumables = [
-      for (final r in need.items)
-        if (r.item.categoria.isConsumable &&
-            !r.missingFromCatalog &&
-            r.fabbisogno > 0)
-          r,
-    ];
-    if (consumables.isEmpty) {
-      showAppInfo('Nessun consumabile previsto nei piani di questo corso.');
-      return;
-    }
-    if (lastUnloadDate != null) {
-      final confirmAgain = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: kCard,
-          title: const Text(
-            'Consumi già scaricati',
-            style: TextStyle(color: kText),
-          ),
-          content: Text(
-            'I consumabili di questo corso risultano già scaricati il ${fmtLabAggDate(lastUnloadDate)}. '
-            'Vuoi procedere comunque con un nuovo scarico?',
-            style: const TextStyle(color: kTextDim, fontSize: 13),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Annulla'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: kWarning),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Continua'),
-            ),
-          ],
-        ),
-      );
-      if (confirmAgain != true || !mounted) return;
-    }
-
-    final created = await showLabCourseConsumablesDialog(
-      context,
-      need: need,
-      labService: _lab,
-      by: widget.tm?.id ?? '',
-    );
-    if (created == null || created.isEmpty || !mounted) return;
-    setState(() {});
-    showAppInfo(
-      'Scaricati ${created.length} ${created.length == 1 ? 'consumabile' : 'consumabili'} per il corso',
-    );
-  }
-
   Widget _buildNeedTab(double width) {
     final openCourses = _openCourses();
     if (openCourses.isEmpty) {
@@ -3013,9 +2424,6 @@ class _LabTabState extends State<LabTab>
     final stationsDetail = need.minStations != need.maxStations
         ? '${need.typicalStations} (${need.minStations}–${need.maxStations})'
         : '${need.typicalStations} (${need.typicalPerPostazione}/post.)';
-
-    final lastUnloadDate =
-        _canEdit ? _lab.lastCourseConsumablesUnloadDate(course.id) : null;
 
     final courseDropdown = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3142,55 +2550,22 @@ class _LabTabState extends State<LabTab>
       ),
     );
 
-    final tmActions = <Widget>[
-      if (_canEdit) ...[
-        OutlinedButton.icon(
-          onPressed: () => _openArrivalsDialog(need),
-          icon: const Icon(Icons.local_shipping_outlined, size: 17),
-          label: const Text('Registra arrivi'),
-        ),
-        OutlinedButton.icon(
-          onPressed: () => _openCourseConsumablesUnload(need, lastUnloadDate),
-          icon: Icon(
-            lastUnloadDate != null
-                ? Icons.check_circle_outline
-                : Icons.outbox_outlined,
-            size: 17,
-            color: lastUnloadDate != null ? kAccent : null,
-          ),
-          label: Text(
-            lastUnloadDate != null
-                ? 'Consumi scaricati il ${fmtLabAggDate(lastUnloadDate)}'
-                : 'Scarica consumi del corso',
-          ),
-        ),
-      ],
-      printMenu,
-    ];
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (width >= 1120 || (!_canEdit && width >= 760))
+        if (width >= 760)
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(child: courseDropdown),
-              for (final w in tmActions) ...[
-                const SizedBox(width: 10),
-                w,
-              ],
+              const SizedBox(width: 12),
+              printMenu,
             ],
           )
         else ...[
           courseDropdown,
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: tmActions,
-          ),
+          Align(alignment: Alignment.centerLeft, child: printMenu),
         ],
         const SizedBox(height: 10),
         Container(
@@ -3535,6 +2910,470 @@ class _LabTabState extends State<LabTab>
                 ),
         ),
       ],
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // SCHEDA 4: SINTESI
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  void _openNeedForCourse(String courseId) {
+    setState(() {
+      _selectedCourseId = courseId;
+      _expandedNeedItems.clear();
+      _showMissingPlanTasks = false;
+    });
+    _tabCtrl.animateTo(2);
+  }
+
+  Widget _summaryChartCard({
+    required IconData icon,
+    required String title,
+    String? trailing,
+    required Widget child,
+  }) =>
+      Container(
+        decoration: _flatCard(),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 17, color: kPrimary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ellipsisTooltipText(
+                    title,
+                    style: const TextStyle(
+                      color: kText,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    trailing,
+                    style: const TextStyle(
+                      color: kTextDim,
+                      fontSize: 12,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      );
+
+  Widget _horizontalBar(double fraction, Color color) => ClipRRect(
+        borderRadius: BorderRadius.circular(4),
+        child: Container(
+          height: 7,
+          width: double.infinity,
+          color: kSurface,
+          alignment: Alignment.centerLeft,
+          child: FractionallySizedBox(
+            widthFactor: fraction.clamp(0.0, 1.0),
+            child: Container(
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _buildCategoryStockCard(LabSummary summary) {
+    final totalCatalog =
+        summary.categories.fold<int>(0, (sum, c) => sum + c.itemCount);
+    final maxCount =
+        summary.categories.fold<int>(0, (m, c) => math.max(m, c.itemCount));
+
+    return _summaryChartCard(
+      icon: Icons.category_outlined,
+      title: 'Consistenza per categoria',
+      trailing:
+          '$totalCatalog ${totalCatalog == 1 ? 'voce' : 'voci'}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < summary.categories.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            () {
+              final c = summary.categories[i];
+              final color = labCategoryColor(c.category);
+              final frac = maxCount == 0 ? 0.0 : c.itemCount / maxCount;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _ellipsisTooltipText(
+                          c.category.groupLabel,
+                          style: const TextStyle(
+                            color: kText,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${c.itemCount} ${c.itemCount == 1 ? 'voce' : 'voci'} · ${c.inStock} disponibili',
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: kTextDim,
+                          fontSize: 12,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  _horizontalBar(frac, color),
+                ],
+              );
+            }(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCourseCoverageCard(LabSummary summary) {
+    final courses = summary.courses;
+    return _summaryChartCard(
+      icon: Icons.fact_check_outlined,
+      title: 'Copertura dei corsi',
+      trailing: courses.isEmpty
+          ? null
+          : '${courses.length} ${courses.length == 1 ? 'corso' : 'corsi'}',
+      child: courses.isEmpty
+          ? const Text(
+              'Nessun corso attivo o programmato',
+              style: TextStyle(color: kTextDim, fontSize: 13),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < courses.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 8),
+                  () {
+                    final cov = courses[i];
+                    final pct = cov.coveragePercent;
+                    final barColor = cov.totalItems == 0
+                        ? kBorder
+                        : (cov.missingItems == 0
+                            ? kAccent
+                            : (cov.coverageRatio! > 0 ? kPrimary : kWarning));
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () => _openNeedForCourse(cov.course.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 4, vertical: 3),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _ellipsisTooltipText(
+                                    '${cov.course.title} · ${cov.course.courseStatus.label}',
+                                    style: const TextStyle(
+                                      color: kText,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                if (pct == null)
+                                  const Text(
+                                    'Nessun materiale',
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: kTextDim,
+                                      fontSize: 12,
+                                    ),
+                                  )
+                                else if (cov.missingItems == 0)
+                                  Text(
+                                    '$pct%',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      color: kAccent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Text.rich(
+                                    maxLines: 1,
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: '$pct% · ',
+                                          style: const TextStyle(
+                                            color: kText,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text:
+                                              '${cov.missingItems} ${cov.missingItems == 1 ? 'voce mancante' : 'voci mancanti'}',
+                                          style: const TextStyle(
+                                            color: kWarning,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            fontFeatures: [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.chevron_right,
+                                  size: 16,
+                                  color: kTextDim,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            _horizontalBar(
+                              cov.coverageRatio ?? 0.0,
+                              barColor,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }(),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildTopShortagesCard(LabSummary summary) {
+    final shortages = summary.topShortages;
+    final maxMissing = shortages.isEmpty ? 0.0 : shortages.first.totalMissing;
+    return _summaryChartCard(
+      icon: Icons.warning_amber_rounded,
+      title: 'Articoli con più carenze',
+      child: shortages.isEmpty
+          ? const Text(
+              'Nessuna carenza nei corsi attivi e programmati',
+              style: TextStyle(color: kTextDim, fontSize: 13),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < shortages.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  () {
+                    final s = shortages[i];
+                    final frac =
+                        maxMissing <= 0 ? 0.0 : s.totalMissing / maxMissing;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ellipsisTooltipText(
+                                s.item.nome,
+                                style: const TextStyle(
+                                  color: kText,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              'manca ${fmtLabNum(s.totalMissing)} ${s.item.unita} · ${s.courseCount} ${s.courseCount == 1 ? 'corso' : 'corsi'}',
+                              maxLines: 1,
+                              style: const TextStyle(
+                                color: kWarning,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        _horizontalBar(frac, kWarning),
+                      ],
+                    );
+                  }(),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildMostUsedCard(LabSummary summary) {
+    final used = summary.mostUsedItems;
+    final maxPlans = used.isEmpty ? 0 : used.first.planCount;
+    return _summaryChartCard(
+      icon: Icons.build_outlined,
+      title: 'Articoli più usati nei piani',
+      child: used.isEmpty
+          ? const Text(
+              'Nessun articolo utilizzato nei piani',
+              style: TextStyle(color: kTextDim, fontSize: 13),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < used.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  () {
+                    final u = used[i];
+                    final frac = maxPlans <= 0 ? 0.0 : u.planCount / maxPlans;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ellipsisTooltipText(
+                                u.item.nome,
+                                style: const TextStyle(
+                                  color: kText,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text.rich(
+                              maxLines: 1,
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text:
+                                        '${u.planCount} ${u.planCount == 1 ? 'piano' : 'piani'} · ',
+                                    style: const TextStyle(
+                                      color: kText,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text:
+                                        'giac. ${fmtLabNum(u.item.giacenza)} ${u.item.unita}',
+                                    style: TextStyle(
+                                      color: u.item.giacenza <= 0
+                                          ? kWarning
+                                          : kTextDim,
+                                      fontSize: 12,
+                                      fontWeight: u.item.giacenza <= 0
+                                          ? FontWeight.w600
+                                          : FontWeight.normal,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        _horizontalBar(frac, kPrimary),
+                      ],
+                    );
+                  }(),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _buildSummaryTab(double width) {
+    final openCourses = _openCourses();
+    final summary = _lab.summary(
+      courses: openCourses,
+      courseTypeFor: _effectiveCourseTypeFor,
+      includeDrafts: _canEdit,
+    );
+    final twoCols = width >= 900;
+    final catCard = _buildCategoryStockCard(summary);
+    final covCard = _buildCourseCoverageCard(summary);
+    final shortCard = _buildTopShortagesCard(summary);
+    final usedCard = _buildMostUsedCard(summary);
+
+    return SingleChildScrollView(
+      child: twoCols
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: catCard),
+                    const SizedBox(width: 12),
+                    Expanded(child: covCard),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: shortCard),
+                    const SizedBox(width: 12),
+                    Expanded(child: usedCard),
+                  ],
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                catCard,
+                const SizedBox(height: 12),
+                covCard,
+                const SizedBox(height: 12),
+                shortCard,
+                const SizedBox(height: 12),
+                usedCard,
+              ],
+            ),
     );
   }
 }

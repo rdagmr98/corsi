@@ -1,7 +1,5 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:corsi/models/course_models.dart';
 import 'package:corsi/models/lab_models.dart';
 import 'package:corsi/models/reference_models.dart';
@@ -379,76 +377,6 @@ void main() {
           .writeAsBytesSync(needsReportBytes);
       File('$outDir/fabbisogno_lungo.pdf')
           .writeAsBytesSync(longNeedsReportBytes);
-    }
-  });
-
-  test('genera PDF inventario fisico con colonne vuote, categorie e firme',
-      () async {
-    String extractPdfText(List<int> pdfBytes) {
-      final raw = latin1.decode(pdfBytes);
-      final buf = StringBuffer(raw);
-      final streamRe = RegExp(r'stream\r?\n([\s\S]*?)\r?\nendstream');
-      for (final m in streamRe.allMatches(raw)) {
-        final chunk = latin1.encode(m.group(1)!);
-        try {
-          buf.write(latin1.decode(const ZLibDecoder().decodeBytes(chunk)));
-        } catch (_) {}
-      }
-      return buf.toString();
-    }
-
-    final invBytes = await PdfExportService.labInventoryPdf(
-      items,
-      date: now,
-    );
-    expect(String.fromCharCodes(invBytes.take(5)), '%PDF-');
-    expect(invBytes.length, greaterThan(1500));
-
-    final invText = extractPdfText(invBytes);
-    expect(invText, contains('Inventario'));
-    expect(invText, contains('fisico'));
-    expect(invText, contains('Giacenza'));
-    expect(invText, contains('sistema'));
-    expect(invText, contains('Contata'));
-    expect(invText, contains('Differenza'));
-    expect(invText, contains('Training'));
-    expect(invText, contains('Manager'));
-    expect(invText, contains('dinamometrica'));
-
-    // Inventario vuoto non deve fallire
-    final emptyBytes = await PdfExportService.labInventoryPdf(
-      const [],
-      date: now,
-    );
-    expect(String.fromCharCodes(emptyBytes.take(5)), '%PDF-');
-    expect(emptyBytes.length, greaterThan(1000));
-
-    // Inventario lungo su più pagine e più categorie
-    final manyItems = <LabItem>[
-      ...items,
-      for (var i = 1; i <= 48; i++)
-        LabItem(
-          id: 'inv-many-$i',
-          nome: 'Materiale inventario n. $i con descrizione tecnica estesa',
-          categoria: i <= 32
-              ? LabCategory.attrezzo
-              : (i <= 40 ? LabCategory.strumento : LabCategory.consumabile),
-          unita: 'pz',
-          giacenza: i * 1.5,
-        ),
-    ];
-    final longInvBytes = await PdfExportService.labInventoryPdf(
-      manyItems,
-      date: now,
-    );
-    expect(String.fromCharCodes(longInvBytes.take(5)), '%PDF-');
-    expect(longInvBytes.length, greaterThan(invBytes.length));
-
-    final outDir = Platform.environment['LAB_PDF_DIR'];
-    if (outDir != null && outDir.trim().isNotEmpty) {
-      Directory(outDir).createSync(recursive: true);
-      File('$outDir/inventario_laboratorio.pdf')
-          .writeAsBytesSync(longInvBytes);
     }
   });
 

@@ -269,50 +269,30 @@ void main() {
       'giacenza': 2,
       'ubicazione': 'Lab. meccanico, armadio 3',
       'note': 'Tarata 2026',
-      'scortaMin': 3,
-      'taratura': '2026-12-20',
       'campoExtra': 'conservato',
     });
-    expect(item.scortaMin, 3);
-    expect(item.taratura, '2026-12-20');
-    expect(item.isLowStock, isTrue);
-    expect(item.calibrationStatus(DateTime(2026, 12, 6)),
-        LabCalibrationStatus.expiringSoon);
-    expect(item.calibrationStatus(DateTime(2026, 12, 21)),
-        LabCalibrationStatus.expired);
-    expect(item.calibrationStatus(DateTime(2026, 11, 1)),
-        LabCalibrationStatus.ok);
 
     final item2 = LabItem.fromJson(item.toJson());
     expect(item2.id, item.id);
     expect(item2.categoria, LabCategory.strumento);
     expect(item2.giacenza, 2);
-    expect(item2.scortaMin, 3);
-    expect(item2.taratura, '2026-12-20');
     expect(item2.toJson()['campoExtra'], 'conservato');
 
-    const mov1 = LabMovement(
-      id: 'm-1',
-      data: '2026-12-05',
-      item: 'id-1',
-      qta: 5,
-      causale: LabMovement.carico,
-      corso: 'c1',
-      note: 'DDT 12',
-      by: 'tm1',
-    );
-    final mov2 = LabMovement.fromJson(mov1.toJson());
-    expect(mov2.id, 'm-1');
-    expect(mov2.qta, 5);
-    expect(mov2.causale, LabMovement.carico);
-    expect(mov2.corso, 'c1');
-    expect(mov2.note, 'DDT 12');
-    expect(mov2.by, 'tm1');
+    const mov1 = <String, dynamic>{
+      'id': 'm-1',
+      'data': '2026-12-05',
+      'item': 'id-1',
+      'qta': 5,
+      'causale': 'carico',
+      'corso': 'c1',
+      'note': 'DDT 12',
+      'by': 'tm1',
+    };
 
     final norm = GhDbService.normalizeLaboratorio({
       'items': [item.toJson()],
       'piani': const {},
-      'movimenti': [mov1.toJson()],
+      'movimenti': [mov1],
       'extraRoot': {'k': 1},
     });
     expect((norm['movimenti'] as List).length, 1);
@@ -338,7 +318,7 @@ void main() {
       'laboratorio.json': {
         'items': [item.toJson()],
         'piani': {'101': plan.toJson()},
-        'movimenti': [mov1.toJson()],
+        'movimenti': [mov1],
         'extraRoot': 'keep',
       },
     }, {
@@ -352,15 +332,15 @@ void main() {
           '102': plan.toJson(),
         },
         'movimenti': [
-          mov1.toJson()..['note'] = 'Altra nota',
-          const LabMovement(
-            id: 'm-2',
-            data: '2026-12-06',
-            item: 'id-1',
-            qta: -1,
-            causale: LabMovement.scarico,
-            by: 'tm1',
-          ).toJson(),
+          {...mov1, 'note': 'Altra nota'},
+          const {
+            'id': 'm-2',
+            'data': '2026-12-06',
+            'item': 'id-1',
+            'qta': -1,
+            'causale': 'scarico',
+            'by': 'tm1',
+          },
         ],
         'otherRoot': 99,
       },
@@ -447,6 +427,7 @@ void main() {
     expect(find.text('Piani dei task'), findsOneWidget);
     expect(find.text('Dotazioni'), findsOneWidget);
     expect(find.text('Fabbisogno corso'), findsOneWidget);
+    expect(find.text('Sintesi'), findsOneWidget);
 
     await tester.tap(find.text('Dotazioni'));
     await tester.pumpAndSettle();
@@ -455,6 +436,16 @@ void main() {
     await tester.tap(find.text('Fabbisogno corso'));
     await tester.pumpAndSettle();
     expect(find.text('Nessun corso aperto disponibile'), findsOneWidget);
+
+    await tester.tap(find.text('Sintesi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Consistenza per categoria'), findsOneWidget);
+    expect(find.text('Nessun corso attivo o programmato'), findsOneWidget);
+    expect(
+      find.text('Nessuna carenza nei corsi attivi e programmati'),
+      findsOneWidget,
+    );
+    expect(find.text('Nessun articolo utilizzato nei piani'), findsOneWidget);
 
     tester.view.physicalSize = const Size(360, 780);
     await tester.pumpWidget(
@@ -1207,7 +1198,7 @@ void main() {
     expect(find.text('2 modifiche'), findsOneWidget);
     expect(saveBtn().onPressed, isNotNull);
 
-    // Salva: una sola chiamata al salvataggio e registra due rettifiche
+    // Salva: una sola chiamata al salvataggio e nessuna rettifica automatica
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
 
@@ -1215,13 +1206,9 @@ void main() {
     expect(find.text('Modifica'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('7,5'), findsOneWidget);
-
-    final movs = svc.getMovimenti();
-    expect(movs.length, 2);
-    expect(movs.every((m) => m.causale == LabMovement.rettifica && m.by == 'tm1'), isTrue);
-    final movByItem = {for (final m in movs) m.item: m};
-    expect(movByItem['it-a']!.qta, 9);
-    expect(movByItem['it-b']!.qta, -2.5);
+    expect(svc.getItemsMap()['it-a']!.giacenza, 12);
+    expect(svc.getItemsMap()['it-b']!.giacenza, 7.5);
+    expect(doc.containsKey('movimenti'), isFalse);
   });
 
   testWidgets('Fabbisogno corso stile tabella e direttore senza bozze',
@@ -1287,15 +1274,18 @@ void main() {
     expect(find.text('Bozze'), findsNothing);
     expect(find.text('Approvati'), findsNothing);
 
-    // Tab 2: direttore senza Modifica né Carico/Scarico
+    // Tab 2: direttore senza Modifica né pulsanti magazzino
     await tester.tap(find.text('Dotazioni'));
     await tester.pumpAndSettle();
     expect(find.text('Modifica'), findsNothing);
     expect(find.text('Carico'), findsNothing);
     expect(find.text('Scarico'), findsNothing);
+    expect(find.text('Stampa'), findsNothing);
+    expect(find.text('Sotto scorta'), findsNothing);
+    expect(find.text('Tarature da fare'), findsNothing);
     expect(find.text('Ubicazione'), findsNothing);
 
-    // Tab 3: Fabbisogno corso (senza azioni TM)
+    // Tab 3: Fabbisogno corso (senza azioni magazzino TM)
     await tester.tap(find.text('Fabbisogno corso'));
     await tester.pumpAndSettle();
     expect(find.text('Registra arrivi'), findsNothing);
@@ -1443,25 +1433,10 @@ void main() {
     expect(find.text('Micrometro'), findsNothing);
   });
 
-  test('movimento aggiorna giacenza, rettifica da saveItems, scarico consumi solo consumabili e conserva movimenti',
+  test('saveItems e savePlan conservano movimenti e chiavi sconosciute senza rettifiche',
       () async {
     final doc = <String, dynamic>{
       'items': [
-        const LabItem(
-          id: 'it-riv',
-          nome: 'Rivetti',
-          categoria: LabCategory.consumabile,
-          unita: 'pz',
-          giacenza: 100,
-          scortaMin: 20,
-        ).toJson(),
-        const LabItem(
-          id: 'it-filo',
-          nome: 'Filo inox',
-          categoria: LabCategory.consumabile,
-          unita: 'm',
-          giacenza: 5,
-        ).toJson(),
         const LabItem(
           id: 'it-pinza',
           nome: 'Pinza frenafili',
@@ -1470,151 +1445,365 @@ void main() {
           giacenza: 10,
         ).toJson(),
       ],
-      'piani': {
-        '101': const LabPlan(
-          perPostazione: 2,
-          materiali: [
-            LabMaterial(item: 'it-riv', qta: 10, per: LabMaterial.perFrequentatore), // 40
-            LabMaterial(item: 'it-filo', qta: 3, per: LabMaterial.perFrequentatore), // 12 (avail 5!)
-            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // 2 (riusabile!)
-          ],
-          bozza: false,
-        ).toJson(),
-      },
+      'piani': <String, dynamic>{},
       'movimenti': [
-        const LabMovement(
-          id: 'm-init',
-          data: '2026-12-01',
-          item: 'it-riv',
-          qta: 100,
-          causale: LabMovement.carico,
-          by: 'tm1',
-        ).toJson(),
+        const {
+          'id': 'm-init',
+          'data': '2026-12-01',
+          'item': 'it-pinza',
+          'qta': 10,
+          'causale': 'carico',
+        },
       ],
       'customMeta': {'versione': 2},
     };
-    var editCalls = 0;
     final svc = LabService(
       readDoc: () => doc,
       editDoc: (edit) async {
-        editCalls++;
         edit(doc);
       },
     );
 
-    // 1) Carico e scarico aggiornano giacenza e movimenti in una sola chiamata
-    await svc.recordMovement(
-      itemId: 'it-riv',
-      qta: 20,
-      causale: LabMovement.carico,
-      note: 'DDT 1',
-      by: 'tm1',
-      date: '2026-12-02',
-    );
-    expect(editCalls, 1);
-    expect(svc.getItemsMap()['it-riv']!.giacenza, 120);
-
-    await svc.recordMovement(
-      itemId: 'it-riv',
-      qta: -10,
-      causale: LabMovement.scarico,
-      by: 'tm1',
-      date: '2026-12-03',
-    );
-    expect(editCalls, 2);
-    expect(svc.getItemsMap()['it-riv']!.giacenza, 110);
-
-    // Scarico oltre giacenza bloccato
-    await expectLater(
-      svc.recordMovement(
-        itemId: 'it-filo',
-        qta: -50,
-        causale: LabMovement.scarico,
-        by: 'tm1',
-      ),
-      throwsStateError,
-    );
-
-    // Storico movimenti ordinato dal più recente con giacenza risultante
-    final hist = svc.movimentiForItem('it-riv');
-    expect(hist.length, 3);
-    expect(hist[0].movement.qta, -10);
-    expect(hist[0].giacenzaRisultante, 110);
-    expect(hist[1].movement.qta, 20);
-    expect(hist[1].giacenzaRisultante, 120);
-    expect(hist[2].movement.qta, 100);
-    expect(hist[2].giacenzaRisultante, 100);
-
-    // 2) Rettifica automatica da saveItems quando cambia giacenza
-    final beforeSave = editCalls;
     final pinza = svc.getItemsMap()['it-pinza']!;
-    await svc.saveItems(
-      [pinza.copyWith(giacenza: 8)],
-      by: 'tm1',
-      date: '2026-12-04',
-    );
-    expect(editCalls, beforeSave + 1);
+    await svc.saveItems([pinza.copyWith(giacenza: 8)]);
     expect(svc.getItemsMap()['it-pinza']!.giacenza, 8);
-    final pinzaHist = svc.movimentiForItem('it-pinza');
-    expect(pinzaHist.single.movement.causale, LabMovement.rettifica);
-    expect(pinzaHist.single.movement.qta, -2);
+    expect((doc['movimenti'] as List).length, 1);
 
-    // Salvataggio senza cambio giacenza non crea rettifiche
-    await svc.saveItems(
-      [svc.getItemsMap()['it-pinza']!.copyWith(note: 'Controllata')],
-      by: 'tm1',
-    );
-    expect(svc.movimentiForItem('it-pinza').length, 1);
-
-    // 3) Scarico consumi del corso: solo consumabili, mai attrezzi/strumenti/componenti
-    final course = makeCourse(4); // 4 freq, 2/post -> 2 postazioni
-    final need = LabService.computeCourseNeed(
-      course: course,
-      courseType: makeCourseType(),
-      items: svc.getItems(),
-      piani: svc.getPiani(),
-    );
-    final beforeCalls = editCalls;
-    final unloaded = await svc.unloadCourseConsumables(
-      need,
-      by: 'tm1',
-      date: '2026-12-05',
-    );
-    expect(editCalls, beforeCalls + 1);
-    expect(unloaded.length, 2);
-    expect(unloaded.every((m) => m.causale == LabMovement.consumoCorso && m.corso == 'c1'),
-        isTrue);
-    // Rivetti: 110 - 40 = 70
-    expect(svc.getItemsMap()['it-riv']!.giacenza, 70);
-    // Filo: 5 - min(12, 5) = 0 (mai negativa)
-    expect(svc.getItemsMap()['it-filo']!.giacenza, 0);
-    // Pinza (attrezzo): invariata a 8
-    expect(svc.getItemsMap()['it-pinza']!.giacenza, 8);
-    expect(svc.lastCourseConsumablesUnloadDate('c1'), '2026-12-05');
-
-    // 4) Salvataggio di piani conserva "movimenti" e altre chiavi
-    final movCountBefore = (doc['movimenti'] as List).length;
     await svc.savePlan(
       102,
       const LabPlan(obiettivo: 'Nuovo piano', bozza: true),
     );
-    expect((doc['movimenti'] as List).length, movCountBefore);
+    expect((doc['movimenti'] as List).length, 1);
     expect(doc['customMeta'], {'versione': 2});
   });
 
-  testWidgets('Dotazioni e Fabbisogno: fisarmonica, allerte, Carico, storico e azioni corso TM',
+  test('LabService.computeSummary: consistenze, copertura corsi, ordinamento carenze e più usati',
+      () {
+    const ctA = CourseTypeInfo(
+      id: 'ct-a',
+      code: 'CTA',
+      name: 'Corso A',
+      category: 'B1',
+      maxAttendees: 20,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 20),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Manutenzione',
+          theoryHours: 5,
+          practicalHours: 5,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.1',
+              name: 'Base',
+              theoryHours: 1,
+              practicalHours: 4,
+              practicalTasks: [
+                PracticalTask(id: 1, programTaskId: 1, name: 'Task 1', plannedHours: 2),
+                PracticalTask(id: 2, programTaskId: 2, name: 'Task 2', plannedHours: 2),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    const ctB = CourseTypeInfo(
+      id: 'ct-b',
+      code: 'CTB',
+      name: 'Corso B',
+      category: 'B2',
+      maxAttendees: 20,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 20),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Manutenzione',
+          theoryHours: 5,
+          practicalHours: 5,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.2',
+              name: 'Avionica',
+              theoryHours: 1,
+              practicalHours: 4,
+              practicalTasks: [
+                PracticalTask(id: 3, programTaskId: 1, name: 'Task 3', plannedHours: 2),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+    const ctEmpty = CourseTypeInfo(
+      id: 'ct-empty',
+      code: 'CTE',
+      name: 'Corso Vuoto',
+      category: 'B1',
+      maxAttendees: 10,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 10),
+      modules: [],
+    );
+
+    final items = <LabItem>[
+      const LabItem(
+        id: 'it-1',
+        nome: 'Rivetti',
+        categoria: LabCategory.consumabile,
+        unita: 'pz',
+        giacenza: 10,
+      ),
+      const LabItem(
+        id: 'it-2',
+        nome: 'Pinza',
+        categoria: LabCategory.attrezzo,
+        unita: 'pz',
+        giacenza: 5,
+      ),
+      const LabItem(
+        id: 'it-3',
+        nome: 'Multimetro',
+        categoria: LabCategory.strumento,
+        unita: 'pz',
+        giacenza: 1,
+      ),
+      const LabItem(
+        id: 'it-4',
+        nome: 'Pannello',
+        categoria: LabCategory.componente,
+        unita: 'pz',
+        giacenza: 2,
+      ),
+      for (var i = 5; i <= 15; i++)
+        LabItem(
+          id: 'it-$i',
+          nome: 'Articolo ${i.toString().padLeft(2, '0')}',
+          categoria: LabCategory.consumabile,
+          unita: 'pz',
+          giacenza: 0,
+        ),
+    ];
+
+    final piani = <String, LabPlan>{
+      // Task 1 (approvato): usa it-1 (10/freq), it-2 (1/post), it-5..15
+      '1': LabPlan(
+        perPostazione: 2,
+        materiali: [
+          const LabMaterial(item: 'it-1', qta: 10, per: LabMaterial.perFrequentatore),
+          const LabMaterial(item: 'it-2', qta: 1, per: LabMaterial.perPostazione),
+          // riga duplicata nello stesso piano deve contare 1 piano per it-2
+          const LabMaterial(item: 'it-2', qta: 1, per: LabMaterial.perPostazione),
+          for (var i = 5; i <= 15; i++)
+            LabMaterial(item: 'it-$i', qta: i.toDouble(), per: LabMaterial.perPostazione),
+        ],
+        bozza: false,
+      ),
+      // Task 2 (bozza): usa it-2 e it-3
+      '2': const LabPlan(
+        perPostazione: 2,
+        materiali: [
+          LabMaterial(item: 'it-2', qta: 1, per: LabMaterial.perPostazione),
+          LabMaterial(item: 'it-3', qta: 2, per: LabMaterial.perPostazione),
+        ],
+        bozza: true,
+      ),
+      // Task 3 (approvato): usa it-1 (4/freq) e it-2 (1/post) e it-4 (1/post)
+      '3': const LabPlan(
+        perPostazione: 2,
+        materiali: [
+          LabMaterial(item: 'it-1', qta: 4, per: LabMaterial.perFrequentatore),
+          LabMaterial(item: 'it-2', qta: 1, per: LabMaterial.perPostazione),
+          LabMaterial(item: 'it-4', qta: 1, per: LabMaterial.perPostazione),
+        ],
+        bozza: false,
+      ),
+    };
+
+    Course course(String id, String typeId, String status, int n, String title) =>
+        Course(
+          id: id,
+          courseTypeId: typeId,
+          title: title,
+          status: status,
+          attendeeIds: [for (var i = 0; i < n; i++) 'u$i'],
+          createdBy: 'tm',
+          createdAt: now,
+          updatedAt: now,
+        );
+
+    final courses = [
+      // Attivo: 4 freq -> 2 post. Con bozze: 14 voci in fabbisogno:
+      // it-1 fab 40 (manca 30), it-2 fab 2 (coperta!), it-3 fab 4 (manca 3),
+      // it-5..15 fab 2*i (mancano 10..30). Coperte 1/14 (7%).
+      course('c-act', 'ct-a', 'active', 4, 'Corso Attivo'),
+      // Programmato: 4 freq -> 2 post. Voci it-1 fab 16 (manca 6), it-2 fab 2 (ok), it-4 fab 2 (ok).
+      // Coperte 2/3 (67%), 1 voce mancante.
+      course('c-plan', 'ct-b', 'planning', 4, 'Corso Programmato'),
+      // Programmato senza materiali -> coverageRatio == null
+      course('c-empty', 'ct-empty', 'planning', 4, 'Corso Senza Materiali'),
+      // Completato e Archiviato: DEVONO essere esclusi!
+      course('c-comp', 'ct-a', 'completed', 20, 'Corso Completato'),
+      course('c-arch', 'ct-a', 'archived', 20, 'Corso Archiviato'),
+    ];
+
+    CourseTypeInfo? typeOf(Course c) => switch (c.courseTypeId) {
+          'ct-a' => ctA,
+          'ct-b' => ctB,
+          'ct-empty' => ctEmpty,
+          _ => null,
+        };
+
+    final sumTm = LabService.computeSummary(
+      items: items,
+      piani: piani,
+      courses: courses,
+      courseTypeFor: typeOf,
+      includeDrafts: true,
+    );
+
+    // 1) Consistenze per categoria
+    final catMap = {for (final c in sumTm.categories) c.category: c};
+    expect(catMap[LabCategory.consumabile]!.itemCount, 12); // it-1 + it-5..15
+    expect(catMap[LabCategory.consumabile]!.inStock, greaterThan(0));
+    expect(catMap[LabCategory.attrezzo]!.itemCount, 1);
+    expect(catMap[LabCategory.attrezzo]!.inStock, 1);
+    expect(catMap[LabCategory.strumento]!.itemCount, 1);
+    expect(catMap[LabCategory.componente]!.itemCount, 1);
+
+    // 2) Copertura corsi: esclusi completed e archived
+    expect(sumTm.courses.map((c) => c.course.id).toSet(),
+        {'c-act', 'c-plan', 'c-empty'});
+    final covById = {for (final c in sumTm.courses) c.course.id: c};
+    expect(covById['c-act']!.totalItems, 14);
+    expect(covById['c-act']!.coveredItems, 1);
+    expect(covById['c-act']!.missingItems, 13);
+    expect(covById['c-act']!.coveragePercent, 7);
+    expect(covById['c-plan']!.totalItems, 3);
+    expect(covById['c-plan']!.coveredItems, 2);
+    expect(covById['c-plan']!.missingItems, 1);
+    expect(covById['c-plan']!.coveragePercent, 67);
+    expect(covById['c-empty']!.coverageRatio, isNull);
+    expect(covById['c-empty']!.coveragePercent, isNull);
+
+    // 3) Top 10 carenze ordinate per mancanza totale decrescente (solo attivi + programmati)
+    // it-1: 30 (attivo) + 6 (programmato) = 36 su 2 corsi! (NON sommati completato/archiviato)
+    // it-15: 30 su 1 corso; it-14: 28; ...; it-7: 14 (10° posto)
+    expect(sumTm.topShortages.length, 10);
+    expect(sumTm.topShortages.first.item.id, 'it-1');
+    expect(sumTm.topShortages.first.totalMissing, 36);
+    expect(sumTm.topShortages.first.courseCount, 2);
+    expect(sumTm.topShortages[1].item.id, 'it-15');
+    expect(sumTm.topShortages[1].totalMissing, 30);
+    expect(sumTm.topShortages[1].courseCount, 1);
+    for (var i = 1; i < sumTm.topShortages.length; i++) {
+      expect(
+        sumTm.topShortages[i - 1].totalMissing,
+        greaterThanOrEqualTo(sumTm.topShortages[i].totalMissing),
+      );
+    }
+
+    // 4) Top 10 più usati nei piani (includeDrafts: true -> it-2 in 3 piani, it-1 in 2 piani, ...)
+    expect(sumTm.mostUsedItems.length, 10);
+    expect(sumTm.mostUsedItems.first.item.id, 'it-2');
+    expect(sumTm.mostUsedItems.first.planCount, 3);
+    expect(sumTm.mostUsedItems[1].item.id, 'it-1');
+    expect(sumTm.mostUsedItems[1].planCount, 2);
+
+    // Lato direttore (includeDrafts: false): Task 2 in bozza escluso!
+    final sumDir = LabService.computeSummary(
+      items: items,
+      piani: piani,
+      courses: courses,
+      courseTypeFor: typeOf,
+      includeDrafts: false,
+    );
+    final dirAct = sumDir.courses.firstWhere((c) => c.course.id == 'c-act');
+    expect(dirAct.totalItems, 13); // senza it-3 che era solo in bozza
+    final dirUsed = {for (final u in sumDir.mostUsedItems) u.item.id: u.planCount};
+    expect(dirUsed['it-2'], 2); // solo Task 1 e Task 3 approvati
+    expect(dirUsed.containsKey('it-3'), isFalse);
+
+    // Zero carenze quando tutto è coperto
+    final richItems = [
+      for (final it in items) it.copyWith(giacenza: 500),
+    ];
+    final noShortSum = LabService.computeSummary(
+      items: richItems,
+      piani: piani,
+      courses: courses,
+      courseTypeFor: typeOf,
+    );
+    expect(noShortSum.topShortages, isEmpty);
+    expect(
+      noShortSum.courses.firstWhere((c) => c.course.id == 'c-plan').coveragePercent,
+      100,
+    );
+  });
+
+  testWidgets('Sintesi: barre, clic su corso apre Fabbisogno, nessuna carenza e desktop stretto',
       (tester) async {
     tester.view.physicalSize = const Size(1366, 860);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     final ct = makeCourseType();
-    final course = makeCourse(4);
-    final nowReal = DateTime.now();
-    final todayIso = fmtLabIsoDate(nowReal);
-    final todayIt = fmtLabAggDate(todayIso);
-    final expiredIso = fmtLabIsoDate(nowReal.subtract(const Duration(days: 5)));
-    final soonIso = fmtLabIsoDate(nowReal.add(const Duration(days: 10)));
+    final activeCourse = Course(
+      id: 'c-1',
+      courseTypeId: 'b1',
+      title: '10° Corso BTC',
+      status: 'active',
+      attendeeIds: const ['u1', 'u2', 'u3', 'u4'], // 4 freq -> 2 postazioni
+      createdBy: 'tm',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final fullCourse = Course(
+      id: 'c-2',
+      courseTypeId: 'b1-full',
+      title: '11° Corso Coperto',
+      status: 'planning',
+      attendeeIds: const ['u1', 'u2'],
+      createdBy: 'tm',
+      createdAt: now,
+      updatedAt: now,
+    );
+    final archivedCourse = Course(
+      id: 'c-arch',
+      courseTypeId: 'b1',
+      title: '1° Corso Archiviato',
+      status: 'archived',
+      attendeeIds: const ['u1', 'u2', 'u3', 'u4', 'u5', 'u6'],
+      createdBy: 'tm',
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    const ctFull = CourseTypeInfo(
+      id: 'b1-full',
+      code: 'TF',
+      name: 'Corso Full',
+      category: 'B1',
+      maxAttendees: 20,
+      schedule: ScheduleTemplate(mondayThursday: [], friday: [], hoursPerWeek: 20),
+      modules: [
+        ModuleInfo(
+          number: 7,
+          name: 'Maintenance',
+          theoryHours: 1,
+          practicalHours: 2,
+          submodules: [
+            SubmoduleInfo(
+              code: '7.1',
+              name: 'Base',
+              theoryHours: 0,
+              practicalHours: 2,
+              practicalTasks: [
+                PracticalTask(id: 201, programTaskId: 1, name: 'Task coperto', plannedHours: 2),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
 
     final doc = <String, dynamic>{
       'items': [
@@ -1624,61 +1813,45 @@ void main() {
           categoria: LabCategory.consumabile,
           unita: 'pz',
           giacenza: 10,
-          scortaMin: 20, // sotto scorta -> Consumabili aperta di default
-        ).toJson(),
-        LabItem(
-          id: 'it-cal',
-          nome: 'Calibro ventesimale',
-          categoria: LabCategory.strumento,
-          unita: 'pz',
-          giacenza: 3,
-          taratura: expiredIso, // taratura scaduta -> Strumenti aperta di default
-        ).toJson(),
-        LabItem(
-          id: 'it-din',
-          nome: 'Chiave dinamometrica',
-          categoria: LabCategory.strumento,
-          unita: 'pz',
-          giacenza: 2,
-          taratura: soonIso, // entro 30 gg
         ).toJson(),
         const LabItem(
           id: 'it-pinza',
           nome: 'Pinza frenafili',
           categoria: LabCategory.attrezzo,
           unita: 'pz',
-          giacenza: 10, // nessuna allerta -> Attrezzi chiusa di default
+          giacenza: 10,
         ).toJson(),
       ],
       'piani': {
         '101': const LabPlan(
           perPostazione: 2,
           materiali: [
-            LabMaterial(item: 'it-riv', qta: 10, per: LabMaterial.perFrequentatore), // fab 40, manc 30
-            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // fab 2, manc 0
+            LabMaterial(item: 'it-riv', qta: 10, per: LabMaterial.perFrequentatore), // fab 40 -> manca 30
+            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // fab 2 -> ok
+          ],
+          bozza: false,
+        ).toJson(),
+        '201': const LabPlan(
+          perPostazione: 2,
+          materiali: [
+            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // fab 1 -> ok
           ],
           bozza: false,
         ).toJson(),
       },
-      'movimenti': <dynamic>[],
     };
 
-    var editCalls = 0;
     final svc = LabService(
       readDoc: () => doc,
-      readCourseTypes: () => [ct],
-      editDoc: (edit) async {
-        editCalls++;
-        edit(doc);
-      },
+      readCourseTypes: () => [ct, ctFull],
     );
     final tmUser = AppUser(
       id: 'tm1',
       nome: 'Mario',
       cognome: 'Rossi',
       role: 'admin_master',
-      createdAt: nowReal,
-      updatedAt: nowReal,
+      createdAt: now,
+      updatedAt: now,
     );
 
     await tester.pumpWidget(
@@ -1687,99 +1860,94 @@ void main() {
           body: LabTab(
             tm: tmUser,
             labService: svc,
-            courseTypes: [ct],
-            courses: [course],
+            courseTypes: [ct, ctFull],
+            courses: [activeCourse, fullCourse, archivedCourse],
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    // Dotazioni: Consumabili e Strumenti aperte (allerte), Attrezzi chiusa
+    // Dotazioni non ha Stampa / Carico / Scarico / Sotto scorta / Tarature da fare
     await tester.tap(find.text('Dotazioni'));
     await tester.pumpAndSettle();
+    expect(find.text('Carico'), findsNothing);
+    expect(find.text('Scarico'), findsNothing);
+    expect(find.text('Stampa'), findsNothing);
+    expect(find.text('Sotto scorta'), findsNothing);
+    expect(find.text('Tarature da fare'), findsNothing);
 
-    expect(find.text('Rivetti aeronautici'), findsOneWidget);
-    expect(find.text('Calibro ventesimale'), findsOneWidget);
-    expect(find.text('Pinza frenafili'), findsNothing);
-    expect(find.text('1 sotto scorta'), findsOneWidget);
-    expect(find.text('2 tarature (1 scad.)'), findsOneWidget);
-
-    // Giacenza sotto scorta in kWarning, tarature scaduta in kError / entro 30gg in kWarning
-    final rivGiac = tester.widget<Text>(find.text('10').first);
-    expect(rivGiac.style?.color, kWarning);
-    final expText = tester.widget<Text>(find.text(fmtLabAggDate(expiredIso)));
-    expect(expText.style?.color, kError);
-    final soonText = tester.widget<Text>(find.text(fmtLabAggDate(soonIso)));
-    expect(soonText.style?.color, kWarning);
-
-    // Filtro "Tarature da fare" mostra solo strumenti con taratura dovuta
-    await tester.tap(find.text('Tarature da fare'));
-    await tester.pumpAndSettle();
-    expect(find.text('Calibro ventesimale'), findsOneWidget);
-    expect(find.text('Chiave dinamometrica'), findsOneWidget);
-    expect(find.text('Rivetti aeronautici'), findsNothing);
-    await tester.tap(find.text('Tarature da fare'));
+    // Passa a Sintesi
+    await tester.tap(find.text('Sintesi'));
     await tester.pumpAndSettle();
 
-    // Carico da barra Dotazioni
-    await tester.tap(find.text('Carico'));
+    expect(find.text('Consistenza per categoria'), findsOneWidget);
+    expect(find.text('Copertura dei corsi'), findsOneWidget);
+    expect(find.text('Articoli con più carenze'), findsOneWidget);
+    expect(find.text('Articoli più usati nei piani'), findsOneWidget);
+
+    // Corso archiviato escluso; 10° Corso BTC al 50% con "1 voce mancante"; 11° al 100% senza "voci mancanti"
+    expect(find.textContaining('1° Corso Archiviato'), findsNothing);
+    expect(find.textContaining('10° Corso BTC'), findsOneWidget);
+    expect(find.textContaining('50% · '), findsOneWidget);
+    expect(find.textContaining('1 voce mancante'), findsOneWidget);
+    expect(find.textContaining('11° Corso Coperto'), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    expect(find.textContaining('0 voci mancanti'), findsNothing);
+
+    // Carenze e più usati
+    expect(find.text('manca 30 pz · 1 corso'), findsOneWidget);
+    expect(find.textContaining('2 piani · '), findsOneWidget);
+
+    // Clic sul corso coperto apre Fabbisogno su quel corso
+    await tester.tap(find.textContaining('11° Corso Coperto'));
     await tester.pumpAndSettle();
-    expect(find.text('Carico di magazzino'), findsOneWidget);
-    await tester.tap(find.text('Pinza frenafili').last);
+    expect(find.text('Stampa fabbisogno'), findsOneWidget);
+    expect(find.textContaining('11° Corso Coperto'), findsWidgets);
+
+    // Desktop stretto (720px, 1 colonna) senza overflow
+    tester.view.physicalSize = const Size(720, 820);
     await tester.pumpAndSettle();
-    final qtaField = find.byWidgetPredicate(
-      (w) => w is TextField && w.decoration?.hintText == '0',
+    await tester.ensureVisible(find.text('Sintesi'));
+    await tester.tap(find.text('Sintesi'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Quando non ci sono più carenze mostra la riga tenue dedicata
+    doc['items'] = [
+      const LabItem(
+        id: 'it-riv',
+        nome: 'Rivetti aeronautici',
+        categoria: LabCategory.consumabile,
+        unita: 'pz',
+        giacenza: 50,
+      ).toJson(),
+      const LabItem(
+        id: 'it-pinza',
+        nome: 'Pinza frenafili',
+        categoria: LabCategory.attrezzo,
+        unita: 'pz',
+        giacenza: 10,
+      ).toJson(),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LabTab(
+            tm: tmUser,
+            labService: svc,
+            courseTypes: [ct, ctFull],
+            courses: [activeCourse, fullCourse],
+          ),
+        ),
+      ),
     );
-    await tester.enterText(qtaField, '5');
-    await tester.tap(find.text('Registra carico'));
     await tester.pumpAndSettle();
-    expect(editCalls, 1);
-    expect(svc.getItemsMap()['it-pinza']!.giacenza, 15);
-
-    // Apri Attrezzi con Espandi tutto e apri storico della riga Pinza frenafili
-    await tester.tap(find.text('Espandi tutto'));
+    await tester.tap(find.text('Sintesi'));
     await tester.pumpAndSettle();
-    expect(find.text('Pinza frenafili'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.history).first);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Storico movimenti · Pinza frenafili'), findsOneWidget);
-    expect(find.text('+5 pz'), findsOneWidget);
-    expect(find.text('15 pz'), findsOneWidget);
-    expect(find.text('Rossi Mario'), findsOneWidget);
-    await tester.tap(find.text('Chiudi'));
-    await tester.pumpAndSettle();
-
-    // Fabbisogno corso: Registra arrivi + Scarica consumi del corso
-    await tester.tap(find.text('Fabbisogno corso'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Registra arrivi'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Compila mancanze'));
-    await tester.pump();
-    await tester.tap(find.text('Registra carichi (1)'));
-    await tester.pumpAndSettle();
-    expect(editCalls, 2);
-    expect(svc.getItemsMap()['it-riv']!.giacenza, 40);
-
-    // Scarica consumi del corso -> conferma elenco -> diventa "Consumi scaricati il gg/mm/aaaa"
-    await tester.tap(find.text('Scarica consumi del corso'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rivetti aeronautici'), findsWidgets);
-    await tester.tap(find.text('Scarica consumi'));
-    await tester.pumpAndSettle();
-    expect(editCalls, 3);
-    expect(svc.getItemsMap()['it-riv']!.giacenza, 0);
-    expect(svc.getItemsMap()['it-pinza']!.giacenza, 15);
-    expect(find.text('Consumi scaricati il $todayIt'), findsOneWidget);
-
-    // Rifarlo chiede conferma esplicita
-    await tester.tap(find.text('Consumi scaricati il $todayIt'));
-    await tester.pumpAndSettle();
-    expect(find.text('Consumi già scaricati'), findsOneWidget);
-    await tester.tap(find.text('Annulla'));
-    await tester.pumpAndSettle();
+    expect(
+      find.text('Nessuna carenza nei corsi attivi e programmati'),
+      findsOneWidget,
+    );
   });
 }

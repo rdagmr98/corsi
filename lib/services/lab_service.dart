@@ -126,6 +126,81 @@ class LabCourseNeed {
   }
 }
 
+class LabCategoryStock {
+  final LabCategory category;
+  final int itemCount;
+  /// Voci con giacenza > 0 (le unità sono miste: niente somma delle quantità).
+  final int inStock;
+
+  const LabCategoryStock({
+    required this.category,
+    required this.itemCount,
+    required this.inStock,
+  });
+}
+
+class LabCourseCoverage {
+  final LabCourseNeed need;
+  final int totalItems;
+  final int coveredItems;
+  final int missingItems;
+
+  const LabCourseCoverage({
+    required this.need,
+    required this.totalItems,
+    required this.coveredItems,
+    required this.missingItems,
+  });
+
+  Course get course => need.course;
+
+  /// Rapporto 0..1 di voci del fabbisogno coperte dalla giacenza; `null` se il corso non prevede materiali.
+  double? get coverageRatio => totalItems == 0 ? null : coveredItems / totalItems;
+
+  int? get coveragePercent =>
+      coverageRatio == null ? null : (coverageRatio! * 100).round();
+}
+
+class LabShortageSummary {
+  final LabItem item;
+  final double totalMissing;
+  final int courseCount;
+  final bool missingFromCatalog;
+
+  const LabShortageSummary({
+    required this.item,
+    required this.totalMissing,
+    required this.courseCount,
+    this.missingFromCatalog = false,
+  });
+}
+
+class LabMostUsedItem {
+  final LabItem item;
+  final int planCount;
+  final bool missingFromCatalog;
+
+  const LabMostUsedItem({
+    required this.item,
+    required this.planCount,
+    this.missingFromCatalog = false,
+  });
+}
+
+class LabSummary {
+  final List<LabCategoryStock> categories;
+  final List<LabCourseCoverage> courses;
+  final List<LabShortageSummary> topShortages;
+  final List<LabMostUsedItem> mostUsedItems;
+
+  const LabSummary({
+    required this.categories,
+    required this.courses,
+    required this.topShortages,
+    required this.mostUsedItems,
+  });
+}
+
 class LabService {
   LabService({
     Future<void> Function(bool Function(Map<String, dynamic> doc) edit)? editDoc,
@@ -172,55 +247,6 @@ class LabService {
 
   Map<String, LabItem> getItemsMap() => {for (final i in getItems()) i.id: i};
 
-  List<LabMovement> getMovimenti() {
-    final raw = _doc['movimenti'] as List? ?? const [];
-    return [
-      for (final r in raw)
-        if (r is Map) LabMovement.fromJson(Map<String, dynamic>.from(r)),
-    ];
-  }
-
-  /// Storico movimenti di una voce ordinato dal più recente al più vecchio,
-  /// ciascuno affiancato dalla giacenza risultante dopo il movimento.
-  List<({LabMovement movement, double giacenzaRisultante})> movimentiForItem(
-    String itemId, {
-    double? currentGiacenza,
-  }) {
-    final indexed = <(int, LabMovement)>[];
-    final all = getMovimenti();
-    for (var i = 0; i < all.length; i++) {
-      if (all[i].item == itemId) indexed.add((i, all[i]));
-    }
-    if (indexed.isEmpty) return const [];
-    indexed.sort((a, b) {
-      final dc = a.$2.data.compareTo(b.$2.data);
-      return dc != 0 ? dc : a.$1.compareTo(b.$1);
-    });
-    var running = currentGiacenza ?? getItemsMap()[itemId]?.giacenza ?? 0;
-    final rev = <({LabMovement movement, double giacenzaRisultante})>[];
-    for (var i = indexed.length - 1; i >= 0; i--) {
-      final m = indexed[i].$2;
-      rev.add((movement: m, giacenzaRisultante: roundLabQty(running)));
-      running = roundLabQty(running - m.qta);
-    }
-    return rev;
-  }
-
-  /// Ultima data (AAAA-MM-GG) di scarico "consumo corso" per [courseId], o null.
-  String? lastCourseConsumablesUnloadDate(String courseId) {
-    String? latest;
-    for (final m in getMovimenti()) {
-      if (m.causale == LabMovement.consumoCorso &&
-          m.corso == courseId &&
-          m.data.trim().isNotEmpty) {
-        if (latest == null || m.data.compareTo(latest) > 0) {
-          latest = m.data.trim();
-        }
-      }
-    }
-    return latest;
-  }
-
   Map<String, LabPlan> getPiani() {
     final raw = _doc['piani'] as Map? ?? const {};
     return {
@@ -232,17 +258,26 @@ class LabService {
 
   LabPlan? getPlan(int taskId) => getPiani()['$taskId'];
 
-  Map<String, int> itemUsageCounts({bool includeDrafts = true}) {
+  static Map<String, int> countItemPlans(
+    Map<String, LabPlan> piani, {
+    bool includeDrafts = true,
+  }) {
     final counts = <String, int>{};
-    for (final p in getPiani().values) {
+    for (final p in piani.values) {
       if (!includeDrafts && p.bozza) continue;
-      final usedInPlan = {for (final m in p.materiali) m.item};
+      final usedInPlan = {
+        for (final m in p.materiali)
+          if (m.item.trim().isNotEmpty) m.item,
+      };
       for (final id in usedInPlan) {
         counts[id] = (counts[id] ?? 0) + 1;
       }
     }
     return counts;
   }
+
+  Map<String, int> itemUsageCounts({bool includeDrafts = true}) =>
+      countItemPlans(getPiani(), includeDrafts: includeDrafts);
 
   int planCountForItem(String itemId, {bool includeDrafts = true}) =>
       itemUsageCounts(includeDrafts: includeDrafts)[itemId] ?? 0;
@@ -380,27 +415,15 @@ class LabService {
     return out;
   }
 
-  static dynamic _jsonQty(double v) {
-    final r = roundLabQty(v);
-    return r == r.roundToDouble() ? r.toInt() : r;
-  }
-
-  Future<LabItem> saveItem(
-    LabItem item, {
-    String by = '',
-    String? date,
-  }) async =>
-      (await saveItems([item], by: by, date: date)).single;
+  Future<LabItem> saveItem(LabItem item) async =>
+      (await saveItems([item])).single;
 
   /// Salva più dotazioni in un'unica chiamata `_editLaboratorio`, facendo
   /// merge per `id` (aggiorna le esistenti, aggiunge le nuove) ed eliminando
-  /// eventuali voci in [deleteIds]. Quando cambia la giacenza di una voce
-  /// esistente registra automaticamente un movimento "rettifica".
+  /// eventuali voci in [deleteIds].
   Future<List<LabItem>> saveItems(
     List<LabItem> items, {
     Iterable<String> deleteIds = const [],
-    String by = '',
-    String? date,
   }) async {
     final toDelete = {
       for (final id in deleteIds)
@@ -434,17 +457,11 @@ class LabService {
         for (final r in doc['items'] as List? ?? const [])
           if (r is Map) Map<String, dynamic>.from(r),
       ];
-      final movimenti = [
-        for (final r in doc['movimenti'] as List? ?? const [])
-          if (r is Map) Map<String, dynamic>.from(r),
-      ];
       final beforeLen = existing.length;
       if (toDelete.isNotEmpty) {
         existing.removeWhere((e) => toDelete.contains(e['id']));
       }
       var changed = existing.length != beforeLen;
-      var movAdded = false;
-      final movDate = date ?? _today();
 
       for (final next in normalized) {
         final idx = existing.indexWhere((e) => e['id'] == next.id);
@@ -456,21 +473,6 @@ class LabService {
               json[e.key] = e.value;
             }
           }
-          final oldGiac = (prev['giacenza'] as num?)?.toDouble() ?? 0;
-          final diff = roundLabQty(next.giacenza - oldGiac);
-          if (diff.abs() > 1e-6) {
-            movimenti.add(
-              LabMovement(
-                id: newUuid(),
-                data: movDate,
-                item: next.id,
-                qta: diff,
-                causale: LabMovement.rettifica,
-                by: by,
-              ).toJson(),
-            );
-            movAdded = true;
-          }
           existing[idx] = json;
         } else {
           existing.add(json);
@@ -479,164 +481,9 @@ class LabService {
       }
       if (!changed) return false;
       doc['items'] = existing;
-      if (movAdded) doc['movimenti'] = movimenti;
       return true;
     });
     return normalized;
-  }
-
-  /// Registra un singolo movimento aggiornando giacenza e `movimenti`
-  /// in un'unica chiamata `_editLaboratorio`.
-  Future<LabMovement> recordMovement({
-    required String itemId,
-    required double qta,
-    required String causale,
-    String? corsoId,
-    String note = '',
-    String by = '',
-    String? date,
-  }) async {
-    final created = await recordMovements(
-      [
-        (
-          itemId: itemId,
-          qta: qta,
-          causale: causale,
-          corsoId: corsoId,
-          note: note,
-        ),
-      ],
-      by: by,
-      date: date,
-    );
-    return created.single;
-  }
-
-  /// Registra più movimenti aggiornando giacenze e `movimenti`
-  /// in un'unica chiamata `_editLaboratorio`.
-  Future<List<LabMovement>> recordMovements(
-    List<({
-      String itemId,
-      double qta,
-      String causale,
-      String? corsoId,
-      String note,
-    })> entries, {
-    String by = '',
-    String? date,
-  }) async {
-    final validEntries = [
-      for (final e in entries)
-        if (roundLabQty(e.qta).abs() > 1e-6) e,
-    ];
-    if (validEntries.isEmpty) return const [];
-
-    final created = <LabMovement>[];
-    await _editLaboratorio((doc) {
-      created.clear();
-      final items = [
-        for (final r in doc['items'] as List? ?? const [])
-          if (r is Map) Map<String, dynamic>.from(r),
-      ];
-      final movimenti = [
-        for (final r in doc['movimenti'] as List? ?? const [])
-          if (r is Map) Map<String, dynamic>.from(r),
-      ];
-      final movDate = date ?? _today();
-
-      for (final e in validEntries) {
-        final delta = roundLabQty(e.qta);
-        final idx = items.indexWhere((it) => it['id'] == e.itemId);
-        if (idx < 0) {
-          throw StateError('Articolo non trovato (${e.itemId}).');
-        }
-        final oldGiac = (items[idx]['giacenza'] as num?)?.toDouble() ?? 0;
-        final newGiac = roundLabQty(oldGiac + delta);
-        if (newGiac < 0) {
-          final nome = items[idx]['nome'] as String? ?? e.itemId;
-          throw StateError('Giacenza insufficiente per "$nome".');
-        }
-        items[idx]['giacenza'] = _jsonQty(newGiac);
-        final mov = LabMovement(
-          id: newUuid(),
-          data: movDate,
-          item: e.itemId,
-          qta: delta,
-          causale: e.causale,
-          corso: e.corsoId,
-          note: e.note.trim(),
-          by: by,
-        );
-        movimenti.add(mov.toJson());
-        created.add(mov);
-      }
-      if (created.isEmpty) return false;
-      doc['items'] = items;
-      doc['movimenti'] = movimenti;
-      return true;
-    });
-    return created;
-  }
-
-  /// Scarica dalla giacenza i soli consumabili del fabbisogno [need]
-  /// registrando movimenti "consumo corso" con `corso` = `need.course.id`
-  /// in un'unica chiamata `_editLaboratorio`.
-  Future<List<LabMovement>> unloadCourseConsumables(
-    LabCourseNeed need, {
-    String by = '',
-    String note = '',
-    String? date,
-  }) async {
-    final consumables = [
-      for (final r in need.items)
-        if (r.item.categoria.isConsumable &&
-            !r.missingFromCatalog &&
-            r.fabbisogno > 0)
-          r,
-    ];
-    if (consumables.isEmpty) return const [];
-
-    final created = <LabMovement>[];
-    await _editLaboratorio((doc) {
-      created.clear();
-      final items = [
-        for (final r in doc['items'] as List? ?? const [])
-          if (r is Map) Map<String, dynamic>.from(r),
-      ];
-      final movimenti = [
-        for (final r in doc['movimenti'] as List? ?? const [])
-          if (r is Map) Map<String, dynamic>.from(r),
-      ];
-      final movDate = date ?? _today();
-
-      for (final r in consumables) {
-        final idx = items.indexWhere((it) => it['id'] == r.item.id);
-        if (idx < 0) continue;
-        final avail = (items[idx]['giacenza'] as num?)?.toDouble() ?? 0;
-        if (avail <= 0) continue;
-        final delta = roundLabQty(math.min(r.fabbisogno, avail));
-        if (delta <= 0) continue;
-        final nextGiac = roundLabQty(math.max(0.0, avail - delta));
-        items[idx]['giacenza'] = _jsonQty(nextGiac);
-        final mov = LabMovement(
-          id: newUuid(),
-          data: movDate,
-          item: r.item.id,
-          qta: -delta,
-          causale: LabMovement.consumoCorso,
-          corso: need.course.id,
-          note: note.trim(),
-          by: by,
-        );
-        movimenti.add(mov.toJson());
-        created.add(mov);
-      }
-      if (created.isEmpty) return false;
-      doc['items'] = items;
-      doc['movimenti'] = movimenti;
-      return true;
-    });
-    return created;
   }
 
   Future<void> deleteItem(String itemId) async {
@@ -847,6 +694,24 @@ class LabService {
     return 'DMC-SMAM-$courseCode-$subCode-$taskPart-$revPart';
   }
 
+  static ({LabItem item, bool missing}) _resolveCatalogItem(
+    String id,
+    Map<String, LabItem> itemsMap,
+    Map<String, ({LabItem item, bool missing})> cache,
+  ) =>
+      cache.putIfAbsent(id, () {
+        final found = itemsMap[id];
+        if (found != null) return (item: found, missing: false);
+        return (
+          item: LabItem(
+            id: id,
+            nome: 'Articolo non in catalogo ($id)',
+            categoria: LabCategory.attrezzo,
+          ),
+          missing: true,
+        );
+      });
+
   /// Calcolo puro e testabile del fabbisogno di laboratorio di un corso.
   static LabCourseNeed computeCourseNeed({
     required Course course,
@@ -869,20 +734,8 @@ class LabService {
     int? minSt;
     int? maxSt;
 
-    ({LabItem item, bool missing}) resolveItem(String id) {
-      return catalogCache.putIfAbsent(id, () {
-        final found = itemsMap[id];
-        if (found != null) return (item: found, missing: false);
-        return (
-          item: LabItem(
-            id: id,
-            nome: 'Articolo non in catalogo ($id)',
-            categoria: LabCategory.attrezzo,
-          ),
-          missing: true,
-        );
-      });
-    }
+    ({LabItem item, bool missing}) resolveItem(String id) =>
+        _resolveCatalogItem(id, itemsMap, catalogCache);
 
     for (final m in courseType?.modules ?? const <ModuleInfo>[]) {
       for (final s in m.submodules) {
@@ -1012,6 +865,153 @@ class LabService {
       items: getItems(),
       piani: getPiani(),
       includeDrafts: includeDrafts,
+    );
+  }
+
+  /// Calcolo puro e testabile dei dati di sintesi (consistenze, copertura corsi
+  /// attivi/programmati, carenze aggregate e articoli più usati nei piani).
+  static LabSummary computeSummary({
+    required List<LabItem> items,
+    required Map<String, LabPlan> piani,
+    required List<Course> courses,
+    required CourseTypeInfo? Function(Course course) courseTypeFor,
+    bool includeDrafts = true,
+    int topLimit = 10,
+  }) {
+    // 1) Consistenza per categoria
+    final catCounts = {for (final c in LabCategory.values) c: 0};
+    final catInStock = {for (final c in LabCategory.values) c: 0};
+    for (final it in items) {
+      catCounts[it.categoria] = catCounts[it.categoria]! + 1;
+      if (it.giacenza > 0) catInStock[it.categoria] = catInStock[it.categoria]! + 1;
+    }
+    final categories = [
+      for (final c in LabCategory.values)
+        LabCategoryStock(
+          category: c,
+          itemCount: catCounts[c]!,
+          inStock: catInStock[c]!,
+        ),
+    ];
+
+    // 2) Copertura dei corsi attivi o programmati (riusa computeCourseNeed)
+    final openCourses = [
+      for (final c in courses)
+        if (c.courseStatus == CourseStatus.active ||
+            c.courseStatus == CourseStatus.planning)
+          c,
+    ];
+    final coverages = <LabCourseCoverage>[];
+    final shortageTotals = <String, double>{};
+    final shortageCourses = <String, int>{};
+    final shortageItems = <String, ({LabItem item, bool missing})>{};
+
+    for (final c in openCourses) {
+      final need = computeCourseNeed(
+        course: c,
+        courseType: courseTypeFor(c),
+        items: items,
+        piani: piani,
+        includeDrafts: includeDrafts,
+      );
+      final totalItems = need.items.length;
+      final missingItems = need.missingItemsCount;
+      final coveredItems = totalItems - missingItems;
+      coverages.add(LabCourseCoverage(
+        need: need,
+        totalItems: totalItems,
+        coveredItems: coveredItems,
+        missingItems: missingItems,
+      ));
+
+      // 3) Aggregazione carenze sui corsi attivi e programmati
+      for (final r in need.items) {
+        if (!r.isMissing) continue;
+        final id = r.item.id;
+        shortageTotals[id] = roundLabQty((shortageTotals[id] ?? 0) + r.mancanza);
+        shortageCourses[id] = (shortageCourses[id] ?? 0) + 1;
+        shortageItems[id] = (item: r.item, missing: r.missingFromCatalog);
+      }
+    }
+
+    coverages.sort((a, b) {
+      final aActive = a.course.courseStatus == CourseStatus.active ? 0 : 1;
+      final bActive = b.course.courseStatus == CourseStatus.active ? 0 : 1;
+      if (aActive != bActive) return aActive.compareTo(bActive);
+      final aCov = a.coverageRatio ?? 2.0;
+      final bCov = b.coverageRatio ?? 2.0;
+      final cCov = aCov.compareTo(bCov);
+      if (cCov != 0) return cCov;
+      if (a.missingItems != b.missingItems) {
+        return b.missingItems.compareTo(a.missingItems);
+      }
+      return a.course.title.toLowerCase().compareTo(b.course.title.toLowerCase());
+    });
+
+    final shortages = [
+      for (final e in shortageTotals.entries)
+        LabShortageSummary(
+          item: shortageItems[e.key]!.item,
+          totalMissing: e.value,
+          courseCount: shortageCourses[e.key]!,
+          missingFromCatalog: shortageItems[e.key]!.missing,
+        ),
+    ]..sort((a, b) {
+        final cmp = b.totalMissing.compareTo(a.totalMissing);
+        if (cmp != 0) return cmp;
+        final cc = b.courseCount.compareTo(a.courseCount);
+        if (cc != 0) return cc;
+        return a.item.nome.toLowerCase().compareTo(b.item.nome.toLowerCase());
+      });
+
+    // 4) Articoli più usati nei piani
+    final itemsMap = {for (final i in items) i.id: i};
+    final cache = <String, ({LabItem item, bool missing})>{};
+    final planCounts = countItemPlans(piani, includeDrafts: includeDrafts);
+    final mostUsed = [
+      for (final e in planCounts.entries)
+        () {
+          final resolved = _resolveCatalogItem(e.key, itemsMap, cache);
+          return LabMostUsedItem(
+            item: resolved.item,
+            planCount: e.value,
+            missingFromCatalog: resolved.missing,
+          );
+        }(),
+    ]..sort((a, b) {
+        final cmp = b.planCount.compareTo(a.planCount);
+        if (cmp != 0) return cmp;
+        return a.item.nome.toLowerCase().compareTo(b.item.nome.toLowerCase());
+      });
+
+    final limit = topLimit < 0 ? 0 : topLimit;
+    return LabSummary(
+      categories: categories,
+      courses: coverages,
+      topShortages: shortages.take(limit).toList(),
+      mostUsedItems: mostUsed.take(limit).toList(),
+    );
+  }
+
+  LabSummary summary({
+    required List<Course> courses,
+    CourseTypeInfo? Function(Course course)? courseTypeFor,
+    bool includeDrafts = true,
+    int topLimit = 10,
+  }) {
+    final ref = ReferenceService();
+    return computeSummary(
+      items: getItems(),
+      piani: getPiani(),
+      courses: courses,
+      courseTypeFor: courseTypeFor ??
+          (c) => ref.getEffectiveCourseType(
+                c.courseTypeId,
+                c.extensionTypeId,
+                c.mamlCombinationId,
+              ),
+      includeDrafts: includeDrafts,
+      topLimit: topLimit,
     );
   }
 }
