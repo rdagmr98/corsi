@@ -104,6 +104,34 @@ void main() {
     expect(LabService.computeStations(5, -2), 5);
   });
 
+  test('classe oltre 15: gruppi alternati sulle stesse postazioni', () {
+    const items = [
+      LabItem(id: 'riv', nome: 'Rivetti', categoria: LabCategory.consumabile, unita: 'pz', giacenza: 0),
+      LabItem(id: 'pinza', nome: 'Pinza', categoria: LabCategory.attrezzo, unita: 'pz', giacenza: 0),
+      LabItem(id: 'esd', nome: 'Braccialetto ESD', categoria: LabCategory.attrezzo, unita: 'pz', giacenza: 0),
+    ];
+    final piani = <String, LabPlan>{
+      '101': const LabPlan(perPostazione: 3, bozza: false, materiali: [
+        LabMaterial(item: 'riv', qta: 10, per: LabMaterial.perFrequentatore),
+        LabMaterial(item: 'riv', qta: 4, per: LabMaterial.perPostazione),
+        LabMaterial(item: 'pinza', qta: 1, per: LabMaterial.perPostazione),
+        LabMaterial(item: 'esd', qta: 1, per: LabMaterial.perFrequentatore),
+      ]),
+    };
+    final need = LabService.computeCourseNeed(
+      course: makeCourse(28),
+      courseType: makeCourseType(),
+      items: items,
+      piani: piani,
+    );
+    final byId = {for (final r in need.items) r.item.id: r.fabbisogno};
+    // gruppo da 15 -> 5 postazioni; 2 gruppi si alternano
+    expect(byId['pinza'], 5);
+    expect(byId['esd'], 15);
+    // consumabili: 10 x 28 frequentatori + 4 x 5 postazioni x 2 gruppi
+    expect(byId['riv'], 280 + 40);
+  });
+
   test('somma consumabili, massimo riusabili, mancanze e copertura piani', () {
     // 7 frequentatori
     final course = makeCourse(7);

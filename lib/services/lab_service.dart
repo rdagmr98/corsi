@@ -577,6 +577,10 @@ class LabService {
     return n;
   }
 
+  /// Massimo di frequentatori per istruttore nella pratica: le classi più
+  /// grandi si dividono in gruppi che si alternano sulle stesse postazioni.
+  static const maxPracticeGroup = 15;
+
   /// Arrotondamento per eccesso delle postazioni, con `perPostazione` minimo 1.
   static int computeStations(int attendeeCount, int perPostazione) {
     if (attendeeCount <= 0) return 0;
@@ -721,6 +725,10 @@ class LabService {
     bool includeDrafts = true,
   }) {
     final n = course.attendeeIds.length;
+    // Gruppi da massimo 15 che si alternano: postazioni e riusabili per un
+    // gruppo, i consumabili per tutti i gruppi.
+    final group = math.min(n, maxPracticeGroup);
+    final groups = n == 0 ? 0 : (n + maxPracticeGroup - 1) ~/ maxPracticeGroup;
     final itemsMap = {for (final i in items) i.id: i};
     final missingPlanTasks = <LabTaskRef>[];
     final usagesByItem = <String, List<LabTaskUsage>>{};
@@ -761,7 +769,7 @@ class LabService {
           final effectivePerPost = plan.perPostazione < 1 ? 1 : plan.perPostazione;
           perPostCounts[effectivePerPost] =
               (perPostCounts[effectivePerPost] ?? 0) + 1;
-          final stations = computeStations(n, effectivePerPost);
+          final stations = computeStations(group, effectivePerPost);
           minSt = minSt == null ? stations : math.min(minSt, stations);
           maxSt = maxSt == null ? stations : math.max(maxSt, stations);
 
@@ -769,7 +777,10 @@ class LabService {
           final taskTotals = <String, double>{};
           final taskSampleMat = <String, LabMaterial>{};
           for (final mat in plan.materiali) {
-            final mult = mat.isPerFrequentatore ? n : stations;
+            final consumable = resolveItem(mat.item).item.categoria.isConsumable;
+            final mult = mat.isPerFrequentatore
+                ? (consumable ? n : group)
+                : (consumable ? stations * groups : stations);
             final qty = mat.qta * mult;
             taskTotals[mat.item] = (taskTotals[mat.item] ?? 0) + qty;
             taskSampleMat.putIfAbsent(mat.item, () => mat);
@@ -808,7 +819,7 @@ class LabService {
         typicalPerPost = e.key;
       }
     }
-    final typicalStations = computeStations(n, typicalPerPost);
+    final typicalStations = computeStations(group, typicalPerPost);
 
     final resultItems = <LabItemNeed>[
       for (final e in needByItem.entries)
