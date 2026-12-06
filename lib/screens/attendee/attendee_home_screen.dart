@@ -130,7 +130,12 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
     final today = DateTime(now.year, now.month, now.day);
     final dayKey = DateFormat('yyyy-MM-dd');
     final todayKey = dayKey.format(today);
-    final upcoming = lessons.where((l) => !l.date.isBefore(today)).toList();
+    // Le «Ora di recupero» del planner (slot 0) sono del corso, non di una
+    // persona: le vede solo chi ha ore da recuperare.
+    final upcoming = lessons
+        .where((l) => !l.date.isBefore(today))
+        .where((l) => l.type != 'recupero' || toRecover > 0)
+        .toList();
     final describer = LessonDescriber(
       upcoming,
       index: _material,

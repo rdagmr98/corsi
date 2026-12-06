@@ -10,6 +10,7 @@ import '../../widgets/change_password_dialog.dart';
 import '../../widgets/notification_panel_widget.dart';
 import '../../widgets/push_banner.dart';
 import 'attendee_home_screen.dart';
+import '../../widgets/account_switch_button.dart';
 
 class AttendeeShell extends ConsumerStatefulWidget {
   const AttendeeShell({super.key});
@@ -145,6 +146,7 @@ class _AttendeeShellState extends ConsumerState<AttendeeShell> {
               child: const Icon(Icons.notifications_outlined, color: kText),
             ),
           ),
+          const AccountSwitchButton(),
           PopupMenuButton<String>(
             tooltip: 'Menu account',
             icon: const Icon(Icons.account_circle_outlined, color: kText),

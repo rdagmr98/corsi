@@ -70,7 +70,9 @@ class AuthProvider extends ChangeNotifier {
       _loading = false;
       notifyListeners();
       // ponytail: solo l'id utente nel browser, mai la password
-      (await SharedPreferences.getInstance()).setString(_uidKey, user.id);
+      final prefs = await SharedPreferences.getInstance();
+      prefs.setString(_uidKey, user.id);
+      _remember(prefs, user.id);
       _setupNotifications(user.id).ignore();
       return true;
     } catch (e) {
@@ -82,6 +84,40 @@ class AuthProvider extends ChangeNotifier {
   }
 
   static const _uidKey = 'corsi_uid';
+  static const _accountsKey = 'corsi_accounts';
+
+  /// Account entrati su questo dispositivo (solo id): si passa dall'uno
+  /// all'altro senza password, come in AVES Tecnici. «Esci» toglie il proprio.
+  List<String> _saved = const [];
+
+  void _remember(SharedPreferences prefs, String uid) {
+    _saved = {...?prefs.getStringList(_accountsKey), uid}.toList();
+    prefs.setStringList(_accountsKey, _saved);
+  }
+
+  List<AppUser> get otherAccounts => [
+        for (final raw in _db.users)
+          if (raw['id'] != _user?.id &&
+              _saved.contains(raw['id']) &&
+              raw['is_active'] != false)
+            AppUser.fromJson(raw),
+      ];
+
+  /// Passa a un altro account già entrato su questo dispositivo.
+  Future<AppUser?> switchAccount(String uid) async {
+    final raw = _db.users
+        .where((u) => u['id'] == uid && u['is_active'] != false)
+        .firstOrNull;
+    if (raw == null) return null;
+    _user = AppUser.fromJson(raw);
+    _unreadCount = _db.notifications
+        .where((n) => n['user_id'] == uid && n['is_read'] != true)
+        .length;
+    (await SharedPreferences.getInstance()).setString(_uidKey, uid);
+    notifyListeners();
+    _setupNotifications(uid).ignore();
+    return _user;
+  }
 
   /// Ripristina la sessione salvata (id utente) dopo un reload della pagina.
   Future<bool> restore() async {
@@ -101,6 +137,7 @@ class AuthProvider extends ChangeNotifier {
       return false;
     }
     _user = AppUser.fromJson(raw);
+    _remember(prefs, uid);
     _unreadCount = _db.notifications
         .where((n) => n['user_id'] == uid && n['is_read'] != true)
         .length;
@@ -132,8 +169,15 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> signOut() async {
-    (await SharedPreferences.getInstance()).remove(_uidKey);
+  /// [keepAccount]: «Aggiungi account», la sessione si chiude ma l'account
+  /// resta tra quelli del cambio account.
+  Future<void> signOut({bool keepAccount = false}) async {
+    final prefs = await SharedPreferences.getInstance();
+    prefs.remove(_uidKey);
+    if (!keepAccount && _user != null) {
+      _saved = [..._saved]..remove(_user!.id);
+      prefs.setStringList(_accountsKey, _saved);
+    }
     _user = null;
     _unreadCount = 0;
     _dbInitialized = false;

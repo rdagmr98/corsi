@@ -11,6 +11,7 @@ import '../../widgets/maml_viewer.dart';
 import '../../widgets/notification_panel_widget.dart';
 import '../../widgets/push_banner.dart';
 import 'home_screen.dart';
+import '../../widgets/account_switch_button.dart';
 
 class InstructorShell extends ConsumerStatefulWidget {
   const InstructorShell({super.key});
@@ -68,6 +69,7 @@ class _InstructorShellState extends ConsumerState<InstructorShell> {
               child: const Icon(Icons.notifications_outlined, color: kText),
             ),
           ),
+          const AccountSwitchButton(),
           PopupMenuButton<String>(
             tooltip: 'Menu account',
             icon: const Icon(Icons.account_circle_outlined, color: kText),

@@ -23,6 +23,7 @@ import '../../services/grade_service.dart';
 import '../../services/maml_scan_service.dart';
 import '../../utils/file_download.dart';
 import '../../utils/snackbar.dart';
+import '../../widgets/account_switch_button.dart';
 
 class MasterShell extends ConsumerStatefulWidget {
   const MasterShell({super.key});
@@ -202,6 +203,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                         ),
                     ],
                   ),
+                  const AccountSwitchButton(),
                   PopupMenuButton<String>(
                     color: kSurface,
                     tooltip: 'Account e backup',

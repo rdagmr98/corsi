@@ -14,6 +14,7 @@ import 'lessons_log_tab.dart';
 import '../shared/kpi_course_tab.dart';
 import '../shared/lab_tab.dart';
 import '../shared/material_tab.dart';
+import '../../widgets/account_switch_button.dart';
 
 class DirectorShell extends ConsumerStatefulWidget {
   const DirectorShell({super.key});
@@ -103,6 +104,7 @@ class _DirectorShellState extends ConsumerState<DirectorShell> {
                       builder: (_) => const ChangePasswordDialog(),
                     ),
                   ),
+                  const AccountSwitchButton(),
                   IconButton(
                     icon: const Icon(Icons.logout, color: kTextDim),
                     tooltip: 'Esci',
