@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-04 (sessione 70)
+## STATO SESSIONE — aggiornato 2026-12-06 (sessione 71)
+
+### Sessione 71 (2026-12-06) — currency home istruttore, promemoria nel weekend
+- Home istruttore: GO/NO GO a destra, box con «8 h / 6», «Fino al gg/mm/aa» (`lastDayWith` in `currency_loss_service.dart`, deroga OJT con `GradeService.ojtAnchor`) al posto di «Minimo», DAAA su una riga (`12a6b17`). Vault [[AVES Corsi/Corsi currency istruttore home 2026-12-06]].
+- Promemoria: catena `promemoria.yml` sempre viva anche nel weekend (`6003db6`), il cron della domenica non arrivava per le 17:55.
+
+## STATO SESSIONE — sessione 70 (2026-12-04)
 
 ### Sessione 70 (2026-12-04) — Materiale per moduli, fix «Invalid PDF structure»
 - «Invalid PDF structure» da desktop: era il service worker cache-first di Flutter che teneva la build vecchia (PDF cifrati letti senza chiave). Build ora con `--pwa-strategy=none` (CI, comando sopra, Regole vault): l'utente ricarica una volta con Ctrl+Shift+R, poi basta il ricaricamento normale.
