@@ -456,7 +456,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Richiesta di reset password in sospeso'), findsOneWidget);
-        expect(find.text('NO-GO'), findsWidgets);
+        expect(find.text('NO GO'), findsWidgets);
 
         await tester.tap(find.byTooltip('Chiudi'));
         await tester.pump();

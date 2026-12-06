@@ -102,10 +102,9 @@ bool matchesUserStatus(
       UserStatusFilter.active => u.isActive,
       UserStatusFilter.inactive => !u.isActive,
       UserStatusFilter.resetRequested => u.passwordResetRequested,
-      UserStatusFilter.noGo =>
-        u.userRole == UserRole.instructor &&
-            u.isActive &&
-            goByUser[u.id]?.isGo == false,
+      UserStatusFilter.noGo => u.userRole == UserRole.instructor &&
+          u.isActive &&
+          goByUser[u.id]?.isGo == false,
     };
 
 /// Filtra e ordina gli utenti: richieste di reset in cima, poi ordine
@@ -208,6 +207,60 @@ class UserRolePill extends StatelessWidget {
           fontSize: compact ? 10 : 11,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    );
+  }
+}
+
+/// GO / NO GO pieno nei colori di Stati di servizio. Con [detail] diventa il
+/// riquadro della testata (ore insegnamento · aggiornamento sotto lo stato).
+class UserGoBadge extends StatelessWidget {
+  const UserGoBadge({super.key, required this.go, this.detail});
+
+  final bool go;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      go ? 'GO' : 'NO GO',
+      softWrap: false,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: detail == null ? 10.5 : 22,
+        fontWeight: FontWeight.w900,
+        letterSpacing: 0.3,
+        height: 1.0,
+      ),
+    );
+    if (detail == null) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: go ? kGo : kNoGo,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: label,
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: go ? kGoBg : kNoGoBg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: go ? kGo : kNoGo, width: 1.5),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          label,
+          const SizedBox(height: 4),
+          Text(
+            detail!,
+            softWrap: false,
+            style: const TextStyle(color: kText, fontSize: 11.5),
+          ),
+        ],
       ),
     );
   }
@@ -525,7 +578,9 @@ class UserCompactTile extends StatelessWidget {
     final roleColor = roleColorOf(user.userRole);
     final avatarColor = user.isActive ? roleColor : kTextDim;
     final subtitleParts = <String>[
-      if (user.username != null && user.username!.isNotEmpty) '@${user.username}',
+      shortRoleLabel(user.userRole),
+      if (user.username != null && user.username!.isNotEmpty)
+        '@${user.username}',
       if (courses.isNotEmpty) courses.join(', '),
       if (courses.isEmpty &&
           user.mamlNumber != null &&
@@ -597,8 +652,6 @@ class UserCompactTile extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        UserRolePill(role: user.userRole, compact: true),
                       ],
                     ),
                     if (subtitleParts.isNotEmpty) ...[
@@ -626,30 +679,9 @@ class UserCompactTile extends StatelessWidget {
                   message: 'Account disattivato',
                   child: Icon(Icons.block, color: kError, size: 16),
                 )
-              else if (user.userRole == UserRole.instructor && goSummary != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (goSummary!.isGo ? kAccent : kError)
-                        .withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: (goSummary!.isGo ? kAccent : kError)
-                          .withValues(alpha: 0.55),
-                    ),
-                  ),
-                  child: Text(
-                    goSummary!.isGo ? 'GO' : 'NO-GO',
-                    style: TextStyle(
-                      color: goSummary!.isGo ? kAccent : kError,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
+              else if (user.userRole == UserRole.instructor &&
+                  goSummary != null)
+                UserGoBadge(go: goSummary!.isGo),
               const SizedBox(width: 2),
               Icon(
                 Icons.chevron_right,
@@ -900,7 +932,8 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
         builder: (context, box) {
           final splitBody =
               u.userRole == UserRole.instructor && box.maxWidth >= 900;
-          final anagraficaWidth = splitBody ? (box.maxWidth - 40) * 5 / 11 : box.maxWidth - 28;
+          final anagraficaWidth =
+              splitBody ? (box.maxWidth - 40) * 5 / 11 : box.maxWidth - 28;
           return SingleChildScrollView(
             controller: _scrollCtrl,
             padding: const EdgeInsets.all(14),
@@ -1089,58 +1122,10 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                           subParts.join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: kTextDim, fontSize: 12.5),
+                          style:
+                              const TextStyle(color: kTextDim, fontSize: 12.5),
                         ),
                       ],
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          UserRolePill(role: u.userRole),
-                          UserStatusBadge(
-                            label: u.isActive ? 'Attivo' : 'Disattivato',
-                            color: u.isActive ? kAccent : kError,
-                            icon: u.isActive
-                                ? Icons.check_circle_outline
-                                : Icons.block,
-                          ),
-                          if (u.userRole == UserRole.instructor && go != null) ...[
-                            UserStatusBadge(
-                              label: go.isGo ? 'GO' : 'NO-GO',
-                              color: go.isGo ? kAccent : kError,
-                              icon: go.isGo
-                                  ? Icons.verified_outlined
-                                  : Icons.warning_amber_rounded,
-                            ),
-                            if (u.goOverride)
-                              UserStatusBadge(
-                                label: AppUser.ojtKindLabel(u.ojtKind) ??
-                                    'Affiancamento',
-                                color: kWarning,
-                                icon: Icons.supervisor_account_outlined,
-                              ),
-                            if (!go.mtoeAcked && go.amendmentNumber != null)
-                              UserStatusBadge(
-                                label: 'Emend. ${go.amendmentNumber} MTOE',
-                                color: kMtoePurple,
-                                icon: Icons.menu_book_outlined,
-                              ),
-                            if (go.isGo && !go.goDaa && u.daaExpiry != null)
-                              const UserStatusBadge(
-                                label: 'DAAA M10 scaduto',
-                                color: kWarning,
-                                icon: Icons.event_busy_outlined,
-                              ),
-                          ],
-                          if (u.mustChangePassword)
-                            const UserStatusBadge(
-                              label: 'Cambio password al prossimo accesso',
-                              color: kWarning,
-                              icon: Icons.key_outlined,
-                            ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
@@ -1150,6 +1135,90 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                     tooltip: 'Chiudi',
                     onPressed: widget.onClose,
                     icon: const Icon(Icons.close, color: kTextDim),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${u.userRole.label} · ${u.isActive ? 'attivo' : 'disattivato'}',
+                        style: TextStyle(
+                          color: u.isActive ? roleColor : kError,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      for (final (icon, text, color) in [
+                        if (u.userRole == UserRole.instructor &&
+                            go != null) ...[
+                          if (!go.mtoeAcked && go.amendmentNumber != null)
+                            (
+                              Icons.menu_book_outlined,
+                              'Emendamento ${go.amendmentNumber} MTOE da visionare',
+                              kMtoePurple,
+                            ),
+                          if (go.isGo && !go.goDaa && u.daaExpiry != null)
+                            (
+                              Icons.event_busy_outlined,
+                              'DAAA scaduto: niente Modulo 10',
+                              kWarning,
+                            ),
+                          if (u.goOverride)
+                            (
+                              Icons.supervisor_account_outlined,
+                              AppUser.ojtKindLabel(u.ojtKind) ??
+                                  'Affiancamento',
+                              kWarning,
+                            ),
+                        ],
+                        if (u.mustChangePassword)
+                          (
+                            Icons.key_outlined,
+                            'Cambio password al prossimo accesso',
+                            kTextDim,
+                          ),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Row(
+                            children: [
+                              Icon(icon, size: 15, color: color),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  text,
+                                  style: TextStyle(
+                                    color: color,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (u.userRole == UserRole.instructor && go != null) ...[
+                  const SizedBox(width: 10),
+                  // Su 390 px nel dialog si riduce invece di sforare.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: UserGoBadge(
+                          go: go.isGo,
+                          detail:
+                              '${_fmtHours(go.teachH)} h · ${_fmtHours(go.profH)} h',
+                        )),
                   ),
                 ],
               ],
@@ -1171,11 +1240,11 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                   label: Text(_editing ? 'Chiudi modifica' : 'Modifica'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _editing ? kText : kPrimary,
-                    backgroundColor: _editing
-                        ? kPrimary.withValues(alpha: 0.16)
-                        : null,
+                    backgroundColor:
+                        _editing ? kPrimary.withValues(alpha: 0.16) : null,
                     side: BorderSide(
-                      color: _editing ? kPrimary : kPrimary.withValues(alpha: 0.6),
+                      color:
+                          _editing ? kPrimary : kPrimary.withValues(alpha: 0.6),
                     ),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -1210,7 +1279,8 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                 if (u.userRole == UserRole.instructor)
                   OutlinedButton.icon(
                     onPressed: _focusAmcSection,
-                    icon: const Icon(Icons.workspace_premium_outlined, size: 16),
+                    icon:
+                        const Icon(Icons.workspace_premium_outlined, size: 16),
                     label: const Text('Qualifiche AMC'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: kText,
@@ -1232,7 +1302,8 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                           ? 'Disattiva accesso mantenendo lo storico'
                           : 'Riattiva accesso per questo utente',
                   child: OutlinedButton.icon(
-                    onPressed: widget.isCurrentUser ? null : widget.onToggleActive,
+                    onPressed:
+                        widget.isCurrentUser ? null : widget.onToggleActive,
                     icon: Icon(
                       u.isActive
                           ? Icons.person_off_outlined
@@ -1478,12 +1549,17 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
         ? 'Non impostata'
         : '${df.format(u.daaExpiry!)}${go.goDaa ? '' : ' (scaduta)'}';
 
+    // Toni di Stati di servizio: sfondo scuro e bordo acceso, valore bianco.
     Widget metric(String title, String value, Color accent) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
-            color: accent.withValues(alpha: 0.1),
+            color: accent == kGo
+                ? kGoBg
+                : accent == kWarn
+                    ? kWarnBg
+                    : kNoGoBg,
             borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: accent.withValues(alpha: 0.4)),
+            border: Border.all(color: accent, width: 1.5),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1500,10 +1576,10 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                 value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: accent,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],
@@ -1511,11 +1587,11 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
         );
 
     final cards = [
-      metric('Stato operativo', go.isGo ? 'GO' : 'NO-GO', go.isGo ? kAccent : kError),
-      metric('Lezioni (365 gg)', teachLabel, go.goT ? kAccent : kError),
-      metric('Aggiorn. (2 anni)', profLabel, go.goP ? kAccent : kError),
+      // Lo stato GO/NO GO è già nel riquadro della testata.
+      metric('Lezioni (365 gg)', teachLabel, go.goT ? kGo : kNoGo),
+      metric('Aggiorn. (2 anni)', profLabel, go.goP ? kGo : kNoGo),
       if (u.daaExpiry != null)
-        metric('DAAA (M10)', daaLabel, go.goDaa ? kAccent : kWarning),
+        metric('DAAA (M10)', daaLabel, go.goDaa ? kGo : kWarn),
     ];
 
     return Column(
@@ -1660,7 +1736,9 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
           suffixIcon: IconButton(
             tooltip: _obscurePassword ? 'Mostra' : 'Nascondi',
             icon: Icon(
-              _obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+              _obscurePassword
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
               size: 18,
               color: kTextDim,
             ),
@@ -1766,11 +1844,6 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  UserStatusBadge(
-                    label: '${theoryList.length} T · ${practiceList.length} P',
-                    color: kAccent,
-                  ),
                   const SizedBox(width: 4),
                   Icon(
                     _amcExpanded ? Icons.expand_less : Icons.expand_more,
@@ -1833,7 +1906,8 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                           ),
                         ),
                         ElevatedButton.icon(
-                          onPressed: _savingQuals ? null : _submitQualifications,
+                          onPressed:
+                              _savingQuals ? null : _submitQualifications,
                           icon: _savingQuals
                               ? const SizedBox(
                                   width: 14,
@@ -1888,29 +1962,17 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final q in entry.value)
-                        FilterChip(
-                          label: Text(
-                            q.label,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: _selQuals.contains(q.id)
-                                  ? Colors.white
-                                  : kTextDim,
-                            ),
-                          ),
+                      for (final q in [
+                        ...entry.value
+                      ]..sort((x, y) => x.label.compareTo(y.label)))
+                        _QualToggle(
+                          label: q.label,
                           selected: _selQuals.contains(q.id),
-                          selectedColor: kPrimary,
-                          checkmarkColor: Colors.white,
-                          backgroundColor: kSurface,
-                          visualDensity: VisualDensity.compact,
-                          onSelected: _savingQuals
+                          onTap: _savingQuals
                               ? null
-                              : (v) => setState(() {
-                                    if (v) {
+                              : () => setState(() {
+                                    if (!_selQuals.remove(q.id)) {
                                       _selQuals.add(q.id);
-                                    } else {
-                                      _selQuals.remove(q.id);
                                     }
                                   }),
                         ),
@@ -1925,7 +1987,8 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                 const SizedBox(height: 8),
                 InkWell(
                   borderRadius: BorderRadius.circular(8),
-                  onTap: () => setState(() => _showSubmodules = !_showSubmodules),
+                  onTap: () =>
+                      setState(() => _showSubmodules = !_showSubmodules),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: Row(
@@ -2021,4 +2084,55 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
           ),
         ),
       );
+}
+
+/// Qualifica AMC assegnabile: interruttore squadrato (pieno se assegnata),
+/// al posto del FilterChip a pillola.
+class _QualToggle extends StatelessWidget {
+  const _QualToggle({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? kPrimary.withValues(alpha: 0.22) : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: selected ? kPrimary : kBorder),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected) ...[
+                const Icon(Icons.check_rounded, size: 14, color: kText),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? kText : kTextDim,
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

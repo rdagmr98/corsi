@@ -26,6 +26,15 @@ const kText = Color(0xFFECEFF1);
 const kTextDim = Color(0xFF8FA3B5);
 const kBorder = Color(0xFF263850);
 
+/// Toni di stato di Stati di servizio: sfondo scuro + colore pieno acceso.
+/// Gli stessi in home istruttore/frequentatore, Stati di servizio e Utenti.
+const kGo = Color(0xFF27AE60);
+const kGoBg = Color(0xFF133322);
+const kWarn = Color(0xFFE68A1E);
+const kWarnBg = Color(0xFF3A290B);
+const kNoGo = Color(0xFFDF4040);
+const kNoGoBg = Color(0xFF3A0E12);
+
 ThemeData buildTheme() => ThemeData.dark().copyWith(
   scaffoldBackgroundColor: kBg,
   colorScheme: const ColorScheme.dark(

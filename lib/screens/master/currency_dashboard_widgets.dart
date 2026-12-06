@@ -472,9 +472,9 @@ class CurrencyStatusGridTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final instr = row.instr;
     final (Color bg, Color border, Color accent) = switch (row.bucket) {
-      0 => (const Color(0xFF3A0E12), const Color(0xFFDF4040), kError),
-      1 => (const Color(0xFF3A290B), const Color(0xFFE68A1E), kWarning),
-      2 => (const Color(0xFF133322), const Color(0xFF27AE60), kAccent),
+      0 => (kNoGoBg, kNoGo, kError),
+      1 => (kWarnBg, kWarn, kWarning),
+      2 => (kGoBg, kGo, kAccent),
       _ => (const Color(0xFF24161A), const Color(0xFF8C3B3E), kLossMuted),
     };
 

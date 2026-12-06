@@ -1,99 +1,141 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../theme.dart';
-import 'status_card.dart';
 
-/// Fascia di stato in testa alla sezione: tinta nel colore dello stato, titolo
-/// a sinistra (con il motivo sotto, se c'è) e stato grande a destra con icona
-/// piena. Si legge al primo sguardo senza diventare una pillola.
-class HomeStatusBanner extends StatelessWidget {
-  const HomeStatusBanner({
-    super.key,
+/// Tono di stato (colori di Stati di servizio): [fill] pieno per la testata,
+/// [bg] scuro per il corpo.
+enum HomeTone {
+  go(kGo, kGoBg),
+  warn(kWarn, kWarnBg),
+  noGo(kNoGo, kNoGoBg),
+  neutral(kBorder, kCard);
+
+  const HomeTone(this.fill, this.bg);
+  final Color fill;
+  final Color bg;
+}
+
+/// Una voce cliccabile del pannello (es. Insegnamento, Voti).
+class HomeStatusCell {
+  const HomeStatusCell({
     required this.title,
-    required this.label,
-    required this.color,
-    required this.icon,
-    this.note,
+    required this.value,
+    this.unit,
+    this.foot,
+    this.footAlert = false,
+    required this.tone,
+    required this.onTap,
   });
 
   final String title;
-  final String label;
-  final Color color;
-  final IconData icon;
-  final String? note;
+  final String value;
+  final String? unit;
+  final String? foot;
+  final bool footAlert;
+  final HomeTone tone;
+  final VoidCallback onTap;
+}
 
-  @override
-  Widget build(BuildContext context) {
+/// Pannello di stato unico: testata piena nel colore dello stato (titolo a
+/// sinistra, stato grande con icona a destra, motivo sotto) che unisce le voci
+/// affiancate, ognuna nel tono del proprio requisito.
+class HomeStatusPanel extends StatelessWidget {
+  const HomeStatusPanel({
+    super.key,
+    required this.title,
+    this.label,
+    this.icon,
+    required this.tone,
+    this.note,
+    required this.cells,
+  });
+
+  final String title;
+  final String? label;
+  final IconData? icon;
+  final HomeTone tone;
+  final String? note;
+  final List<HomeStatusCell> cells;
+
+  static const _onFill = Colors.white;
+
+  Widget _header() {
+    final neutral = tone == HomeTone.neutral;
+    final fg = neutral ? kText : _onFill;
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: Color.lerp(kCard, color, 0.16),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.55)),
-      ),
+      color: neutral ? kSurface : tone.fill,
+      padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           LayoutBuilder(
             builder: (context, c) => Row(
               children: [
-                // Titolo intero (al massimo il 45%); lo stato a destra si
-                // rimpicciolisce se non entra.
+                // Titolo al massimo il 45%; lo stato a destra si riduce se
+                // non entra (320 px con testo 1.35).
                 ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: c.maxWidth * 0.45),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child:
-                        Text(title, style: sectionTitleStyle, softWrap: false),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerRight,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(icon, size: 22, color: kBg),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          label,
-                          softWrap: false,
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 26,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.5,
-                            height: 1.0,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      title,
+                      softWrap: false,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),
+                const SizedBox(width: 10),
+                if (label != null)
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label!,
+                            softWrap: false,
+                            style: TextStyle(
+                              color: fg,
+                              fontSize: 27,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.5,
+                              height: 1.0,
+                            ),
+                          ),
+                          if (icon != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 30,
+                              height: 30,
+                              decoration: const BoxDecoration(
+                                color: _onFill,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(icon, size: 21, color: tone.fill),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
           if (note != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               note!,
               style: TextStyle(
-                color: color,
-                fontSize: 12,
+                color: fg,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 height: 1.25,
               ),
@@ -103,319 +145,117 @@ class HomeStatusBanner extends StatelessWidget {
       ),
     );
   }
-}
 
-/// Indicatore circolare piatto in stile strumento: traccia tenue nel colore
-/// dello stato e arco arrotondato in [color], senza bagliori né sfumature.
-class HomeRingGauge extends StatelessWidget {
-  const HomeRingGauge({
-    super.key,
-    required this.progress,
-    required this.color,
-    this.trackColor,
-    this.size = 38,
-    this.strokeWidth = 4.5,
-    this.center,
-  });
-
-  final double progress;
-  final Color color;
-  final Color? trackColor;
-  final double size;
-  final double strokeWidth;
-  final Widget? center;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: size,
-      child: CustomPaint(
-        painter: _RingPainter(
-          progress: progress.clamp(0.0, 1.0),
-          color: color,
-          trackColor: trackColor ?? color.withValues(alpha: 0.18),
-          strokeWidth: strokeWidth,
-        ),
-        child: center == null ? null : Center(child: center),
-      ),
-    );
-  }
-}
-
-class _RingPainter extends CustomPainter {
-  const _RingPainter({
-    required this.progress,
-    required this.color,
-    required this.trackColor,
-    required this.strokeWidth,
-  });
-
-  final double progress;
-  final Color color;
-  final Color trackColor;
-  final double strokeWidth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
-    if (radius <= 0) return;
-
-    final trackPaint = Paint()
-      ..color = trackColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-    canvas.drawCircle(center, radius, trackPaint);
-
-    if (progress <= 0) return;
-
-    final arcPaint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    if (progress >= 1.0) {
-      canvas.drawCircle(center, radius, arcPaint);
-    } else {
-      canvas.drawArc(
-          rect, -math.pi / 2, 2 * math.pi * progress, false, arcPaint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter oldDelegate) =>
-      oldDelegate.progress != progress ||
-      oldDelegate.color != color ||
-      oldDelegate.trackColor != trackColor ||
-      oldDelegate.strokeWidth != strokeWidth;
-}
-
-/// Card cliccabile per le coppie affiancate delle home mobile:
-/// banda colorata in testa (come Biblioteca), zona dati con anello strumento
-/// e piede incassato [kSurface] con freccia che rende immediata la cliccabilità.
-class HomeMetricTile extends StatelessWidget {
-  const HomeMetricTile({
-    super.key,
-    required this.title,
-    required this.icon,
-    required this.value,
-    this.detail,
-    required this.footer,
-    required this.accent,
-    required this.progress,
-    required this.onTap,
-    this.unit,
-    this.detailSecondary,
-    this.valueColor = kText,
-    this.footerColor = kText,
-    this.alert = false,
-    this.tint = false,
-    this.ringCenter,
-  });
-
-  final String title;
-  final IconData icon;
-  final String value;
-  final String? unit;
-  final String? detail;
-  final String? detailSecondary;
-  final String footer;
-  final Color accent;
-  final Color valueColor;
-  final Color footerColor;
-  final bool alert;
-
-  /// Sfondo leggermente tinto nel colore di stato (in regola = verde).
-  final bool tint;
-  final double progress;
-  final Widget? ringCenter;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final neutral = accent == kBorder;
-    final iconColor = neutral ? kTextDim : accent;
-    final borderColor =
-        neutral ? kBorder : accent.withValues(alpha: alert ? 0.50 : 0.28);
-    final footerBg = alert
-        ? Color.lerp(kSurface, accent, 0.10)!
-        : (!neutral && footerColor == accent
-            ? Color.lerp(kSurface, accent, 0.06)!
-            : kSurface);
-
+  Widget _cell(HomeStatusCell c) {
+    final dim = c.tone == HomeTone.neutral;
     return Material(
-      color: tint && !neutral ? Color.lerp(kCard, accent, 0.10)! : kCard,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: borderColor),
-      ),
+      color: c.tone.bg,
       child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(height: 4, color: accent),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 11, 12, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Icon(icon, size: 16, color: iconColor),
-                            const SizedBox(width: 6),
-                            // Titolo di una sola parola: si riduce su 320 px
-                            // invece di spezzarsi a metà parola.
-                            Expanded(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  title,
-                                  softWrap: false,
-                                  style: const TextStyle(
-                                    color: kText,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    alignment: Alignment.centerLeft,
-                                    child: Text(
-                                      value,
-                                      softWrap: false,
-                                      style: TextStyle(
-                                        color: valueColor,
-                                        fontSize: 24,
-                                        fontWeight: FontWeight.w800,
-                                        height: 1.05,
-                                        letterSpacing: -0.5,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  if (unit != null) ...[
-                                    const SizedBox(height: 2),
-                                    FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        unit!,
-                                        softWrap: false,
-                                        style: const TextStyle(
-                                          color: kTextDim,
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            HomeRingGauge(
-                              progress: progress,
-                              color: iconColor,
-                              trackColor: neutral ? kBorder : null,
-                              size: 38,
-                              strokeWidth: 4.5,
-                              center: ringCenter,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    if (detail != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              detail!,
-                              style: TextStyle(
-                                color:
-                                    detailSecondary != null ? kText : kTextDim,
-                                fontSize: 11.5,
-                                fontWeight: detailSecondary != null
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                height: 1.25,
-                              ),
-                            ),
-                            if (detailSecondary != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                detailSecondary!,
-                                style: const TextStyle(
-                                  color: kTextDim,
-                                  fontSize: 11,
-                                  height: 1.25,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-            const Divider(height: 1, thickness: 1, color: kBorder),
-            Container(
-              color: footerBg,
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
+        onTap: c.onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
+                  // Titolo di una sola parola: si riduce invece di spezzarsi.
                   Expanded(
-                    child: Text(
-                      footer,
-                      style: TextStyle(
-                        color: footerColor,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        c.title,
+                        softWrap: false,
+                        style: const TextStyle(
+                          color: kText,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
+                  const Icon(
                     Icons.chevron_right_rounded,
-                    size: 17,
-                    color: alert ? accent : kTextDim,
+                    size: 18,
+                    color: kTextDim,
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  c.value,
+                  softWrap: false,
+                  style: TextStyle(
+                    color: dim ? kTextDim : Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    height: 1.05,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (c.unit != null) ...[
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    c.unit!,
+                    softWrap: false,
+                    style: const TextStyle(color: kTextDim, fontSize: 11.5),
+                  ),
+                ),
+              ],
+              if (c.foot != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  c.foot!,
+                  style: TextStyle(
+                    color: c.footAlert
+                        ? const Color(0xFFFF8A80)
+                        : (dim ? kTextDim : kGo),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final edge = tone == HomeTone.neutral ? kBorder : tone.fill;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: edge, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _header(),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < cells.length; i++) ...[
+                  if (i > 0) Container(width: 1.5, color: edge),
+                  Expanded(child: _cell(cells[i])),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -549,10 +389,9 @@ class InstructorCurrencySection extends StatelessWidget {
   static String _fmt(double h) =>
       h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
 
-  Widget _tile({
+  HomeStatusCell _tile({
     required String title,
     required String period,
-    required IconData icon,
     required double hours,
     required double required,
     required bool ok,
@@ -561,100 +400,71 @@ class InstructorCurrencySection extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     final graceActive = grace && hours < required;
-    final accent = ok ? kAccent : kError;
-    final String footer;
-    final Color footerColor;
+    final String foot;
     if (!ok) {
-      footer = 'Mancano ${_fmt(required - hours)} h';
-      footerColor = kError;
+      foot = 'Mancano ${_fmt(required - hours)} h';
     } else if (graceActive) {
-      footer = validUntil == null
+      foot = validUntil == null
           ? 'Deroga OJT attiva'
           : 'Deroga al ${DateFormat('dd/MM/yy').format(validUntil)}';
-      footerColor = kAccent;
     } else if (validUntil == null) {
-      footer = 'GO manuale';
-      footerColor = kAccent;
+      foot = 'GO manuale';
     } else {
-      footer = 'Fino al ${DateFormat('dd/MM/yy').format(validUntil)}';
-      footerColor = kText;
+      foot = 'Fino al ${DateFormat('dd/MM/yy').format(validUntil)}';
     }
-
-    return HomeMetricTile(
+    return HomeStatusCell(
       title: title,
-      icon: icon,
       value: '${_fmt(hours)} h',
       unit: 'min ${_fmt(required)} h · $period',
-      footer: footer,
-      accent: accent,
-      valueColor: accent,
-      tint: ok,
-      footerColor: footerColor,
-      alert: !ok,
-      progress: required > 0 ? hours / required : 0,
-      ringCenter: Icon(
-        !ok
-            ? Icons.priority_high_rounded
-            : graceActive
-                ? Icons.verified_outlined
-                : Icons.check_rounded,
-        size: graceActive && ok ? 15 : 16,
-        color: accent,
-      ),
+      foot: foot,
+      footAlert: !ok,
+      tone: ok ? HomeTone.go : HomeTone.noGo,
       onTap: onTap,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final tone = !overallGo || statusColor == kError
+        ? HomeTone.noGo
+        : statusColor == kWarning
+            ? HomeTone.warn
+            : HomeTone.go;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HomeStatusBanner(
+        HomeStatusPanel(
           title: 'Currency',
           label: overallGo ? 'GO' : 'NO GO',
-          color: statusColor,
-          icon: !overallGo
-              ? Icons.close_rounded
-              : statusColor == kWarning
-                  ? Icons.priority_high_rounded
-                  : Icons.check_rounded,
+          tone: tone,
+          icon: switch (tone) {
+            HomeTone.noGo => Icons.close_rounded,
+            HomeTone.warn => Icons.priority_high_rounded,
+            _ => Icons.check_rounded,
+          },
           note: statusNote,
-        ),
-        const SizedBox(height: 10),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _tile(
-                  title: 'Insegnamento',
-                  period: '12 mesi',
-                  icon: Icons.school_outlined,
-                  hours: teachHours,
-                  required: teachRequired,
-                  ok: teachOk,
-                  grace: teachGrace,
-                  validUntil: teachUntil,
-                  onTap: onTapTeach,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _tile(
-                  title: 'Aggiornamento',
-                  period: '2 anni',
-                  icon: Icons.auto_stories_outlined,
-                  hours: profHours,
-                  required: profRequired,
-                  ok: profOk,
-                  grace: profGrace,
-                  validUntil: profUntil,
-                  onTap: onTapProf,
-                ),
-              ),
-            ],
-          ),
+          cells: [
+            _tile(
+              title: 'Insegnamento',
+              period: '12 mesi',
+              hours: teachHours,
+              required: teachRequired,
+              ok: teachOk,
+              grace: teachGrace,
+              validUntil: teachUntil,
+              onTap: onTapTeach,
+            ),
+            _tile(
+              title: 'Aggiornamento',
+              period: '2 anni',
+              hours: profHours,
+              required: profRequired,
+              ok: profOk,
+              grace: profGrace,
+              validUntil: profUntil,
+              onTap: onTapProf,
+            ),
+          ],
         ),
         if (daaExpiry != null) ...[
           const SizedBox(height: 10),
@@ -730,20 +540,21 @@ class AttendeeRecoveryCard extends StatelessWidget {
       if (toRecoverP > 0) '$toRecoverP h pratica',
       if (toRecoverT > 0) '$toRecoverT h teoria',
     ].join(' · ');
+    final tone = color == kError ? HomeTone.noGo : HomeTone.warn;
 
     return Material(
-      color: kCard,
+      color: tone.bg,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: color.withValues(alpha: 0.50)),
+        side: BorderSide(color: tone.fill, width: 1.5),
       ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(height: 4, color: color),
+            Container(height: 4, color: tone.fill),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               child: Column(
@@ -809,9 +620,10 @@ class AttendeeRecoveryCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: kSurface,
+                      color: Colors.black.withValues(alpha: 0.2),
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: kBorder),
+                      border:
+                          Border.all(color: tone.fill.withValues(alpha: 0.35)),
                     ),
                     child: IntrinsicHeight(
                       child: Row(
@@ -834,9 +646,12 @@ class AttendeeRecoveryCard extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(height: 1, thickness: 1, color: kBorder),
+            Divider(
+                height: 1,
+                thickness: 1,
+                color: tone.fill.withValues(alpha: 0.5)),
             Container(
-              color: Color.lerp(kSurface, color, 0.10),
+              color: Colors.black.withValues(alpha: 0.2),
               padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
@@ -915,87 +730,48 @@ class AttendeeSituationSection extends StatelessWidget {
 
     // Presenze nel piede di Avanzamento: verde se non c'è nulla da recuperare,
     // nel colore dei recuperi altrimenti. Due concetti, due nomi.
-    final String progressFooter;
-    final Color progressFooterColor;
-    if (confirmed == 0) {
-      progressFooter = 'Nessuna lezione svolta';
-      progressFooterColor = kTextDim;
-    } else {
-      progressFooter = 'Presenze $attendancePct%';
-      progressFooterColor = hasRecovery ? recoveryColor : kAccent;
-    }
+    final progressFooter =
+        confirmed == 0 ? 'Nessuna lezione svolta' : 'Presenze $attendancePct%';
 
     final gradesOk = !hasGrades || avg >= 22.5;
-    final gradesAccent = !hasGrades ? kBorder : (gradesOk ? kAccent : kError);
+    final recoveryTone =
+        recoveryColor == kError ? HomeTone.noGo : HomeTone.warn;
+    final started = confirmed > 0 || hasRecovery;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (confirmed == 0 && !hasRecovery)
-          const Text('Situazione', style: sectionTitleStyle)
-        else
-          HomeStatusBanner(
-            title: 'Situazione',
-            label: hasRecovery ? 'RECUPERI' : 'IN REGOLA',
-            color: hasRecovery ? recoveryColor : kAccent,
-            icon:
-                hasRecovery ? Icons.priority_high_rounded : Icons.check_rounded,
-          ),
-        const SizedBox(height: 10),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: HomeMetricTile(
-                  title: 'Avanzamento',
-                  icon: Icons.trending_up_rounded,
-                  value: '${(completion * 100).round()}%',
-                  unit:
-                      planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
-                  footer: progressFooter,
-                  accent: kAccent,
-                  valueColor: confirmed > 0 ? kAccent : kText,
-                  footerColor: progressFooterColor,
-                  tint: confirmed > 0 && !hasRecovery,
-                  progress: completion,
-                  ringCenter: completion >= 1.0
-                      ? const Icon(Icons.check_rounded,
-                          size: 16, color: kAccent)
-                      : null,
-                  onTap: onTapAttendance,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: HomeMetricTile(
-                  title: 'Voti',
-                  icon: Icons.emoji_events_outlined,
-                  value: hasGrades ? avg.toStringAsFixed(2) : '—',
-                  unit: 'su 30 · min 22.5',
-                  footer: hasGrades && rank > 0
-                      ? '$rank° su $totalAttendees'
-                      : (hasGrades ? 'Vedi voti' : 'Nessun voto'),
-                  accent: gradesAccent,
-                  valueColor:
-                      !hasGrades ? kTextDim : (gradesOk ? kAccent : kError),
-                  footerColor:
-                      !hasGrades ? kTextDim : (gradesOk ? kText : kError),
-                  alert: hasGrades && !gradesOk,
-                  tint: hasGrades,
-                  progress: hasGrades ? avg / 30 : 0,
-                  ringCenter: hasGrades && !gradesOk
-                      ? const Icon(
-                          Icons.priority_high_rounded,
-                          size: 16,
-                          color: kError,
-                        )
-                      : null,
-                  onTap: onTapGrades,
-                ),
-              ),
-            ],
-          ),
+        HomeStatusPanel(
+          title: 'Situazione',
+          label: !started ? null : (hasRecovery ? 'RECUPERI' : 'IN REGOLA'),
+          icon: hasRecovery ? Icons.priority_high_rounded : Icons.check_rounded,
+          tone: !started
+              ? HomeTone.neutral
+              : (hasRecovery ? recoveryTone : HomeTone.go),
+          cells: [
+            HomeStatusCell(
+              title: 'Avanzamento',
+              value: '${(completion * 100).round()}%',
+              unit: planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
+              foot: progressFooter,
+              footAlert: hasRecovery,
+              tone: confirmed > 0 ? HomeTone.go : HomeTone.neutral,
+              onTap: onTapAttendance,
+            ),
+            HomeStatusCell(
+              title: 'Voti',
+              value: hasGrades ? avg.toStringAsFixed(2) : '—',
+              unit: 'su 30 · min 22.5',
+              foot: hasGrades && rank > 0
+                  ? '$rank° su $totalAttendees'
+                  : (hasGrades ? 'Vedi voti' : 'Nessun voto'),
+              footAlert: !gradesOk,
+              tone: !hasGrades
+                  ? HomeTone.neutral
+                  : (gradesOk ? HomeTone.go : HomeTone.noGo),
+              onTap: onTapGrades,
+            ),
+          ],
         ),
         if (hasRecovery) ...[
           const SizedBox(height: 12),
