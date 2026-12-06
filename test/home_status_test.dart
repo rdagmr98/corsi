@@ -158,6 +158,7 @@ void main() {
         totalAttendees: 18,
         onTapAttendance: () => attTapped++,
         onTapGrades: () => gradesTapped++,
+        onTapRecovery: () {},
       ),
     );
 
@@ -199,8 +200,10 @@ void main() {
         avg: 0,
         rank: 0,
         totalAttendees: 15,
-        onTapAttendance: () => attTapped++,
+        onTapAttendance: () {},
         onTapGrades: () {},
+        onTapRecovery: () => attTapped++,
+        recoveryModules: const ['M7'],
       ),
     );
 
@@ -210,7 +213,7 @@ void main() {
       kWarning,
     );
     expect(find.text('Assenze da recuperare'), findsOneWidget);
-    expect(find.text('2 h pratica'), findsOneWidget);
+    expect(find.text('M7 · 2 h pratica'), findsOneWidget);
     expect(find.text('2 h'), findsOneWidget);
     expect(find.text('Nessun voto'), findsOneWidget);
 
@@ -239,6 +242,7 @@ void main() {
         totalAttendees: 18,
         onTapAttendance: () {},
         onTapGrades: () {},
+        onTapRecovery: () {},
       ),
     );
 
@@ -249,9 +253,9 @@ void main() {
     );
     expect(find.text('Assenze da recuperare'), findsOneWidget);
     expect(find.text('5 h pratica · 3 h teoria'), findsOneWidget);
+    // Con recuperi la presenza in percentuale non compare (rassicura a torto).
+    expect(find.text('Presenze 92%'), findsNothing);
     expect(find.text('8 h'), findsOneWidget);
-    expect(find.text('16 h'), findsOneWidget);
-    expect(find.text('5 h'), findsOneWidget);
     expect(find.text('20.75'), findsOneWidget);
   });
 
@@ -275,6 +279,7 @@ void main() {
         totalAttendees: 12,
         onTapAttendance: () {},
         onTapGrades: () {},
+        onTapRecovery: () {},
       ),
     );
 

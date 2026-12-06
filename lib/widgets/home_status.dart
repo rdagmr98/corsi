@@ -423,63 +423,29 @@ class InstructorCurrencySection extends StatelessWidget {
   }
 }
 
-/// Blocco dedicato ad assenze e recuperi nella home frequentatore: compare solo
-/// quando esistono ore da recuperare ([toRecover] > 0). Arancione per recuperi
-/// di sola pratica contenuti, rosso se si supera la soglia di teoria o 6+ ore.
+/// Ore da recuperare nella home frequentatore, su una riga: compare solo con
+/// [toRecover] > 0 e porta al dettaglio dei soli moduli interessati.
+/// Arancione per poca pratica, rosso se c'è teoria oltre il 10% o 6+ ore.
 class AttendeeRecoveryCard extends StatelessWidget {
   const AttendeeRecoveryCard({
     super.key,
     required this.toRecover,
     required this.toRecoverP,
     required this.toRecoverT,
-    required this.absent,
-    required this.recovered,
+    this.modules = const [],
     required this.onTap,
   });
 
   final int toRecover;
   final int toRecoverP;
   final int toRecoverT;
-  final int absent;
-  final int recovered;
+
+  /// Etichette dei moduli con ore da recuperare (es. «M15»).
+  final List<String> modules;
   final VoidCallback onTap;
 
-  /// Rosso se superata la soglia teoria o debito >= 6 h, arancione altrimenti.
   static Color colorFor({required int toRecover, required int toRecoverT}) =>
       (toRecoverT > 0 || toRecover >= 6) ? kError : kWarning;
-
-  Widget _statCell(String value, String label, Color valueColor) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  value,
-                  softWrap: false,
-                  style: TextStyle(
-                    color: valueColor,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  softWrap: false,
-                  style: const TextStyle(color: kTextDim, fontSize: 11),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -488,128 +454,28 @@ class AttendeeRecoveryCard extends StatelessWidget {
       if (toRecoverP > 0) '$toRecoverP h pratica',
       if (toRecoverT > 0) '$toRecoverT h teoria',
     ].join(' · ');
-    final tone = color == kError ? HomeTone.noGo : HomeTone.warn;
-
-    // Stessa superficie degli avvisi (NoticeCard) e piede delle card sopra.
-    return Material(
-      color: Color.lerp(kCard, tone.fill, 0.07),
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: tone.fill.withValues(alpha: 0.35)),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(height: 4, color: tone.fill),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      noticeIcon(Icons.event_busy_outlined, color),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'Assenze da recuperare',
-                              style: TextStyle(
-                                color: kText,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (breakdown.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                breakdown,
-                                style: TextStyle(
-                                  color: color,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '$toRecover h',
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          height: 1.0,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(10),
-                      border:
-                          Border.all(color: tone.fill.withValues(alpha: 0.35)),
-                    ),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          _statCell('$absent h', 'Assenze', color),
-                          const VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            color: kBorder,
-                          ),
-                          _statCell(
-                            '$recovered h',
-                            'Recuperate',
-                            recovered > 0 ? kPrimary : kTextDim,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+    return NoticeCard(
+      icon: Icons.event_busy_outlined,
+      color: color,
+      title: 'Assenze da recuperare',
+      text: [if (modules.isNotEmpty) modules.join(', '), breakdown]
+          .where((t) => t.isNotEmpty)
+          .join(' · '),
+      onTap: onTap,
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '$toRecover h',
+            style: TextStyle(
+              color: color,
+              fontSize: 22,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-            Container(
-              decoration: const BoxDecoration(
-                color: kSurface,
-                border: Border(top: BorderSide(color: kBorder)),
-              ),
-              padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Apri presenze e recuperi',
-                      style: TextStyle(
-                        color: color,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded,
-                      size: 18, color: kTextDim),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+          const Icon(Icons.chevron_right_rounded, color: kTextDim),
+        ],
       ),
     );
   }
@@ -787,12 +653,14 @@ class AttendeeSituationSection extends StatelessWidget {
     required this.toRecover,
     required this.toRecoverP,
     required this.toRecoverT,
+    this.recoveryModules = const [],
     required this.hasGrades,
     required this.avg,
     required this.rank,
     required this.totalAttendees,
     required this.onTapAttendance,
     required this.onTapGrades,
+    required this.onTapRecovery,
   });
 
   final int confirmed;
@@ -810,14 +678,12 @@ class AttendeeSituationSection extends StatelessWidget {
   final int totalAttendees;
   final VoidCallback onTapAttendance;
   final VoidCallback onTapGrades;
+  final List<String> recoveryModules;
+  final VoidCallback onTapRecovery;
 
   @override
   Widget build(BuildContext context) {
     final hasRecovery = toRecover > 0;
-    final recoveryColor = AttendeeRecoveryCard.colorFor(
-      toRecover: toRecover,
-      toRecoverT: toRecoverT,
-    );
     final attendancePct =
         confirmed > 0 ? (present * 100 / confirmed).round() : null;
     final gradesOk = !hasGrades || avg >= 22.5;
@@ -838,12 +704,13 @@ class AttendeeSituationSection extends StatelessWidget {
                       planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
                   progress: completion,
                   color: confirmed > 0 ? kGo : kBorder,
+                  // Con ore da recuperare niente percentuale di presenza: il 91%
+                  // sulle ore totali rassicura a torto chi ha sforato il 10%
+                  // di teoria di un modulo (richiesta 6/12, caso M15).
                   foot: confirmed == 0
                       ? 'Nessuna lezione'
-                      : 'Presenze $attendancePct%',
-                  footColor: confirmed == 0
-                      ? kTextDim
-                      : (hasRecovery ? recoveryColor : kGo),
+                      : (hasRecovery ? 'Registro presenze' : 'Presenze $attendancePct%'),
+                  footColor: confirmed == 0 || hasRecovery ? kTextDim : kGo,
                   onTap: onTapAttendance,
                 ),
               ),
@@ -874,9 +741,8 @@ class AttendeeSituationSection extends StatelessWidget {
             toRecover: toRecover,
             toRecoverP: toRecoverP,
             toRecoverT: toRecoverT,
-            absent: absent,
-            recovered: recovered,
-            onTap: onTapAttendance,
+            modules: recoveryModules,
+            onTap: onTapRecovery,
           ),
         ],
       ],

@@ -205,6 +205,11 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
             toRecover: toRecover,
             toRecoverP: toRecoverP,
             toRecoverT: toRecoverT,
+            recoveryModules: [
+              for (final m in (stats.keys.toList()..sort()))
+                if ((stats[m]!['toRecover'] ?? 0) > 0)
+                  'M${_refService.moduleLabel(m)}',
+            ],
             hasGrades: hasGrades,
             avg: avg,
             rank: rank,
@@ -214,6 +219,9 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
             ),
             onTapGrades: () => context.go(
               '/attendee/voti/${Uri.encodeComponent(course.id)}',
+            ),
+            onTapRecovery: () => context.go(
+              '/attendee/presenze/${Uri.encodeComponent(course.id)}?recuperi=1',
             ),
           ),
           const SizedBox(height: 24),

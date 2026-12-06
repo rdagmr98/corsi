@@ -9,15 +9,20 @@ import '../../services/course_service.dart';
 import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
+import '../../widgets/home_status.dart';
 import '../../widgets/status_card.dart';
 
 class AttendeeAttendanceScreen extends ConsumerStatefulWidget {
   final String userId;
   final String courseId;
+
+  /// Solo le ore da recuperare, con i moduli interessati (card in home).
+  final bool recoveryOnly;
   const AttendeeAttendanceScreen({
     super.key,
     required this.userId,
     required this.courseId,
+    this.recoveryOnly = false,
   });
 
   @override
@@ -133,8 +138,6 @@ class _AttendeeAttendanceScreenState
         modStats.values.fold(0, (s, m) => s + (m['toRecover'] ?? 0));
     final totalToRecoverT =
         modStats.values.fold(0, (s, m) => s + (m['toRecoverT'] ?? 0));
-    final totalToRecoverP =
-        modStats.values.fold(0, (s, m) => s + (m['toRecoverP'] ?? 0));
     final anyWarn = totalToRecover > 0;
     final completionPct = totalPlanned > 0
         ? (totalConfirmed.clamp(0, totalPlanned) / totalPlanned)
@@ -142,6 +145,10 @@ class _AttendeeAttendanceScreenState
 
     final modNames = <int, String>{
       for (final m in typeInfo?.modules ?? <ModuleInfo>[]) m.number: m.name,
+    };
+    final modTheory = <int, int>{
+      for (final m in typeInfo?.modules ?? <ModuleInfo>[])
+        m.number: m.theoryHours,
     };
 
     // Recovery window: ore ancora da recuperare per modulo (solo quelle >0).
@@ -213,6 +220,7 @@ class _AttendeeAttendanceScreenState
     final recoveryCount = recoveryRecords.length;
 
     final visibleLessons = validLessons.where((l) {
+      if (widget.recoveryOnly) return needsRecoveryNow.contains(l.id);
       if (_filterMode == 'present') return isPresent(l);
       if (_filterMode == 'absent') return isAbsent(l);
       if (_filterMode == 'to_recover') return needsRecoveryNow.contains(l.id);
@@ -239,8 +247,19 @@ class _AttendeeAttendanceScreenState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (widget.recoveryOnly && !anyWarn)
+                    const PlainCard(
+                      child: Text(
+                        'Nessuna ora da recuperare: le assenze rientrano nei limiti o sono già recuperate.',
+                        style: mainTextStyle,
+                      ),
+                    ),
+                  if (anyWarn && widget.recoveryOnly)
+                    _recoveryCard(modStats, modNames, modTheory,
+                        totalToRecover, totalToRecoverT),
+                  if (!widget.recoveryOnly)
                   PlainCard(
-                    accent: anyWarn ? kError : kAccent,
+                    accent: kAccent,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -263,8 +282,8 @@ class _AttendeeAttendanceScreenState
                             const SizedBox(width: 10),
                             Text(
                               pctStr(completionPct),
-                              style: TextStyle(
-                                color: anyWarn ? kError : kAccent,
+                              style: const TextStyle(
+                                color: kAccent,
                                 fontSize: 32,
                                 fontWeight: FontWeight.w700,
                                 height: 1.0,
@@ -273,7 +292,7 @@ class _AttendeeAttendanceScreenState
                           ],
                         ),
                         const SizedBox(height: 10),
-                        thinBar(completionPct, anyWarn ? kError : kAccent),
+                        thinBar(completionPct, kAccent),
                         const SizedBox(height: 12),
                         Container(
                           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -304,30 +323,15 @@ class _AttendeeAttendanceScreenState
                             ),
                           ),
                         ),
-                        if (anyWarn) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            'Da recuperare: $totalToRecover h',
-                            style: mainTextStyle.copyWith(color: kError),
-                          ),
-                          Text(
-                            [
-                              if (totalToRecoverP > 0)
-                                '$totalToRecoverP h pratica',
-                              if (totalToRecoverT > 0)
-                                '$totalToRecoverT h teoria',
-                            ].join(' · '),
-                            style: dimTextStyle,
-                          ),
-                          const Text(
-                            'Pratica: tutte le assenze. Teoria: le ore oltre il 10% del modulo.',
-                            style: dimTextStyle,
-                          ),
-                        ],
                       ],
                     ),
                   ),
-                  if (modStats.isNotEmpty) ...[
+                  if (anyWarn && !widget.recoveryOnly) ...[
+                    const SizedBox(height: 12),
+                    _recoveryCard(modStats, modNames, modTheory,
+                        totalToRecover, totalToRecoverT),
+                  ],
+                  if (modStats.isNotEmpty && !widget.recoveryOnly) ...[
                     const SizedBox(height: 24),
                     const Text('Per modulo', style: sectionTitleStyle),
                     const SizedBox(height: 10),
@@ -343,8 +347,13 @@ class _AttendeeAttendanceScreenState
                     ),
                   ],
                   const SizedBox(height: 24),
-                  const Text('Registro lezioni', style: sectionTitleStyle),
+                  Text(
+                      widget.recoveryOnly
+                          ? 'Ore da recuperare nel registro'
+                          : 'Registro lezioni',
+                      style: sectionTitleStyle),
                   const SizedBox(height: 10),
+                  if (!widget.recoveryOnly)
                   PlainCard(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: DropdownButton<String>(
@@ -602,6 +611,74 @@ class _AttendeeAttendanceScreenState
     );
   }
 
+  /// Ore da recuperare, solo i moduli interessati, con il perché: la pratica
+  /// persa si recupera tutta, la teoria solo oltre il 10% delle ore di teoria
+  /// del modulo. La presenza sul totale del modulo (es. 91%) non dice niente.
+  Widget _recoveryCard(
+    Map<int, Map<String, int>> modStats,
+    Map<int, String> modNames,
+    Map<int, int> modTheory,
+    int total,
+    int totalT,
+  ) {
+    final color = AttendeeRecoveryCard.colorFor(
+        toRecover: total, toRecoverT: totalT);
+    final mods = modStats.entries
+        .where((e) => (e.value['toRecover'] ?? 0) > 0)
+        .toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    Widget line(String t) => Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(t, style: dimTextStyle.copyWith(fontSize: 12.5)),
+        );
+    return NoticeCard(
+      icon: Icons.event_busy_outlined,
+      color: color,
+      title: 'Da recuperare: $total h',
+      text: 'Pratica: tutte le ore perse. Teoria: le ore oltre il 10% di '
+          'teoria del modulo.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final e in mods) ...[
+            const Divider(height: 14, color: kBorder),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, right: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      moduleDot(e.key),
+                      Expanded(
+                        child: Text(
+                          'M${_refService.moduleLabel(e.key)} ${modNames[e.key] ?? ''}',
+                          style: mainTextStyle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text('${e.value['toRecover']} h',
+                          style: mainTextStyle.copyWith(
+                              color: color, fontWeight: FontWeight.w700)),
+                    ],
+                  ),
+                  if ((e.value['toRecoverT'] ?? 0) > 0)
+                    line('Teoria: ${e.value['toRecoverT']} h. Assenze '
+                        '${e.value['absentT'] ?? 0} h su ${modTheory[e.key] ?? 0} h, '
+                        'ammesse ${e.value['threshold'] ?? 0} h (10%)'
+                        '${(e.value['recoveredT'] ?? 0) > 0 ? ', già recuperate ${e.value['recoveredT']} h' : ''}.'),
+                  if ((e.value['toRecoverP'] ?? 0) > 0)
+                    line('Pratica: ${e.value['toRecoverP']} h, va recuperata tutta'
+                        '${(e.value['recoveredP'] ?? 0) > 0 ? ' (già recuperate ${e.value['recoveredP']} h)' : ''}.'),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Un modulo per riga: percentuale di presenza, al tap il dettaglio.
   List<Widget> _buildModuleRows(
     Map<int, Map<String, int>> modStats,
@@ -670,7 +747,7 @@ class _AttendeeAttendanceScreenState
             ),
             const SizedBox(width: 8),
             Text(
-              '${(pct * 100).toStringAsFixed(0)}%',
+              warn ? 'Recupera $toRec h' : '${(pct * 100).toStringAsFixed(0)}%',
               style: mainTextStyle.copyWith(
                 color: warn ? kError : kAccent,
                 fontWeight: FontWeight.w700,

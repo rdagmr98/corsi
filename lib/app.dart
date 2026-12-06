@@ -109,8 +109,16 @@ final _router = GoRouter(
         ),
         GoRoute(
           path: 'presenze/:course',
-          builder: (c, s) => _detail(
-              'Presenze', AttendeeAttendanceScreen(userId: _uid(c), courseId: s.pathParameters['course']!)),
+          builder: (c, s) {
+            // ?recuperi=1: solo le ore da recuperare (dalla card in home).
+            final rec = s.uri.queryParameters['recuperi'] == '1';
+            return _detail(
+                rec ? 'Da recuperare' : 'Presenze',
+                AttendeeAttendanceScreen(
+                    userId: _uid(c),
+                    courseId: s.pathParameters['course']!,
+                    recoveryOnly: rec));
+          },
         ),
         GoRoute(
           path: 'voti/:course',
