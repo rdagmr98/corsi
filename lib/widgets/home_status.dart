@@ -6,118 +6,100 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../theme.dart';
 import 'status_card.dart';
 
-/// Intestazione di sezione per le home mobile (Currency / Situazione):
-/// titolo a sinistra e stato tipografico ben leggibile a destra, senza pillole.
-class HomeSectionHeader extends StatelessWidget {
-  const HomeSectionHeader({
+/// Fascia di stato in testa alla sezione: tinta nel colore dello stato, titolo
+/// a sinistra (con il motivo sotto, se c'è) e stato grande a destra con icona
+/// piena. Si legge al primo sguardo senza diventare una pillola.
+class HomeStatusBanner extends StatelessWidget {
+  const HomeStatusBanner({
     super.key,
     required this.title,
-    this.statusLabel,
-    this.statusColor,
-    this.statusIcon,
-    this.prominentStatus = false,
+    required this.label,
+    required this.color,
+    required this.icon,
+    this.note,
   });
 
   final String title;
-  final String? statusLabel;
-  final Color? statusColor;
-  final IconData? statusIcon;
-
-  /// True per lo stato GO / NO GO dell'istruttore (scala maggiore).
-  final bool prominentStatus;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = statusColor;
-    final label = statusLabel;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(child: Text(title, style: sectionTitleStyle)),
-        if (label != null && color != null) ...[
-          const SizedBox(width: 10),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (statusIcon != null) ...[
-                Icon(statusIcon, size: prominentStatus ? 20 : 16, color: color),
-                SizedBox(width: prominentStatus ? 6 : 5),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: prominentStatus ? 18 : 12.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: prominentStatus ? 0.9 : 0.6,
-                  height: 1.0,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Fascia compatta con banda sinistra colorata per note di stato (motivo NO GO,
-/// deroga OJT attiva, scadenza DAAA).
-class HomeStatusNote extends StatelessWidget {
-  const HomeStatusNote({
-    super.key,
-    required this.text,
-    required this.color,
-    required this.icon,
-  });
-
-  final String text;
+  final String label;
   final Color color;
   final IconData icon;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      clipBehavior: Clip.antiAlias,
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
       decoration: BoxDecoration(
-        color: Color.lerp(kSurface, color, 0.10),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        color: Color.lerp(kCard, color, 0.16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.55)),
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 3.5, color: color),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 12, 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: Icon(icon, size: 15, color: color),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        text,
-                        style: TextStyle(
-                          color: color,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          height: 1.25,
-                        ),
-                      ),
-                    ),
-                  ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, c) => Row(
+              children: [
+                // Titolo intero (al massimo il 45%); lo stato a destra si
+                // rimpicciolisce se non entra.
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: c.maxWidth * 0.45),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child:
+                        Text(title, style: sectionTitleStyle, softWrap: false),
+                  ),
                 ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(icon, size: 22, color: kBg),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          label,
+                          softWrap: false,
+                          style: TextStyle(
+                            color: color,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            height: 1.0,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (note != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              note!,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                height: 1.25,
               ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -197,7 +179,8 @@ class _RingPainter extends CustomPainter {
     if (progress >= 1.0) {
       canvas.drawCircle(center, radius, arcPaint);
     } else {
-      canvas.drawArc(rect, -math.pi / 2, 2 * math.pi * progress, false, arcPaint);
+      canvas.drawArc(
+          rect, -math.pi / 2, 2 * math.pi * progress, false, arcPaint);
     }
   }
 
@@ -218,7 +201,7 @@ class HomeMetricTile extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.value,
-    required this.detail,
+    this.detail,
     required this.footer,
     required this.accent,
     required this.progress,
@@ -228,6 +211,7 @@ class HomeMetricTile extends StatelessWidget {
     this.valueColor = kText,
     this.footerColor = kText,
     this.alert = false,
+    this.tint = false,
     this.ringCenter,
   });
 
@@ -235,13 +219,16 @@ class HomeMetricTile extends StatelessWidget {
   final IconData icon;
   final String value;
   final String? unit;
-  final String detail;
+  final String? detail;
   final String? detailSecondary;
   final String footer;
   final Color accent;
   final Color valueColor;
   final Color footerColor;
   final bool alert;
+
+  /// Sfondo leggermente tinto nel colore di stato (in regola = verde).
+  final bool tint;
   final double progress;
   final Widget? ringCenter;
   final VoidCallback onTap;
@@ -250,9 +237,8 @@ class HomeMetricTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final neutral = accent == kBorder;
     final iconColor = neutral ? kTextDim : accent;
-    final borderColor = neutral
-        ? kBorder
-        : accent.withValues(alpha: alert ? 0.50 : 0.28);
+    final borderColor =
+        neutral ? kBorder : accent.withValues(alpha: alert ? 0.50 : 0.28);
     final footerBg = alert
         ? Color.lerp(kSurface, accent, 0.10)!
         : (!neutral && footerColor == accent
@@ -260,7 +246,7 @@ class HomeMetricTile extends StatelessWidget {
             : kSurface);
 
     return Material(
-      color: kCard,
+      color: tint && !neutral ? Color.lerp(kCard, accent, 0.10)! : kCard,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -365,36 +351,38 @@ class HomeMetricTile extends StatelessWidget {
                         ),
                       ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            detail,
-                            style: TextStyle(
-                              color: detailSecondary != null ? kText : kTextDim,
-                              fontSize: 11.5,
-                              fontWeight: detailSecondary != null
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              height: 1.25,
-                            ),
-                          ),
-                          if (detailSecondary != null) ...[
-                            const SizedBox(height: 2),
+                    if (detail != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              detailSecondary!,
-                              style: const TextStyle(
-                                color: kTextDim,
-                                fontSize: 11,
+                              detail!,
+                              style: TextStyle(
+                                color:
+                                    detailSecondary != null ? kText : kTextDim,
+                                fontSize: 11.5,
+                                fontWeight: detailSecondary != null
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                                 height: 1.25,
                               ),
                             ),
+                            if (detailSecondary != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                detailSecondary!,
+                                style: const TextStyle(
+                                  color: kTextDim,
+                                  fontSize: 11,
+                                  height: 1.25,
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -596,11 +584,11 @@ class InstructorCurrencySection extends StatelessWidget {
       title: title,
       icon: icon,
       value: '${_fmt(hours)} h',
-      unit: 'min ${_fmt(required)} h',
-      detail: period,
+      unit: 'min ${_fmt(required)} h · $period',
       footer: footer,
       accent: accent,
-      valueColor: ok ? kText : kError,
+      valueColor: accent,
+      tint: ok,
       footerColor: footerColor,
       alert: !ok,
       progress: required > 0 ? hours / required : 0,
@@ -619,36 +607,21 @@ class InstructorCurrencySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final statusIcon = !overallGo
-        ? Icons.cancel_rounded
-        : statusColor == kWarning
-            ? Icons.warning_rounded
-            : Icons.check_circle_rounded;
-    final noteIcon = !overallGo
-        ? Icons.error_outline_rounded
-        : statusColor == kWarning
-            ? Icons.warning_amber_rounded
-            : Icons.verified_outlined;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HomeSectionHeader(
+        HomeStatusBanner(
           title: 'Currency',
-          statusLabel: overallGo ? 'GO' : 'NO GO',
-          statusColor: statusColor,
-          statusIcon: statusIcon,
-          prominentStatus: true,
+          label: overallGo ? 'GO' : 'NO GO',
+          color: statusColor,
+          icon: !overallGo
+              ? Icons.close_rounded
+              : statusColor == kWarning
+                  ? Icons.priority_high_rounded
+                  : Icons.check_rounded,
+          note: statusNote,
         ),
-        if (statusNote != null) ...[
-          const SizedBox(height: 8),
-          HomeStatusNote(
-            text: statusNote!,
-            color: statusColor,
-            icon: noteIcon,
-          ),
-        ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -656,7 +629,7 @@ class InstructorCurrencySection extends StatelessWidget {
               Expanded(
                 child: _tile(
                   title: 'Insegnamento',
-                  period: 'Ultimi 12 mesi',
+                  period: '12 mesi',
                   icon: Icons.school_outlined,
                   hours: teachHours,
                   required: teachRequired,
@@ -670,7 +643,7 @@ class InstructorCurrencySection extends StatelessWidget {
               Expanded(
                 child: _tile(
                   title: 'Aggiornamento',
-                  period: 'Ultimi 2 anni',
+                  period: '2 anni',
                   icon: Icons.auto_stories_outlined,
                   hours: profHours,
                   required: profRequired,
@@ -701,8 +674,6 @@ class AttendeeRecoveryCard extends StatelessWidget {
     required this.toRecover,
     required this.toRecoverP,
     required this.toRecoverT,
-    required this.confirmed,
-    required this.present,
     required this.absent,
     required this.recovered,
     required this.onTap,
@@ -711,8 +682,6 @@ class AttendeeRecoveryCard extends StatelessWidget {
   final int toRecover;
   final int toRecoverP;
   final int toRecoverT;
-  final int confirmed;
-  final int present;
   final int absent;
   final int recovered;
   final VoidCallback onTap;
@@ -761,8 +730,6 @@ class AttendeeRecoveryCard extends StatelessWidget {
       if (toRecoverP > 0) '$toRecoverP h pratica',
       if (toRecoverT > 0) '$toRecoverT h teoria',
     ].join(' · ');
-    final attendanceText =
-        confirmed > 0 ? '${(present * 100 / confirmed).round()}%' : '—';
 
     return Material(
       color: kCard,
@@ -849,12 +816,6 @@ class AttendeeRecoveryCard extends StatelessWidget {
                     child: IntrinsicHeight(
                       child: Row(
                         children: [
-                          _statCell(attendanceText, 'Presenze', kText),
-                          const VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            color: kBorder,
-                          ),
                           _statCell('$absent h', 'Assenze', color),
                           const VerticalDivider(
                             width: 1,
@@ -870,13 +831,6 @@ class AttendeeRecoveryCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (confirmed > 0) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '$present h presenti su $confirmed h svolte',
-                      style: const TextStyle(color: kTextDim, fontSize: 11.5),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -959,27 +913,16 @@ class AttendeeSituationSection extends StatelessWidget {
     final attendancePct =
         confirmed > 0 ? (present * 100 / confirmed).round() : null;
 
-    final String progressDetail;
-    final String? progressSecondary;
+    // Presenze nel piede di Avanzamento: verde se non c'è nulla da recuperare,
+    // nel colore dei recuperi altrimenti. Due concetti, due nomi.
     final String progressFooter;
     final Color progressFooterColor;
-    if (hasRecovery) {
-      progressDetail = 'Avanzamento corso';
-      progressSecondary = 'Ore svolte su previste';
-      progressFooter = 'Registro presenze';
-      progressFooterColor = kText;
-    } else if (confirmed == 0) {
-      progressDetail = 'Avanzamento corso';
-      progressSecondary = 'Nessuna lezione svolta';
-      progressFooter = 'Registro presenze';
+    if (confirmed == 0) {
+      progressFooter = 'Nessuna lezione svolta';
       progressFooterColor = kTextDim;
     } else {
-      progressDetail = 'Presenze $attendancePct%';
-      progressSecondary = absent == 0
-          ? '0 assenze su $confirmed h'
-          : '$absent h assenze su $confirmed h';
-      progressFooter = 'Nessun recupero';
-      progressFooterColor = kAccent;
+      progressFooter = 'Presenze $attendancePct%';
+      progressFooterColor = hasRecovery ? recoveryColor : kAccent;
     }
 
     final gradesOk = !hasGrades || avg >= 22.5;
@@ -988,16 +931,17 @@ class AttendeeSituationSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HomeSectionHeader(
-          title: 'Situazione',
-          statusLabel: hasRecovery
-              ? 'RECUPERI'
-              : (confirmed > 0 ? 'IN REGOLA' : null),
-          statusColor: hasRecovery ? recoveryColor : kAccent,
-          statusIcon:
-              hasRecovery ? Icons.warning_rounded : Icons.check_circle_rounded,
-        ),
-        const SizedBox(height: 12),
+        if (confirmed == 0 && !hasRecovery)
+          const Text('Situazione', style: sectionTitleStyle)
+        else
+          HomeStatusBanner(
+            title: 'Situazione',
+            label: hasRecovery ? 'RECUPERI' : 'IN REGOLA',
+            color: hasRecovery ? recoveryColor : kAccent,
+            icon:
+                hasRecovery ? Icons.priority_high_rounded : Icons.check_rounded,
+          ),
+        const SizedBox(height: 10),
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1007,16 +951,17 @@ class AttendeeSituationSection extends StatelessWidget {
                   title: 'Avanzamento',
                   icon: Icons.trending_up_rounded,
                   value: '${(completion * 100).round()}%',
-                  unit: planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
-                  detail: progressDetail,
-                  detailSecondary: progressSecondary,
+                  unit:
+                      planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
                   footer: progressFooter,
                   accent: kAccent,
-                  valueColor: kText,
+                  valueColor: confirmed > 0 ? kAccent : kText,
                   footerColor: progressFooterColor,
+                  tint: confirmed > 0 && !hasRecovery,
                   progress: completion,
                   ringCenter: completion >= 1.0
-                      ? const Icon(Icons.check_rounded, size: 16, color: kAccent)
+                      ? const Icon(Icons.check_rounded,
+                          size: 16, color: kAccent)
                       : null,
                   onTap: onTapAttendance,
                 ),
@@ -1027,22 +972,17 @@ class AttendeeSituationSection extends StatelessWidget {
                   title: 'Voti',
                   icon: Icons.emoji_events_outlined,
                   value: hasGrades ? avg.toStringAsFixed(2) : '—',
-                  unit: 'su 30',
-                  detail: 'Media graduatoria',
-                  detailSecondary: !hasGrades
-                      ? 'In attesa di voti'
-                      : (gradesOk ? 'Minimo 22.5' : 'Sotto 22.5'),
+                  unit: 'su 30 · min 22.5',
                   footer: hasGrades && rank > 0
                       ? '$rank° su $totalAttendees'
                       : (hasGrades ? 'Vedi voti' : 'Nessun voto'),
                   accent: gradesAccent,
-                  valueColor: !hasGrades
-                      ? kTextDim
-                      : (gradesOk ? kText : kError),
-                  footerColor: !hasGrades
-                      ? kTextDim
-                      : (gradesOk ? kText : kError),
+                  valueColor:
+                      !hasGrades ? kTextDim : (gradesOk ? kAccent : kError),
+                  footerColor:
+                      !hasGrades ? kTextDim : (gradesOk ? kText : kError),
                   alert: hasGrades && !gradesOk,
+                  tint: hasGrades,
                   progress: hasGrades ? avg / 30 : 0,
                   ringCenter: hasGrades && !gradesOk
                       ? const Icon(
@@ -1063,8 +1003,6 @@ class AttendeeSituationSection extends StatelessWidget {
             toRecover: toRecover,
             toRecoverP: toRecoverP,
             toRecoverT: toRecoverT,
-            confirmed: confirmed,
-            present: present,
             absent: absent,
             recovered: recovered,
             onTap: onTapAttendance,

@@ -168,8 +168,6 @@ void main() {
     expect(find.text('42%'), findsOneWidget);
     expect(find.text('180 / 430 h'), findsOneWidget);
     expect(find.text('Presenze 98%'), findsOneWidget);
-    expect(find.text('3 h assenze su 180 h'), findsOneWidget);
-    expect(find.text('Nessun recupero'), findsOneWidget);
     expect(find.text('Assenze da recuperare'), findsNothing);
     expect(find.text('27.40'), findsOneWidget);
     expect(find.text('3° su 18'), findsOneWidget);
@@ -215,7 +213,6 @@ void main() {
     expect(find.text('Assenze da recuperare'), findsOneWidget);
     expect(find.text('2 h pratica'), findsOneWidget);
     expect(find.text('2 h'), findsOneWidget);
-    expect(find.text('117 h presenti su 120 h svolte'), findsOneWidget);
     expect(find.text('Nessun voto'), findsOneWidget);
 
     await tester.tap(find.text('Assenze da recuperare'));
@@ -254,11 +251,9 @@ void main() {
     expect(find.text('Assenze da recuperare'), findsOneWidget);
     expect(find.text('5 h pratica · 3 h teoria'), findsOneWidget);
     expect(find.text('8 h'), findsOneWidget);
-    expect(find.text('92%'), findsOneWidget);
     expect(find.text('16 h'), findsOneWidget);
     expect(find.text('5 h'), findsOneWidget);
     expect(find.text('20.75'), findsOneWidget);
-    expect(find.text('Sotto 22.5'), findsOneWidget);
   });
 
   testWidgets('situazione frequentatore corso non ancora avviato a 320px/1.35x',
