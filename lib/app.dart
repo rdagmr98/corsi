@@ -177,13 +177,17 @@ class _CorsiAppState extends ConsumerState<CorsiApp> {
       scaffoldMessengerKey: scaffoldMessengerKey,
       routerConfig: _router,
       builder: (context, child) {
-        final mobile = MediaQuery.sizeOf(context).width < 600;
+        final width = MediaQuery.sizeOf(context).width;
+        final mobile = width < 600;
         final app = KeyedSubtree(key: _routerKey, child: child!);
         return MediaQuery(
           data: MediaQuery.of(context).copyWith(
             // Mobile (istruttori e frequentatori) più grande; desktop (admin e
-            // direttore) poco sopra 1 per far entrare il contenuto nella finestra.
-            textScaler: TextScaler.linear(mobile ? 1.35 : 1.15),
+            // direttore) 1.15 fino a 1920 px, poi cresce con la finestra: su
+            // schermi 2K/4K al 100% il planner si allargava e il testo restava minuscolo.
+            textScaler: TextScaler.linear(
+              mobile ? 1.35 : (1.15 * width / 1920).clamp(1.15, 1.45),
+            ),
           ),
           child: mobile ? PinchZoom(child: app) : app,
         );
