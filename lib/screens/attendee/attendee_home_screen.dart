@@ -13,6 +13,7 @@ import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../theme.dart';
 import '../../widgets/collapsible_day.dart';
+import '../../widgets/home_status.dart';
 import '../../widgets/lesson_tile.dart';
 import '../../widgets/pdf_viewer.dart';
 import '../../widgets/status_card.dart';
@@ -101,11 +102,18 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
       modules: type?.modules,
     );
     final confirmed = stats.values.fold(0, (s, m) => s + (m['confirmed'] ?? 0));
+    final absent = stats.values.fold(0, (s, m) => s + (m['absent'] ?? 0));
+    final recovered = stats.values.fold(0, (s, m) => s + (m['recovered'] ?? 0));
+    final present = (confirmed - absent).clamp(0, confirmed);
     final planned =
         type?.modules.fold<int>(0, (s, m) => s + m.totalHours) ?? confirmed;
     final completion =
         planned > 0 ? confirmed.clamp(0, planned) / planned : 0.0;
     final toRecover = stats.values.fold(0, (s, m) => s + (m['toRecover'] ?? 0));
+    final toRecoverT =
+        stats.values.fold(0, (s, m) => s + (m['toRecoverT'] ?? 0));
+    final toRecoverP =
+        stats.values.fold(0, (s, m) => s + (m['toRecoverP'] ?? 0));
     final hasGrades = _gradeService
         .getAttendeeSummary(course.id, uid)
         .values
@@ -182,52 +190,25 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
             ),
             const SizedBox(height: 16),
           ],
-          const Text('Situazione', style: sectionTitleStyle),
-          const SizedBox(height: 10),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: StatusCard(
-                    title: 'Presenze',
-                    icon: Icons.event_available_outlined,
-                    valueColor: toRecover > 0 ? kError : kAccent,
-                    progress: completion,
-                    subtitle: 'Avanzamento',
-                    value: '${(completion * 100).round()}%',
-                    footer: toRecover > 0
-                        ? 'Da recuperare: $toRecover h'
-                        : 'Nessun recupero',
-                    color: toRecover > 0 ? kError : kTextDim,
-                    onTap: () => context.go(
-                      '/attendee/presenze/${Uri.encodeComponent(course.id)}',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: StatusCard(
-                    title: 'Voti',
-                    subtitle: 'Media graduatoria',
-                    value: hasGrades ? avg.toStringAsFixed(2) : '—',
-                    valueColor: !hasGrades
-                        ? kText
-                        : avg < 22.5
-                            ? kError
-                            : kAccent,
-                    icon: Icons.emoji_events_outlined,
-                    progress: hasGrades ? avg / 30 : null,
-                    footer: hasGrades && rank > 0
-                        ? '$rank° su ${course.attendeeIds.length}'
-                        : 'Nessun voto',
-                    color: kTextDim,
-                    onTap: () => context.go(
-                      '/attendee/voti/${Uri.encodeComponent(course.id)}',
-                    ),
-                  ),
-                ),
-              ],
+          AttendeeSituationSection(
+            confirmed: confirmed,
+            planned: planned,
+            completion: completion,
+            present: present,
+            absent: absent,
+            recovered: recovered,
+            toRecover: toRecover,
+            toRecoverP: toRecoverP,
+            toRecoverT: toRecoverT,
+            hasGrades: hasGrades,
+            avg: avg,
+            rank: rank,
+            totalAttendees: course.attendeeIds.length,
+            onTapAttendance: () => context.go(
+              '/attendee/presenze/${Uri.encodeComponent(course.id)}',
+            ),
+            onTapGrades: () => context.go(
+              '/attendee/voti/${Uri.encodeComponent(course.id)}',
             ),
           ),
           const SizedBox(height: 24),

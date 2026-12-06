@@ -18,6 +18,7 @@ import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../utils/snackbar.dart';
 import '../../widgets/collapsible_day.dart';
+import '../../widgets/home_status.dart';
 import '../../widgets/lesson_tile.dart';
 import '../../widgets/ojt_periods_panel.dart';
 import '../../widgets/pdf_viewer.dart';
@@ -356,9 +357,6 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     final todayNotes = notesByDate[todayKey] ?? [];
     final todayBlocks = groupLessonBlocks(_today);
 
-    String fmt(double h) =>
-        h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
-
     // Fino a quando resto GO senza altre ore: scadenza delle ore o della
     // deroga OJT, la più lontana.
     final ev = _gradeService.currencyEvents(uid);
@@ -373,33 +371,6 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
       if (g == null || g.isBefore(now)) return h;
       return h == null || g.isAfter(h) ? g : h;
     }
-
-    Widget currency(
-      String title,
-      String subtitle,
-      double hours,
-      double required,
-      bool ok,
-      DateTime? validUntil,
-      String route,
-      IconData icon,
-    ) =>
-        StatusCard(
-          title: title,
-          subtitle: subtitle,
-          icon: icon,
-          value: '${fmt(hours)} h',
-          valueSuffix: '/ ${fmt(required)}',
-          valueColor: ok ? kAccent : kError,
-          progress: hours / required,
-          footer: !ok
-              ? 'Mancano ${fmt(required - hours)} h'
-              : validUntil == null
-                  ? 'GO manuale'
-                  : 'Fino al ${DateFormat('dd/MM/yy').format(validUntil)}',
-          color: ok ? kTextDim : kError,
-          onTap: () => context.go(route),
-        );
 
     return RefreshIndicator(
       onRefresh: _reload,
@@ -434,55 +405,23 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
             _tutorCard(t),
             const SizedBox(height: 12),
           ],
-          Row(
-            children: [
-              const Expanded(child: Text('Currency', style: sectionTitleStyle)),
-              GoBadge(overallGo ? 'GO' : 'NO GO', statusColor),
-            ],
+          InstructorCurrencySection(
+            overallGo: overallGo,
+            statusColor: statusColor,
+            statusNote: note,
+            teachHours: teachH,
+            teachOk: teachOk,
+            teachGrace: grace.teach,
+            teachUntil: until(ev.teach, 365, 6, 1),
+            onTapTeach: () => context.go('/instructor/insegnamento'),
+            profHours: profH,
+            profOk: profOk,
+            profGrace: grace.prof,
+            profUntil: until(ev.prof, 730, 35, 2),
+            onTapProf: () => context.go('/instructor/aggiornamenti'),
+            daaExpiry: daaExpiry,
+            daaOk: daaOk,
           ),
-          if (note != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child:
-                  Text(note, style: dimTextStyle.copyWith(color: statusColor)),
-            ),
-          const SizedBox(height: 10),
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: currency('Insegnamento', 'Ultimi 12 mesi', teachH, 6,
-                      teachOk, until(ev.teach, 365, 6, 1),
-                      '/instructor/insegnamento', Icons.school_outlined),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: currency('Aggiornamento', 'Ultimi 2 anni', profH, 35,
-                      profOk, until(ev.prof, 730, 35, 2),
-                      '/instructor/aggiornamenti', Icons.auto_stories_outlined),
-                ),
-              ],
-            ),
-          ),
-          if (daaExpiry != null) ...[
-            const SizedBox(height: 12),
-            PlainCard(
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text('Aggiornamento DAAA (M10)', style: mainTextStyle),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${daaOk ? 'scade' : 'scaduto'} ${DateFormat('dd/MM/yy').format(daaExpiry)}',
-                    style:
-                        dimTextStyle.copyWith(color: daaOk ? kTextDim : kError),
-                  ),
-                ],
-              ),
-            ),
-          ],
           if (me != null &&
               (me.goOverride ||
                   me.currencyLostAt != null ||
