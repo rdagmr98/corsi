@@ -103,11 +103,15 @@ class StatusCard extends StatelessWidget {
     this.valueColor = kText,
     this.icon,
     this.progress,
+    this.valueSuffix,
   });
 
   final String title;
   final String subtitle;
   final String value;
+
+  /// Testo piccolo accanto al numero (es. il minimo richiesto «/ 6»).
+  final String? valueSuffix;
   final String footer;
 
   /// Colore della riga di stato ([footer]) e del [badge].
@@ -155,8 +159,17 @@ class StatusCard extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
+                  child: Text.rich(
+                    TextSpan(text: value, children: [
+                      if (valueSuffix != null)
+                        TextSpan(
+                          text: '  $valueSuffix',
+                          style: const TextStyle(
+                              color: kTextDim,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500),
+                        ),
+                    ]),
                     softWrap: false,
                     style: TextStyle(
                       color: valueColor,

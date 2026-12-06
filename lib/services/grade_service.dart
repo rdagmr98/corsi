@@ -383,13 +383,17 @@ class GradeService {
   }
 
   static ({bool teach, bool prof}) ojtGraceFor(AppUser u, DateTime n, {DateTime? lastOjt}) {
-    final at = u.ojtAt ?? (u.goOverride ? null : lastOjt);
+    final at = ojtAnchor(u, lastOjt);
     if (at == null) return (teach: u.goOverride, prof: u.goOverride);
     return (
       teach: n.isBefore(DateTime(at.year + 1, at.month, at.day)),
       prof: n.isBefore(DateTime(at.year + 2, at.month, at.day)),
     );
   }
+
+  /// Data da cui decorre la deroga OJT (1 anno insegnamento, 2 aggiornamento).
+  static DateTime? ojtAnchor(AppUser u, DateTime? lastOjt) =>
+      u.ojtAt ?? (u.goOverride ? null : lastOjt);
 
   /// Id nuovo non presente in [updates]. Su web `microsecondsSinceEpoch` ha
   /// risoluzione al millisecondo: i loop bulk ("Aggiorna ore" su più istruttori)

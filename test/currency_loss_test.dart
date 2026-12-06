@@ -50,4 +50,18 @@ void main() {
     expect(b(true, false, false), 2);
     expect(b(false, true, false), 3);
   });
+
+  test('lastDayWith: ultimo giorno GO senza nuove ore, coerente con criteriaOn', () {
+    final today = DateTime(2026, 12, 6);
+    final ev = _ev({'2026-03-10': 4, '2026-05-02': 3, '2026-11-20': 2});
+    // 6 h: servono le ore del 20/11 e del 02/05 (5 h) più il 10/03.
+    final last = lastDayWith(ev, 365, 6, today)!;
+    expect(last, DateTime(2027, 3, 9));
+    bool c(DateTime d) => criteriaOn(d, teach: ev, prof: const [], user: _u).teach;
+    expect(c(last), isTrue);
+    expect(c(DateTime(2027, 3, 10)), isFalse);
+    expect(lastDayWith(ev, 365, 10, today), isNull);
+    // eventi futuri non contano
+    expect(lastDayWith(_ev({'2026-12-20': 8}), 365, 6, today), isNull);
+  });
 }

@@ -7,6 +7,7 @@ import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/attendance_service.dart';
 import '../../services/course_service.dart';
+import '../../services/currency_loss_service.dart' show lastDayWith;
 import '../../services/gh_db_service.dart';
 import '../../services/grade_service.dart';
 import '../../services/material_index.dart';
@@ -358,12 +359,28 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
     String fmt(double h) =>
         h == h.roundToDouble() ? h.toStringAsFixed(0) : h.toStringAsFixed(1);
 
+    // Fino a quando resto GO senza altre ore: scadenza delle ore o della
+    // deroga OJT, la più lontana.
+    final ev = _gradeService.currencyEvents(uid);
+    final ojtAt = me == null
+        ? null
+        : GradeService.ojtAnchor(me, _gradeService.lastOjtDate(uid));
+    DateTime? until(List<(DateTime, double)> e, int days, double target, int graceYears) {
+      final h = lastDayWith(e, days, target, now);
+      final g = ojtAt == null
+          ? null
+          : DateTime(ojtAt.year + graceYears, ojtAt.month, ojtAt.day - 1);
+      if (g == null || g.isBefore(now)) return h;
+      return h == null || g.isAfter(h) ? g : h;
+    }
+
     Widget currency(
       String title,
       String subtitle,
       double hours,
       double required,
       bool ok,
+      DateTime? validUntil,
       String route,
       IconData icon,
     ) =>
@@ -372,11 +389,14 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           subtitle: subtitle,
           icon: icon,
           value: '${fmt(hours)} h',
+          valueSuffix: '/ ${fmt(required)}',
           valueColor: ok ? kAccent : kError,
           progress: hours / required,
-          footer: ok
-              ? 'Minimo ${fmt(required)} h'
-              : 'Mancano ${fmt(required - hours)} h',
+          footer: !ok
+              ? 'Mancano ${fmt(required - hours)} h'
+              : validUntil == null
+                  ? 'GO manuale'
+                  : 'Fino al ${DateFormat('dd/MM/yy').format(validUntil)}',
           color: ok ? kTextDim : kError,
           onTap: () => context.go(route),
         );
@@ -416,8 +436,7 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           ],
           Row(
             children: [
-              const Text('Currency', style: sectionTitleStyle),
-              const SizedBox(width: 10),
+              const Expanded(child: Text('Currency', style: sectionTitleStyle)),
               GoBadge(overallGo ? 'GO' : 'NO GO', statusColor),
             ],
           ),
@@ -433,13 +452,15 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: currency('Insegnamento', 'Ultimi 365 giorni', teachH,
-                      6, teachOk, '/instructor/insegnamento', Icons.school_outlined),
+                  child: currency('Insegnamento', 'Ultimi 12 mesi', teachH, 6,
+                      teachOk, until(ev.teach, 365, 6, 1),
+                      '/instructor/insegnamento', Icons.school_outlined),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: currency('Aggiornamento', 'Ultimi 2 anni', profH, 35,
-                      profOk, '/instructor/aggiornamenti', Icons.auto_stories_outlined),
+                      profOk, until(ev.prof, 730, 35, 2),
+                      '/instructor/aggiornamenti', Icons.auto_stories_outlined),
                 ),
               ],
             ),
@@ -447,13 +468,14 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           if (daaExpiry != null) ...[
             const SizedBox(height: 12),
             PlainCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  const Text('Aggiornamento biennale DAAA (M10)',
-                      style: mainTextStyle),
+                  const Expanded(
+                    child: Text('Aggiornamento DAAA (M10)', style: mainTextStyle),
+                  ),
+                  const SizedBox(width: 8),
                   Text(
-                    '${daaOk ? 'Scade' : 'Scaduto'} il ${DateFormat('dd/MM/yyyy').format(daaExpiry)}',
+                    '${daaOk ? 'scade' : 'scaduto'} ${DateFormat('dd/MM/yy').format(daaExpiry)}',
                     style:
                         dimTextStyle.copyWith(color: daaOk ? kTextDim : kError),
                   ),

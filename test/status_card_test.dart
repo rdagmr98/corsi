@@ -52,6 +52,34 @@ void main() {
     expect(find.text('Da recuperare: 120 h su 1000 h'), findsNWidgets(2));
   });
 
+  testWidgets('currency istruttore: minimo accanto alle ore, scadenza intera', (tester) async {
+    Widget card(String title, String value, String min, String footer) => StatusCard(
+          title: title,
+          subtitle: 'Ultimi 12 mesi',
+          icon: Icons.school_outlined,
+          value: value,
+          valueSuffix: min,
+          valueColor: Colors.green,
+          progress: 0.5,
+          footer: footer,
+          color: Colors.grey,
+          onTap: () {},
+        );
+
+    await _pump(tester, [
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: card('Insegnamento', '219 h', '/ 6', 'Fino al 05/12/27')),
+          const SizedBox(width: 12),
+          Expanded(child: card('Aggiornamento', '22.5 h', '/ 35', 'Mancano 12.5 h')),
+        ]),
+      ),
+    ]);
+    _expectNoCutText(tester);
+    expect(find.text('Fino al 05/12/27'), findsOneWidget);
+    expect(find.text('Mancano 12.5 h'), findsOneWidget);
+  });
+
   testWidgets('riga lezione: numero dell\'ora sempre visibile, argomento al tap', (tester) async {
     final lesson = ScheduledLesson(
       id: 'l1',

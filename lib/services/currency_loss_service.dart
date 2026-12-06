@@ -47,6 +47,22 @@ double _sum(List<LossEvent> ev, DateTime d, int days) {
   );
 }
 
+/// Ultimo giorno in cui, senza nuovi eventi, restano almeno [target] ore negli
+/// ultimi [days] giorni (stesso conteggio di [criteriaOn]); null se già sotto.
+DateTime? lastDayWith(List<LossEvent> ev, int days, double target, DateTime today) {
+  final t = DateTime(today.year, today.month, today.day);
+  final recent = [
+    for (final e in ev)
+      if (e.$1.isAfter(_back(t, days)) && !e.$1.isAfter(t)) e
+  ]..sort((a, b) => b.$1.compareTo(a.$1));
+  var s = 0.0;
+  for (final (d, h) in recent) {
+    s += h;
+    if (s >= target) return DateTime(d.year, d.month, d.day + days - 1);
+  }
+  return null;
+}
+
 bool goOn(
   DateTime d, {
   required List<LossEvent> teach,
