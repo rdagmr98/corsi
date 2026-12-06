@@ -172,6 +172,55 @@ class LabService {
 
   Map<String, LabItem> getItemsMap() => {for (final i in getItems()) i.id: i};
 
+  List<LabMovement> getMovimenti() {
+    final raw = _doc['movimenti'] as List? ?? const [];
+    return [
+      for (final r in raw)
+        if (r is Map) LabMovement.fromJson(Map<String, dynamic>.from(r)),
+    ];
+  }
+
+  /// Storico movimenti di una voce ordinato dal più recente al più vecchio,
+  /// ciascuno affiancato dalla giacenza risultante dopo il movimento.
+  List<({LabMovement movement, double giacenzaRisultante})> movimentiForItem(
+    String itemId, {
+    double? currentGiacenza,
+  }) {
+    final indexed = <(int, LabMovement)>[];
+    final all = getMovimenti();
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].item == itemId) indexed.add((i, all[i]));
+    }
+    if (indexed.isEmpty) return const [];
+    indexed.sort((a, b) {
+      final dc = a.$2.data.compareTo(b.$2.data);
+      return dc != 0 ? dc : a.$1.compareTo(b.$1);
+    });
+    var running = currentGiacenza ?? getItemsMap()[itemId]?.giacenza ?? 0;
+    final rev = <({LabMovement movement, double giacenzaRisultante})>[];
+    for (var i = indexed.length - 1; i >= 0; i--) {
+      final m = indexed[i].$2;
+      rev.add((movement: m, giacenzaRisultante: roundLabQty(running)));
+      running = roundLabQty(running - m.qta);
+    }
+    return rev;
+  }
+
+  /// Ultima data (AAAA-MM-GG) di scarico "consumo corso" per [courseId], o null.
+  String? lastCourseConsumablesUnloadDate(String courseId) {
+    String? latest;
+    for (final m in getMovimenti()) {
+      if (m.causale == LabMovement.consumoCorso &&
+          m.corso == courseId &&
+          m.data.trim().isNotEmpty) {
+        if (latest == null || m.data.compareTo(latest) > 0) {
+          latest = m.data.trim();
+        }
+      }
+    }
+    return latest;
+  }
+
   Map<String, LabPlan> getPiani() {
     final raw = _doc['piani'] as Map? ?? const {};
     return {
@@ -331,15 +380,27 @@ class LabService {
     return out;
   }
 
-  Future<LabItem> saveItem(LabItem item) async =>
-      (await saveItems([item])).single;
+  static dynamic _jsonQty(double v) {
+    final r = roundLabQty(v);
+    return r == r.roundToDouble() ? r.toInt() : r;
+  }
+
+  Future<LabItem> saveItem(
+    LabItem item, {
+    String by = '',
+    String? date,
+  }) async =>
+      (await saveItems([item], by: by, date: date)).single;
 
   /// Salva più dotazioni in un'unica chiamata `_editLaboratorio`, facendo
   /// merge per `id` (aggiorna le esistenti, aggiunge le nuove) ed eliminando
-  /// eventuali voci in [deleteIds].
+  /// eventuali voci in [deleteIds]. Quando cambia la giacenza di una voce
+  /// esistente registra automaticamente un movimento "rettifica".
   Future<List<LabItem>> saveItems(
     List<LabItem> items, {
     Iterable<String> deleteIds = const [],
+    String by = '',
+    String? date,
   }) async {
     final toDelete = {
       for (final id in deleteIds)
@@ -373,15 +434,43 @@ class LabService {
         for (final r in doc['items'] as List? ?? const [])
           if (r is Map) Map<String, dynamic>.from(r),
       ];
+      final movimenti = [
+        for (final r in doc['movimenti'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
       final beforeLen = existing.length;
       if (toDelete.isNotEmpty) {
         existing.removeWhere((e) => toDelete.contains(e['id']));
       }
       var changed = existing.length != beforeLen;
+      var movAdded = false;
+      final movDate = date ?? _today();
+
       for (final next in normalized) {
         final idx = existing.indexWhere((e) => e['id'] == next.id);
         final json = next.toJson();
         if (idx >= 0) {
+          final prev = existing[idx];
+          for (final e in prev.entries) {
+            if (!LabItem.knownKeys.contains(e.key) && !json.containsKey(e.key)) {
+              json[e.key] = e.value;
+            }
+          }
+          final oldGiac = (prev['giacenza'] as num?)?.toDouble() ?? 0;
+          final diff = roundLabQty(next.giacenza - oldGiac);
+          if (diff.abs() > 1e-6) {
+            movimenti.add(
+              LabMovement(
+                id: newUuid(),
+                data: movDate,
+                item: next.id,
+                qta: diff,
+                causale: LabMovement.rettifica,
+                by: by,
+              ).toJson(),
+            );
+            movAdded = true;
+          }
           existing[idx] = json;
         } else {
           existing.add(json);
@@ -390,9 +479,164 @@ class LabService {
       }
       if (!changed) return false;
       doc['items'] = existing;
+      if (movAdded) doc['movimenti'] = movimenti;
       return true;
     });
     return normalized;
+  }
+
+  /// Registra un singolo movimento aggiornando giacenza e `movimenti`
+  /// in un'unica chiamata `_editLaboratorio`.
+  Future<LabMovement> recordMovement({
+    required String itemId,
+    required double qta,
+    required String causale,
+    String? corsoId,
+    String note = '',
+    String by = '',
+    String? date,
+  }) async {
+    final created = await recordMovements(
+      [
+        (
+          itemId: itemId,
+          qta: qta,
+          causale: causale,
+          corsoId: corsoId,
+          note: note,
+        ),
+      ],
+      by: by,
+      date: date,
+    );
+    return created.single;
+  }
+
+  /// Registra più movimenti aggiornando giacenze e `movimenti`
+  /// in un'unica chiamata `_editLaboratorio`.
+  Future<List<LabMovement>> recordMovements(
+    List<({
+      String itemId,
+      double qta,
+      String causale,
+      String? corsoId,
+      String note,
+    })> entries, {
+    String by = '',
+    String? date,
+  }) async {
+    final validEntries = [
+      for (final e in entries)
+        if (roundLabQty(e.qta).abs() > 1e-6) e,
+    ];
+    if (validEntries.isEmpty) return const [];
+
+    final created = <LabMovement>[];
+    await _editLaboratorio((doc) {
+      created.clear();
+      final items = [
+        for (final r in doc['items'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final movimenti = [
+        for (final r in doc['movimenti'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final movDate = date ?? _today();
+
+      for (final e in validEntries) {
+        final delta = roundLabQty(e.qta);
+        final idx = items.indexWhere((it) => it['id'] == e.itemId);
+        if (idx < 0) {
+          throw StateError('Articolo non trovato (${e.itemId}).');
+        }
+        final oldGiac = (items[idx]['giacenza'] as num?)?.toDouble() ?? 0;
+        final newGiac = roundLabQty(oldGiac + delta);
+        if (newGiac < 0) {
+          final nome = items[idx]['nome'] as String? ?? e.itemId;
+          throw StateError('Giacenza insufficiente per "$nome".');
+        }
+        items[idx]['giacenza'] = _jsonQty(newGiac);
+        final mov = LabMovement(
+          id: newUuid(),
+          data: movDate,
+          item: e.itemId,
+          qta: delta,
+          causale: e.causale,
+          corso: e.corsoId,
+          note: e.note.trim(),
+          by: by,
+        );
+        movimenti.add(mov.toJson());
+        created.add(mov);
+      }
+      if (created.isEmpty) return false;
+      doc['items'] = items;
+      doc['movimenti'] = movimenti;
+      return true;
+    });
+    return created;
+  }
+
+  /// Scarica dalla giacenza i soli consumabili del fabbisogno [need]
+  /// registrando movimenti "consumo corso" con `corso` = `need.course.id`
+  /// in un'unica chiamata `_editLaboratorio`.
+  Future<List<LabMovement>> unloadCourseConsumables(
+    LabCourseNeed need, {
+    String by = '',
+    String note = '',
+    String? date,
+  }) async {
+    final consumables = [
+      for (final r in need.items)
+        if (r.item.categoria.isConsumable &&
+            !r.missingFromCatalog &&
+            r.fabbisogno > 0)
+          r,
+    ];
+    if (consumables.isEmpty) return const [];
+
+    final created = <LabMovement>[];
+    await _editLaboratorio((doc) {
+      created.clear();
+      final items = [
+        for (final r in doc['items'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final movimenti = [
+        for (final r in doc['movimenti'] as List? ?? const [])
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+      final movDate = date ?? _today();
+
+      for (final r in consumables) {
+        final idx = items.indexWhere((it) => it['id'] == r.item.id);
+        if (idx < 0) continue;
+        final avail = (items[idx]['giacenza'] as num?)?.toDouble() ?? 0;
+        if (avail <= 0) continue;
+        final delta = roundLabQty(math.min(r.fabbisogno, avail));
+        if (delta <= 0) continue;
+        final nextGiac = roundLabQty(math.max(0.0, avail - delta));
+        items[idx]['giacenza'] = _jsonQty(nextGiac);
+        final mov = LabMovement(
+          id: newUuid(),
+          data: movDate,
+          item: r.item.id,
+          qta: -delta,
+          causale: LabMovement.consumoCorso,
+          corso: need.course.id,
+          note: note.trim(),
+          by: by,
+        );
+        movimenti.add(mov.toJson());
+        created.add(mov);
+      }
+      if (created.isEmpty) return false;
+      doc['items'] = items;
+      doc['movimenti'] = movimenti;
+      return true;
+    });
+    return created;
   }
 
   Future<void> deleteItem(String itemId) async {

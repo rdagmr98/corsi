@@ -27,14 +27,35 @@ enum LabCategory {
 }
 
 String fmtLabNum(double v) {
-  if (v == v.roundToDouble()) return v.toInt().toString();
-  final fixed = v.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
+  final r = roundLabQty(v);
+  if (r == r.roundToDouble()) return r.toInt().toString();
+  final fixed = r.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
   return fixed.replaceAll('.', ',');
 }
 
-dynamic _jsonNum(double v) => v == v.roundToDouble() ? v.toInt() : v;
+double roundLabQty(double v) => double.parse(v.toStringAsFixed(4));
+
+dynamic _jsonNum(double v) {
+  final r = roundLabQty(v);
+  return r == r.roundToDouble() ? r.toInt() : r;
+}
+
+enum LabCalibrationStatus { none, ok, expiringSoon, expired }
 
 class LabItem {
+  static const Object _s = Object();
+  static const Set<String> knownKeys = {
+    'id',
+    'nome',
+    'categoria',
+    'unita',
+    'giacenza',
+    'ubicazione',
+    'note',
+    'scortaMin',
+    'taratura',
+  };
+
   final String id;
   final String nome;
   final LabCategory categoria;
@@ -42,6 +63,9 @@ class LabItem {
   final double giacenza;
   final String ubicazione;
   final String note;
+  final double? scortaMin;
+  final String? taratura;
+  final Map<String, dynamic> extra;
 
   const LabItem({
     required this.id,
@@ -51,21 +75,61 @@ class LabItem {
     this.giacenza = 0,
     this.ubicazione = '',
     this.note = '',
+    this.scortaMin,
+    this.taratura,
+    this.extra = const {},
   });
 
-  factory LabItem.fromJson(Map<String, dynamic> j) => LabItem(
-        id: j['id'] as String? ?? '',
-        nome: j['nome'] as String? ?? '',
-        categoria: LabCategory.fromString(j['categoria'] as String?),
-        unita: (j['unita'] as String?)?.trim().isNotEmpty == true
-            ? (j['unita'] as String).trim()
-            : 'pz',
-        giacenza: (j['giacenza'] as num?)?.toDouble() ?? 0,
-        ubicazione: j['ubicazione'] as String? ?? '',
-        note: j['note'] as String? ?? '',
-      );
+  bool get isLowStock => scortaMin != null && giacenza < scortaMin!;
+
+  DateTime? get taraturaDate {
+    if (categoria != LabCategory.strumento) return null;
+    final t = taratura?.trim() ?? '';
+    if (t.isEmpty) return null;
+    return DateTime.tryParse(t);
+  }
+
+  LabCalibrationStatus calibrationStatus([DateTime? now]) {
+    final exp = taraturaDate;
+    if (exp == null) return LabCalibrationStatus.none;
+    final ref = now ?? DateTime.now();
+    final todayUtc = DateTime.utc(ref.year, ref.month, ref.day);
+    final expUtc = DateTime.utc(exp.year, exp.month, exp.day);
+    final diff = expUtc.difference(todayUtc).inDays;
+    if (diff < 0) return LabCalibrationStatus.expired;
+    if (diff <= 30) return LabCalibrationStatus.expiringSoon;
+    return LabCalibrationStatus.ok;
+  }
+
+  bool calibrationDue([DateTime? now]) {
+    final st = calibrationStatus(now);
+    return st == LabCalibrationStatus.expired ||
+        st == LabCalibrationStatus.expiringSoon;
+  }
+
+  factory LabItem.fromJson(Map<String, dynamic> j) {
+    final rawTar = (j['taratura'] as String?)?.trim();
+    return LabItem(
+      id: j['id'] as String? ?? '',
+      nome: j['nome'] as String? ?? '',
+      categoria: LabCategory.fromString(j['categoria'] as String?),
+      unita: (j['unita'] as String?)?.trim().isNotEmpty == true
+          ? (j['unita'] as String).trim()
+          : 'pz',
+      giacenza: (j['giacenza'] as num?)?.toDouble() ?? 0,
+      ubicazione: j['ubicazione'] as String? ?? '',
+      note: j['note'] as String? ?? '',
+      scortaMin: (j['scortaMin'] as num?)?.toDouble(),
+      taratura: (rawTar != null && rawTar.isNotEmpty) ? rawTar : null,
+      extra: {
+        for (final e in j.entries)
+          if (!knownKeys.contains(e.key)) e.key: e.value,
+      },
+    );
+  }
 
   Map<String, dynamic> toJson() => {
+        ...extra,
         'id': id,
         'nome': nome,
         'categoria': categoria.value,
@@ -73,6 +137,9 @@ class LabItem {
         'giacenza': _jsonNum(giacenza),
         'ubicazione': ubicazione,
         'note': note,
+        if (scortaMin != null) 'scortaMin': _jsonNum(scortaMin!),
+        if (taratura != null && taratura!.trim().isNotEmpty)
+          'taratura': taratura!.trim(),
       };
 
   LabItem copyWith({
@@ -83,6 +150,9 @@ class LabItem {
     double? giacenza,
     String? ubicazione,
     String? note,
+    Object? scortaMin = _s,
+    Object? taratura = _s,
+    Map<String, dynamic>? extra,
   }) =>
       LabItem(
         id: id ?? this.id,
@@ -92,7 +162,92 @@ class LabItem {
         giacenza: giacenza ?? this.giacenza,
         ubicazione: ubicazione ?? this.ubicazione,
         note: note ?? this.note,
+        scortaMin: identical(scortaMin, _s)
+            ? this.scortaMin
+            : scortaMin as double?,
+        taratura: identical(taratura, _s)
+            ? this.taratura
+            : taratura as String?,
+        extra: extra ?? this.extra,
       );
+}
+
+class LabMovement {
+  static const String carico = 'carico';
+  static const String scarico = 'scarico';
+  static const String consumoCorso = 'consumo corso';
+  static const String rettifica = 'rettifica';
+
+  static const Set<String> knownKeys = {
+    'id',
+    'data',
+    'item',
+    'qta',
+    'causale',
+    'corso',
+    'note',
+    'by',
+  };
+
+  final String id;
+  final String data;
+  final String item;
+  final double qta;
+  final String causale;
+  final String? corso;
+  final String note;
+  final String by;
+  final Map<String, dynamic> extra;
+
+  const LabMovement({
+    required this.id,
+    required this.data,
+    required this.item,
+    required this.qta,
+    required this.causale,
+    this.corso,
+    this.note = '',
+    this.by = '',
+    this.extra = const {},
+  });
+
+  String get causaleLabel => switch (causale) {
+        carico => 'Carico',
+        scarico => 'Scarico',
+        consumoCorso => 'Consumo corso',
+        rettifica => 'Rettifica',
+        _ => causale,
+      };
+
+  factory LabMovement.fromJson(Map<String, dynamic> j) {
+    final rawCorso = (j['corso'] as String?)?.trim();
+    return LabMovement(
+      id: j['id'] as String? ?? '',
+      data: j['data'] as String? ?? '',
+      item: j['item'] as String? ?? '',
+      qta: (j['qta'] as num?)?.toDouble() ?? 0,
+      causale: j['causale'] as String? ?? carico,
+      corso: (rawCorso != null && rawCorso.isNotEmpty) ? rawCorso : null,
+      note: j['note'] as String? ?? '',
+      by: j['by'] as String? ?? '',
+      extra: {
+        for (final e in j.entries)
+          if (!knownKeys.contains(e.key)) e.key: e.value,
+      },
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        ...extra,
+        'id': id,
+        'data': data,
+        'item': item,
+        'qta': _jsonNum(qta),
+        'causale': causale,
+        if (corso != null && corso!.trim().isNotEmpty) 'corso': corso!.trim(),
+        'note': note,
+        'by': by,
+      };
 }
 
 class LabMaterial {

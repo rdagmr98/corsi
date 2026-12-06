@@ -260,20 +260,63 @@ void main() {
     expect(bytes.length, greaterThan(1000));
   });
 
-  test('serializzazione modelli e mergeBackup laboratorio.json', () {
-    const item = LabItem(
-      id: 'id-1',
-      nome: 'Chiave dinamometrica 5-25 Nm',
-      categoria: LabCategory.strumento,
-      unita: 'pz',
-      giacenza: 2,
-      ubicazione: 'Lab. meccanico, armadio 3',
-      note: 'Tarata 2026',
-    );
+  test('serializzazione modelli, normalizeLaboratorio e mergeBackup laboratorio.json', () {
+    final item = LabItem.fromJson(const {
+      'id': 'id-1',
+      'nome': 'Chiave dinamometrica 5-25 Nm',
+      'categoria': 'strumento',
+      'unita': 'pz',
+      'giacenza': 2,
+      'ubicazione': 'Lab. meccanico, armadio 3',
+      'note': 'Tarata 2026',
+      'scortaMin': 3,
+      'taratura': '2026-12-20',
+      'campoExtra': 'conservato',
+    });
+    expect(item.scortaMin, 3);
+    expect(item.taratura, '2026-12-20');
+    expect(item.isLowStock, isTrue);
+    expect(item.calibrationStatus(DateTime(2026, 12, 6)),
+        LabCalibrationStatus.expiringSoon);
+    expect(item.calibrationStatus(DateTime(2026, 12, 21)),
+        LabCalibrationStatus.expired);
+    expect(item.calibrationStatus(DateTime(2026, 11, 1)),
+        LabCalibrationStatus.ok);
+
     final item2 = LabItem.fromJson(item.toJson());
     expect(item2.id, item.id);
     expect(item2.categoria, LabCategory.strumento);
     expect(item2.giacenza, 2);
+    expect(item2.scortaMin, 3);
+    expect(item2.taratura, '2026-12-20');
+    expect(item2.toJson()['campoExtra'], 'conservato');
+
+    const mov1 = LabMovement(
+      id: 'm-1',
+      data: '2026-12-05',
+      item: 'id-1',
+      qta: 5,
+      causale: LabMovement.carico,
+      corso: 'c1',
+      note: 'DDT 12',
+      by: 'tm1',
+    );
+    final mov2 = LabMovement.fromJson(mov1.toJson());
+    expect(mov2.id, 'm-1');
+    expect(mov2.qta, 5);
+    expect(mov2.causale, LabMovement.carico);
+    expect(mov2.corso, 'c1');
+    expect(mov2.note, 'DDT 12');
+    expect(mov2.by, 'tm1');
+
+    final norm = GhDbService.normalizeLaboratorio({
+      'items': [item.toJson()],
+      'piani': const {},
+      'movimenti': [mov1.toJson()],
+      'extraRoot': {'k': 1},
+    });
+    expect((norm['movimenti'] as List).length, 1);
+    expect(norm['extraRoot'], {'k': 1});
 
     const plan = LabPlan(
       obiettivo: 'Serraggio controllato',
@@ -295,6 +338,8 @@ void main() {
       'laboratorio.json': {
         'items': [item.toJson()],
         'piani': {'101': plan.toJson()},
+        'movimenti': [mov1.toJson()],
+        'extraRoot': 'keep',
       },
     }, {
       'laboratorio.json': {
@@ -306,6 +351,18 @@ void main() {
           '101': plan.copyWith(rev: 99).toJson(),
           '102': plan.toJson(),
         },
+        'movimenti': [
+          mov1.toJson()..['note'] = 'Altra nota',
+          const LabMovement(
+            id: 'm-2',
+            data: '2026-12-06',
+            item: 'id-1',
+            qta: -1,
+            causale: LabMovement.scarico,
+            by: 'tm1',
+          ).toJson(),
+        ],
+        'otherRoot': 99,
       },
     });
     final outLab = merged['laboratorio.json']!.data as Map<String, dynamic>;
@@ -313,6 +370,11 @@ void main() {
     expect(((outLab['items'] as List).first as Map)['nome'], 'Chiave dinamometrica 5-25 Nm');
     expect((outLab['piani'] as Map).keys.toSet(), {'101', '102'});
     expect(((outLab['piani'] as Map)['101'] as Map)['rev'], 3);
+    expect((outLab['movimenti'] as List).length, 2);
+    expect(((outLab['movimenti'] as List).first as Map)['note'], 'DDT 12');
+    expect(((outLab['movimenti'] as List).last as Map)['id'], 'm-2');
+    expect(outLab['extraRoot'], 'keep');
+    expect(outLab['otherRoot'], 99);
   });
 
   testWidgets('LessonDescriber mostra link Piano di laboratorio solo con openLabPlan',
@@ -1093,12 +1155,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Passa alla scheda Dotazioni
+    // Passa alla scheda Dotazioni: senza allerte le categorie partono chiuse
     await tester.tap(find.text('Dotazioni'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Attrezzi (1)'), findsOneWidget);
-    expect(find.text('Consumabili (1)'), findsOneWidget);
+    expect(find.text('Attrezzi'), findsOneWidget);
+    expect(find.text('Consumabili'), findsOneWidget);
+    expect(find.text('Pinza frenafili'), findsNothing);
+
+    await tester.tap(find.text('Espandi tutto'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pinza frenafili'), findsOneWidget);
     expect(find.text('Ubicazione'), findsNothing);
     expect(find.text('Armadio X'), findsNothing);
     expect(find.text('1 piano'), findsOneWidget);
@@ -1139,7 +1207,7 @@ void main() {
     expect(find.text('2 modifiche'), findsOneWidget);
     expect(saveBtn().onPressed, isNotNull);
 
-    // Salva: una sola chiamata al salvataggio
+    // Salva: una sola chiamata al salvataggio e registra due rettifiche
     await tester.tap(find.text('Salva'));
     await tester.pumpAndSettle();
 
@@ -1147,6 +1215,13 @@ void main() {
     expect(find.text('Modifica'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
     expect(find.text('7,5'), findsOneWidget);
+
+    final movs = svc.getMovimenti();
+    expect(movs.length, 2);
+    expect(movs.every((m) => m.causale == LabMovement.rettifica && m.by == 'tm1'), isTrue);
+    final movByItem = {for (final m in movs) m.item: m};
+    expect(movByItem['it-a']!.qta, 9);
+    expect(movByItem['it-b']!.qta, -2.5);
   });
 
   testWidgets('Fabbisogno corso stile tabella e direttore senza bozze',
@@ -1212,18 +1287,24 @@ void main() {
     expect(find.text('Bozze'), findsNothing);
     expect(find.text('Approvati'), findsNothing);
 
-    // Tab 2: direttore senza Modifica
+    // Tab 2: direttore senza Modifica né Carico/Scarico
     await tester.tap(find.text('Dotazioni'));
     await tester.pumpAndSettle();
     expect(find.text('Modifica'), findsNothing);
+    expect(find.text('Carico'), findsNothing);
+    expect(find.text('Scarico'), findsNothing);
     expect(find.text('Ubicazione'), findsNothing);
 
-    // Tab 3: Fabbisogno corso
+    // Tab 3: Fabbisogno corso (senza azioni TM)
     await tester.tap(find.text('Fabbisogno corso'));
     await tester.pumpAndSettle();
+    expect(find.text('Registra arrivi'), findsNothing);
+    expect(find.text('Scarica consumi del corso'), findsNothing);
 
-    // Raggruppato per categoria, niente Ubicazione, niente articolo della bozza
-    expect(find.text('Attrezzi (1)'), findsOneWidget);
+    // Raggruppato per categoria (aperto di default perché manca 1 voce),
+    // niente Ubicazione, niente articolo della bozza
+    expect(find.text('Attrezzi'), findsOneWidget);
+    expect(find.text('1 da approvvigionare'), findsOneWidget);
     expect(find.text('Pinza frenafili'), findsOneWidget);
     expect(find.text('Rivetti bozza'), findsNothing);
     expect(find.text('Ubicazione nascosta'), findsNothing);
@@ -1306,6 +1387,9 @@ void main() {
     await tester.tap(find.text('Modifica'));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Espandi tutto'));
+    await tester.pumpAndSettle();
+
     // Delete icon: it-used è bloccata, it-free è abilitata
     final deleteIcons = tester.widgetList<IconButton>(
       find.widgetWithIcon(IconButton, Icons.delete_outline),
@@ -1314,13 +1398,14 @@ void main() {
     expect(deleteIcons.any((b) => b.onPressed == null), isTrue);
     expect(deleteIcons.any((b) => b.onPressed != null), isTrue);
 
-    // Aggiungi voce nel gruppo Strumenti -> aggiunge riga vuota con errore nome e Salva disabilitato
+    // Aggiungi voce nel gruppo Strumenti -> apre Strumenti, aggiunge riga vuota con errore nome e Salva disabilitato
     await tester.tap(find.text('Aggiungi voce'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Strumenti').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('Strumenti (1)'), findsOneWidget);
+    expect(find.text('Strumenti'), findsWidgets);
+    expect(find.text('1 voce'), findsWidgets);
     expect(find.text('Nome obbligatorio'), findsOneWidget);
     FilledButton saveBtn() => tester.widget<FilledButton>(
           find.ancestor(
@@ -1356,5 +1441,345 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Modifica'), findsOneWidget);
     expect(find.text('Micrometro'), findsNothing);
+  });
+
+  test('movimento aggiorna giacenza, rettifica da saveItems, scarico consumi solo consumabili e conserva movimenti',
+      () async {
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-riv',
+          nome: 'Rivetti',
+          categoria: LabCategory.consumabile,
+          unita: 'pz',
+          giacenza: 100,
+          scortaMin: 20,
+        ).toJson(),
+        const LabItem(
+          id: 'it-filo',
+          nome: 'Filo inox',
+          categoria: LabCategory.consumabile,
+          unita: 'm',
+          giacenza: 5,
+        ).toJson(),
+        const LabItem(
+          id: 'it-pinza',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 10,
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          perPostazione: 2,
+          materiali: [
+            LabMaterial(item: 'it-riv', qta: 10, per: LabMaterial.perFrequentatore), // 40
+            LabMaterial(item: 'it-filo', qta: 3, per: LabMaterial.perFrequentatore), // 12 (avail 5!)
+            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // 2 (riusabile!)
+          ],
+          bozza: false,
+        ).toJson(),
+      },
+      'movimenti': [
+        const LabMovement(
+          id: 'm-init',
+          data: '2026-12-01',
+          item: 'it-riv',
+          qta: 100,
+          causale: LabMovement.carico,
+          by: 'tm1',
+        ).toJson(),
+      ],
+      'customMeta': {'versione': 2},
+    };
+    var editCalls = 0;
+    final svc = LabService(
+      readDoc: () => doc,
+      editDoc: (edit) async {
+        editCalls++;
+        edit(doc);
+      },
+    );
+
+    // 1) Carico e scarico aggiornano giacenza e movimenti in una sola chiamata
+    await svc.recordMovement(
+      itemId: 'it-riv',
+      qta: 20,
+      causale: LabMovement.carico,
+      note: 'DDT 1',
+      by: 'tm1',
+      date: '2026-12-02',
+    );
+    expect(editCalls, 1);
+    expect(svc.getItemsMap()['it-riv']!.giacenza, 120);
+
+    await svc.recordMovement(
+      itemId: 'it-riv',
+      qta: -10,
+      causale: LabMovement.scarico,
+      by: 'tm1',
+      date: '2026-12-03',
+    );
+    expect(editCalls, 2);
+    expect(svc.getItemsMap()['it-riv']!.giacenza, 110);
+
+    // Scarico oltre giacenza bloccato
+    await expectLater(
+      svc.recordMovement(
+        itemId: 'it-filo',
+        qta: -50,
+        causale: LabMovement.scarico,
+        by: 'tm1',
+      ),
+      throwsStateError,
+    );
+
+    // Storico movimenti ordinato dal più recente con giacenza risultante
+    final hist = svc.movimentiForItem('it-riv');
+    expect(hist.length, 3);
+    expect(hist[0].movement.qta, -10);
+    expect(hist[0].giacenzaRisultante, 110);
+    expect(hist[1].movement.qta, 20);
+    expect(hist[1].giacenzaRisultante, 120);
+    expect(hist[2].movement.qta, 100);
+    expect(hist[2].giacenzaRisultante, 100);
+
+    // 2) Rettifica automatica da saveItems quando cambia giacenza
+    final beforeSave = editCalls;
+    final pinza = svc.getItemsMap()['it-pinza']!;
+    await svc.saveItems(
+      [pinza.copyWith(giacenza: 8)],
+      by: 'tm1',
+      date: '2026-12-04',
+    );
+    expect(editCalls, beforeSave + 1);
+    expect(svc.getItemsMap()['it-pinza']!.giacenza, 8);
+    final pinzaHist = svc.movimentiForItem('it-pinza');
+    expect(pinzaHist.single.movement.causale, LabMovement.rettifica);
+    expect(pinzaHist.single.movement.qta, -2);
+
+    // Salvataggio senza cambio giacenza non crea rettifiche
+    await svc.saveItems(
+      [svc.getItemsMap()['it-pinza']!.copyWith(note: 'Controllata')],
+      by: 'tm1',
+    );
+    expect(svc.movimentiForItem('it-pinza').length, 1);
+
+    // 3) Scarico consumi del corso: solo consumabili, mai attrezzi/strumenti/componenti
+    final course = makeCourse(4); // 4 freq, 2/post -> 2 postazioni
+    final need = LabService.computeCourseNeed(
+      course: course,
+      courseType: makeCourseType(),
+      items: svc.getItems(),
+      piani: svc.getPiani(),
+    );
+    final beforeCalls = editCalls;
+    final unloaded = await svc.unloadCourseConsumables(
+      need,
+      by: 'tm1',
+      date: '2026-12-05',
+    );
+    expect(editCalls, beforeCalls + 1);
+    expect(unloaded.length, 2);
+    expect(unloaded.every((m) => m.causale == LabMovement.consumoCorso && m.corso == 'c1'),
+        isTrue);
+    // Rivetti: 110 - 40 = 70
+    expect(svc.getItemsMap()['it-riv']!.giacenza, 70);
+    // Filo: 5 - min(12, 5) = 0 (mai negativa)
+    expect(svc.getItemsMap()['it-filo']!.giacenza, 0);
+    // Pinza (attrezzo): invariata a 8
+    expect(svc.getItemsMap()['it-pinza']!.giacenza, 8);
+    expect(svc.lastCourseConsumablesUnloadDate('c1'), '2026-12-05');
+
+    // 4) Salvataggio di piani conserva "movimenti" e altre chiavi
+    final movCountBefore = (doc['movimenti'] as List).length;
+    await svc.savePlan(
+      102,
+      const LabPlan(obiettivo: 'Nuovo piano', bozza: true),
+    );
+    expect((doc['movimenti'] as List).length, movCountBefore);
+    expect(doc['customMeta'], {'versione': 2});
+  });
+
+  testWidgets('Dotazioni e Fabbisogno: fisarmonica, allerte, Carico, storico e azioni corso TM',
+      (tester) async {
+    tester.view.physicalSize = const Size(1366, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final ct = makeCourseType();
+    final course = makeCourse(4);
+    final nowReal = DateTime.now();
+    final todayIso = fmtLabIsoDate(nowReal);
+    final todayIt = fmtLabAggDate(todayIso);
+    final expiredIso = fmtLabIsoDate(nowReal.subtract(const Duration(days: 5)));
+    final soonIso = fmtLabIsoDate(nowReal.add(const Duration(days: 10)));
+
+    final doc = <String, dynamic>{
+      'items': [
+        const LabItem(
+          id: 'it-riv',
+          nome: 'Rivetti aeronautici',
+          categoria: LabCategory.consumabile,
+          unita: 'pz',
+          giacenza: 10,
+          scortaMin: 20, // sotto scorta -> Consumabili aperta di default
+        ).toJson(),
+        LabItem(
+          id: 'it-cal',
+          nome: 'Calibro ventesimale',
+          categoria: LabCategory.strumento,
+          unita: 'pz',
+          giacenza: 3,
+          taratura: expiredIso, // taratura scaduta -> Strumenti aperta di default
+        ).toJson(),
+        LabItem(
+          id: 'it-din',
+          nome: 'Chiave dinamometrica',
+          categoria: LabCategory.strumento,
+          unita: 'pz',
+          giacenza: 2,
+          taratura: soonIso, // entro 30 gg
+        ).toJson(),
+        const LabItem(
+          id: 'it-pinza',
+          nome: 'Pinza frenafili',
+          categoria: LabCategory.attrezzo,
+          unita: 'pz',
+          giacenza: 10, // nessuna allerta -> Attrezzi chiusa di default
+        ).toJson(),
+      ],
+      'piani': {
+        '101': const LabPlan(
+          perPostazione: 2,
+          materiali: [
+            LabMaterial(item: 'it-riv', qta: 10, per: LabMaterial.perFrequentatore), // fab 40, manc 30
+            LabMaterial(item: 'it-pinza', qta: 1, per: LabMaterial.perPostazione), // fab 2, manc 0
+          ],
+          bozza: false,
+        ).toJson(),
+      },
+      'movimenti': <dynamic>[],
+    };
+
+    var editCalls = 0;
+    final svc = LabService(
+      readDoc: () => doc,
+      readCourseTypes: () => [ct],
+      editDoc: (edit) async {
+        editCalls++;
+        edit(doc);
+      },
+    );
+    final tmUser = AppUser(
+      id: 'tm1',
+      nome: 'Mario',
+      cognome: 'Rossi',
+      role: 'admin_master',
+      createdAt: nowReal,
+      updatedAt: nowReal,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LabTab(
+            tm: tmUser,
+            labService: svc,
+            courseTypes: [ct],
+            courses: [course],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Dotazioni: Consumabili e Strumenti aperte (allerte), Attrezzi chiusa
+    await tester.tap(find.text('Dotazioni'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rivetti aeronautici'), findsOneWidget);
+    expect(find.text('Calibro ventesimale'), findsOneWidget);
+    expect(find.text('Pinza frenafili'), findsNothing);
+    expect(find.text('1 sotto scorta'), findsOneWidget);
+    expect(find.text('2 tarature (1 scad.)'), findsOneWidget);
+
+    // Giacenza sotto scorta in kWarning, tarature scaduta in kError / entro 30gg in kWarning
+    final rivGiac = tester.widget<Text>(find.text('10').first);
+    expect(rivGiac.style?.color, kWarning);
+    final expText = tester.widget<Text>(find.text(fmtLabAggDate(expiredIso)));
+    expect(expText.style?.color, kError);
+    final soonText = tester.widget<Text>(find.text(fmtLabAggDate(soonIso)));
+    expect(soonText.style?.color, kWarning);
+
+    // Filtro "Tarature da fare" mostra solo strumenti con taratura dovuta
+    await tester.tap(find.text('Tarature da fare'));
+    await tester.pumpAndSettle();
+    expect(find.text('Calibro ventesimale'), findsOneWidget);
+    expect(find.text('Chiave dinamometrica'), findsOneWidget);
+    expect(find.text('Rivetti aeronautici'), findsNothing);
+    await tester.tap(find.text('Tarature da fare'));
+    await tester.pumpAndSettle();
+
+    // Carico da barra Dotazioni
+    await tester.tap(find.text('Carico'));
+    await tester.pumpAndSettle();
+    expect(find.text('Carico di magazzino'), findsOneWidget);
+    await tester.tap(find.text('Pinza frenafili').last);
+    await tester.pumpAndSettle();
+    final qtaField = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.hintText == '0',
+    );
+    await tester.enterText(qtaField, '5');
+    await tester.tap(find.text('Registra carico'));
+    await tester.pumpAndSettle();
+    expect(editCalls, 1);
+    expect(svc.getItemsMap()['it-pinza']!.giacenza, 15);
+
+    // Apri Attrezzi con Espandi tutto e apri storico della riga Pinza frenafili
+    await tester.tap(find.text('Espandi tutto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pinza frenafili'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.history).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Storico movimenti · Pinza frenafili'), findsOneWidget);
+    expect(find.text('+5 pz'), findsOneWidget);
+    expect(find.text('15 pz'), findsOneWidget);
+    expect(find.text('Rossi Mario'), findsOneWidget);
+    await tester.tap(find.text('Chiudi'));
+    await tester.pumpAndSettle();
+
+    // Fabbisogno corso: Registra arrivi + Scarica consumi del corso
+    await tester.tap(find.text('Fabbisogno corso'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Registra arrivi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Compila mancanze'));
+    await tester.pump();
+    await tester.tap(find.text('Registra carichi (1)'));
+    await tester.pumpAndSettle();
+    expect(editCalls, 2);
+    expect(svc.getItemsMap()['it-riv']!.giacenza, 40);
+
+    // Scarica consumi del corso -> conferma elenco -> diventa "Consumi scaricati il gg/mm/aaaa"
+    await tester.tap(find.text('Scarica consumi del corso'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rivetti aeronautici'), findsWidgets);
+    await tester.tap(find.text('Scarica consumi'));
+    await tester.pumpAndSettle();
+    expect(editCalls, 3);
+    expect(svc.getItemsMap()['it-riv']!.giacenza, 0);
+    expect(svc.getItemsMap()['it-pinza']!.giacenza, 15);
+    expect(find.text('Consumi scaricati il $todayIt'), findsOneWidget);
+
+    // Rifarlo chiede conferma esplicita
+    await tester.tap(find.text('Consumi scaricati il $todayIt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Consumi già scaricati'), findsOneWidget);
+    await tester.tap(find.text('Annulla'));
+    await tester.pumpAndSettle();
   });
 }

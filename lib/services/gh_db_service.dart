@@ -104,17 +104,25 @@ class GhDbService {
     if (u.containsKey('nascita')) 'nascita': _crypto.decryptNullable(u['nascita'] as String?),
   };
 
+  /// Normalizza `laboratorio.json` conservando tutte le chiavi esistenti
+  /// (items, piani, movimenti e qualunque altra chiave futura/sconosciuta).
+  static Map<String, dynamic> normalizeLaboratorio(dynamic data) {
+    final m = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
+    return <String, dynamic>{
+      ...m,
+      'items': List<dynamic>.from(m['items'] as List? ?? const []),
+      'piani': Map<String, dynamic>.from(m['piani'] as Map? ?? const {}),
+      'movimenti': List<dynamic>.from(m['movimenti'] as List? ?? const []),
+    };
+  }
+
   dynamic _normalizeLoaded(String fileName, dynamic data) {
     if (fileName == 'users.json') {
       final items = List<Map<String, dynamic>>.from(data as List? ?? []);
       return items.map(_decryptUser).toList();
     }
     if (fileName == 'laboratorio.json') {
-      final m = data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{};
-      return <String, dynamic>{
-        'items': List<dynamic>.from(m['items'] as List? ?? const []),
-        'piani': Map<String, dynamic>.from(m['piani'] as Map? ?? const {}),
-      };
+      return normalizeLaboratorio(data);
     }
     return data;
   }
@@ -229,6 +237,7 @@ class GhDbService {
           'laboratorio.json' => <String, dynamic>{
               'items': <dynamic>[],
               'piani': <String, dynamic>{},
+              'movimenti': <dynamic>[],
             },
           _ => <dynamic>[],
         },
@@ -496,25 +505,45 @@ class GhDbService {
         final add = [for (final m in b) if (!ids.contains((m as Map)['id'])) m];
         if (add.isNotEmpty) out[e.key] = (data: [...?cur, ...add], added: add.length);
       } else if (e.key == 'laboratorio.json' && b is Map) {
-        final curMap = cur is Map ? Map<String, dynamic>.from(cur) : const {};
+        final curMap = cur is Map ? Map<String, dynamic>.from(cur) : const <String, dynamic>{};
+        final bMap = Map<String, dynamic>.from(b);
         final curItems = List<dynamic>.from(curMap['items'] as List? ?? const []);
         final curPiani = Map<String, dynamic>.from(curMap['piani'] as Map? ?? const {});
+        final curMovs = List<dynamic>.from(curMap['movimenti'] as List? ?? const []);
         final itemIds = {for (final m in curItems) (m as Map)['id']};
         final addItems = [
-          for (final m in b['items'] as List? ?? const [])
+          for (final m in bMap['items'] as List? ?? const [])
             if (!itemIds.contains((m as Map)['id'])) m,
         ];
-        final bPiani = Map<String, dynamic>.from(b['piani'] as Map? ?? const {});
+        final bPiani = Map<String, dynamic>.from(bMap['piani'] as Map? ?? const {});
         final addPiani = {
           for (final p in bPiani.entries)
             if (!curPiani.containsKey(p.key)) p.key: p.value,
         };
-        final added = addItems.length + addPiani.length;
+        final movIds = {for (final m in curMovs) (m as Map)['id']};
+        final addMovs = [
+          for (final m in bMap['movimenti'] as List? ?? const [])
+            if (!movIds.contains((m as Map)['id'])) m,
+        ];
+        final extraKeys = {
+          for (final k in bMap.entries)
+            if (k.key != 'items' &&
+                k.key != 'piani' &&
+                k.key != 'movimenti' &&
+                !curMap.containsKey(k.key))
+              k.key: k.value,
+        };
+        final added =
+            addItems.length + addPiani.length + addMovs.length + extraKeys.length;
         if (added > 0) {
           out[e.key] = (
             data: <String, dynamic>{
+              ...curMap,
+              ...extraKeys,
               'items': [...curItems, ...addItems],
               'piani': {...curPiani, ...addPiani},
+              if (curMap.containsKey('movimenti') || bMap.containsKey('movimenti'))
+                'movimenti': [...curMovs, ...addMovs],
             },
             added: added,
           );
@@ -626,17 +655,9 @@ class GhDbService {
           bool Function(List<Map<String, dynamic>> all) edit) =>
       _editMerge('questionnaires.json', 'aggiornamento questionari', edit);
 
-  /// Dotazioni e piani di laboratorio (`{"items": [...], "piani": {...}}`).
-  Map<String, dynamic> get laboratorio {
-    final m = _getData('laboratorio.json') as Map?;
-    if (m == null) {
-      return <String, dynamic>{'items': <dynamic>[], 'piani': <String, dynamic>{}};
-    }
-    return <String, dynamic>{
-      'items': List<dynamic>.from(m['items'] as List? ?? const []),
-      'piani': Map<String, dynamic>.from(m['piani'] as Map? ?? const {}),
-    };
-  }
+  /// Dotazioni, piani e movimenti di laboratorio (`{"items": [...], "piani": {...}, "movimenti": [...]}`).
+  Map<String, dynamic> get laboratorio =>
+      normalizeLaboratorio(_getData('laboratorio.json'));
 
   /// Read-modify-write con merge su `laboratorio.json`, adattato per Map.
   Future<void> editLaboratorio(
@@ -692,12 +713,9 @@ class GhDbService {
     for (var attempt = 1;; attempt++) {
       _cache[f] = await _fetchFile(f);
       final raw = _getData(f);
-      final doc = raw is Map
-          ? <String, dynamic>{
-              'items': List<dynamic>.from(raw['items'] as List? ?? const []),
-              'piani': Map<String, dynamic>.from(raw['piani'] as Map? ?? const {}),
-            }
-          : <String, dynamic>{'items': <dynamic>[], 'piani': <String, dynamic>{}};
+      final doc = f == 'laboratorio.json'
+          ? normalizeLaboratorio(raw)
+          : (raw is Map ? Map<String, dynamic>.from(raw) : <String, dynamic>{});
       if (!edit(doc)) return;
       try {
         await _writeFile(f, doc, msg, merge: true);
