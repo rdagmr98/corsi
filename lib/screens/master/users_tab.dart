@@ -370,6 +370,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     final usernameCtrl = TextEditingController();
     final passwordCtrl = TextEditingController();
     final mamlCtrl = TextEditingController();
+    final birthCtrl = TextEditingController();
     UserRole selectedRole = _filterRole ?? UserRole.attendee;
 
     final allQuals = _refService.amcQualifications();
@@ -470,6 +471,18 @@ class _UsersTabState extends ConsumerState<UsersTab> {
           ];
 
           final extra = <Widget>[
+            if (selectedRole == UserRole.attendee)
+              LabeledField(
+                label: 'Data e luogo di nascita (certificati)',
+                child: TextField(
+                  controller: birthCtrl,
+                  style: const TextStyle(color: kText, fontSize: 13),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'es. 1 January 2000, Viterbo',
+                  ),
+                ),
+              ),
             if (isTeachingRole)
               LabeledField(
                 label: 'N. MAML',
@@ -646,6 +659,9 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                       role: selectedRole,
                       qualifications: isInstructor ? selQuals.toList() : null,
                       mamlNumber: isTeachingRole && maml.isNotEmpty ? maml : null,
+                      nascita: selectedRole == UserRole.attendee
+                          ? birthCtrl.text.trim()
+                          : null,
                     );
                     if (isInstructor) {
                       await AmcService().applyQualifications(
@@ -675,6 +691,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
     usernameCtrl.dispose();
     passwordCtrl.dispose();
     mamlCtrl.dispose();
+    birthCtrl.dispose();
   }
 
   /// Su schermi stretti (< 1100 px) apre il pannello dettaglio in un dialogo

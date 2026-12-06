@@ -47,6 +47,7 @@ class UserService {
     String? titolo,
     String? licenza,
     String? mamlNumber,
+    String? nascita,
   }) async {
     final users = _db.users.toList();
     final now = DateTime.now().toIso8601String();
@@ -64,6 +65,8 @@ class UserService {
       if (titolo != null && titolo.isNotEmpty) 'titolo': titolo,
       if (licenza != null && licenza.isNotEmpty) 'licenza': licenza,
       if (mamlNumber != null && mamlNumber.isNotEmpty) 'maml_number': mamlNumber,
+      // Data e luogo di nascita per i certificati ES-04/05 (cifrati da GhDbService).
+      if (nascita != null && nascita.isNotEmpty) 'nascita': nascita,
       'created_at': now,
       'updated_at': now,
     };

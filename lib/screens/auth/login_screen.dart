@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/course_service.dart';
@@ -162,6 +163,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final cognomeCtrl = TextEditingController();
     final userCtrl = TextEditingController();
     final passCtrl = TextEditingController();
+    final placeCtrl = TextEditingController();
+    DateTime? birthDate;
     UserRole role = UserRole.attendee;
     String? error;
     bool busy = false;
@@ -173,6 +176,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       cognomeCtrl.dispose();
       userCtrl.dispose();
       passCtrl.dispose();
+      placeCtrl.dispose();
       return;
     }
     final courses = _courseService
@@ -263,6 +267,37 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onChanged: (v) => setDlg(() => role = v ?? UserRole.attendee),
                   ),
                   if (role == UserRole.attendee) ...[
+                    // Servono al certificato di fine corso (ES-04/05).
+                    const SizedBox(height: 12),
+                    _fieldLabel('Data di nascita'),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.calendar_today_outlined, size: 16),
+                      label: Text(
+                        birthDate == null
+                            ? 'Scegli la data'
+                            : DateFormat('dd/MM/yyyy').format(birthDate!),
+                      ),
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: ctx,
+                          initialDate: birthDate ?? DateTime(2000),
+                          firstDate: DateTime(1950),
+                          lastDate: DateTime.now(),
+                          initialEntryMode: DatePickerEntryMode.input,
+                        );
+                        if (d != null) setDlg(() => birthDate = d);
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    _fieldLabel('Luogo di nascita'),
+                    TextField(
+                      controller: placeCtrl,
+                      decoration: const InputDecoration(
+                        hintText: 'Comune (provincia)',
+                        isDense: true,
+                      ),
+                      style: const TextStyle(color: kText),
+                    ),
                     const SizedBox(height: 12),
                     if (courses.isEmpty)
                       const Text(
@@ -312,10 +347,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       final cognome = cognomeCtrl.text.trim();
                       final username = userCtrl.text.trim();
                       final password = passCtrl.text;
+                      final place = placeCtrl.text.trim();
+                      final attendee = role == UserRole.attendee;
                       if (nome.isEmpty ||
                           cognome.isEmpty ||
                           username.isEmpty ||
-                          password.length < 4) {
+                          password.length < 4 ||
+                          (attendee && (birthDate == null || place.isEmpty))) {
                         setDlg(() => error =
                             'Compila tutti i campi (password di almeno 4 caratteri).');
                         return;
@@ -339,6 +377,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           username: username,
                           password: password,
                           role: role,
+                          // Come la scrive il certificato: «1 January 2000, Viterbo».
+                          nascita: attendee
+                              ? '${DateFormat('d MMMM yyyy', 'en_US').format(birthDate!)}, $place'
+                              : null,
                         );
                         if (role == UserRole.attendee && selectedCourseId != null) {
                           final course = _courseService.findById(selectedCourseId!);
@@ -377,6 +419,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     cognomeCtrl.dispose();
     userCtrl.dispose();
     passCtrl.dispose();
+    placeCtrl.dispose();
   }
 
   @override
