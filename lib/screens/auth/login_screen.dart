@@ -9,6 +9,7 @@ import '../../services/notification_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
 import '../../widgets/caae_title.dart' show devCredit;
+import '../../widgets/birth_dialog.dart';
 import '../../widgets/change_password_dialog.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -95,6 +96,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         if (mounted) setState(() => _restoring = false);
         return;
       }
+    }
+    // Frequentatori registrati prima che servissero: data e luogo di nascita
+    // per il certificato, chiesti a ogni apertura finché mancano.
+    if (user.userRole == UserRole.attendee &&
+        _userService.birthOf(user.id).isEmpty) {
+      final birth = await askBirthData(context);
+      if (!mounted) return;
+      if (birth != null) await _userService.setBirth(user.id, birth);
+      if (!mounted) return;
     }
     context.go(user.userRole.home);
   }
@@ -378,9 +388,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           password: password,
                           role: role,
                           // Come la scrive il certificato: «1 January 2000, Viterbo».
-                          nascita: attendee
-                              ? '${DateFormat('d MMMM yyyy', 'en_US').format(birthDate!)}, $place'
-                              : null,
+                          nascita:
+                              attendee ? formatBirth(birthDate!, place) : null,
                         );
                         if (role == UserRole.attendee && selectedCourseId != null) {
                           final course = _courseService.findById(selectedCourseId!);

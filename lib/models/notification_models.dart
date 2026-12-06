@@ -51,6 +51,7 @@ class AppNotification {
     if (type.contains('UPDATE_APPROVED')) return Icons.check_circle;
     if (type.contains('PASSWORD_RESET')) return Icons.lock_reset;
     if (type.contains('MAML')) return Icons.badge_outlined;
+    if (type.contains('PROFILE_DATA')) return Icons.assignment_ind_outlined;
     return Icons.notifications;
   }
 }
