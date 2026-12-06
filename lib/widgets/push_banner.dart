@@ -3,6 +3,7 @@ import '../config/gh_config.dart';
 import '../services/notification_service.dart';
 import '../services/web_notification_service.dart';
 import '../theme.dart';
+import 'status_card.dart';
 
 /// Invita ad attivare le notifiche ad app chiusa finché questo browser non è
 /// sottoscritto: il permesso va chiesto da un tocco (iPhone e Chrome bloccano
@@ -51,35 +52,27 @@ class _PushBannerState extends State<PushBanner> {
       return const SizedBox.shrink();
     }
     final denied = permission == 'denied';
-    return Container(
+    return NoticeCard(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-      padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-      decoration: BoxDecoration(
-        color: kPrimary.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: kPrimary.withOpacity(0.6)),
-      ),
-      child: Row(
+      icon: denied || install
+          ? Icons.notifications_off_outlined
+          : Icons.notifications_active_outlined,
+      color: kPrimary,
+      title: install
+          ? 'Notifiche su iPhone'
+          : denied
+              ? 'Notifiche bloccate'
+              : 'Notifiche',
+      text: install
+          ? "Condividi → Aggiungi alla schermata Home, poi apri l'app da lì"
+          : denied
+              ? 'Riattivale dalle impostazioni del sito nel browser'
+              : permission == 'granted'
+                  ? 'Non ancora attive su questo dispositivo'
+                  : 'Lezioni e avvisi anche ad app chiusa',
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            denied || install
-                ? Icons.notifications_off_outlined
-                : Icons.notifications_active_outlined,
-            color: kPrimary,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              install
-                  ? "Per le notifiche su iPhone: Condividi → Aggiungi alla schermata Home, poi apri l'app da lì"
-                  : denied
-                      ? 'Notifiche bloccate: riattivale dalle impostazioni del sito nel browser'
-                      : permission == 'granted'
-                          ? 'Notifiche non ancora attive su questo dispositivo'
-                          : 'Consenti le notifiche per ricevere lezioni e avvisi anche ad app chiusa',
-              style: const TextStyle(color: kText, fontSize: 13),
-            ),
-          ),
           if (!denied && !install)
             _busy
                 ? const Padding(

@@ -385,6 +385,8 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
           ],
           if (confDue) ...[
             _ackCard(
+              icon: Icons.workspace_premium_outlined,
+              color: kPrimary,
               title: 'Conferimento abilitazione (MTOE-IS-03)',
               body: [
                 'Decorrenza ${_fmtYmd(confDec)}',
@@ -505,45 +507,33 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
 
   Widget _serviceStatusCard(AppUser me) {
     final ojt = me.ojtSummary;
-    return PlainCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Stato di servizio', style: mainTextStyle),
-          if (me.currencyLostAt != null)
-            Text(
-              'Perdita currency: ${DateFormat('dd/MM/yyyy').format(me.currencyLostAt!)}',
-              style: dimTextStyle.copyWith(color: kError),
-            ),
-          if (ojt != null)
-            Text(
-              '$ojt${me.goOverride ? ' (GO attivo)' : ''}',
-              style: dimTextStyle.copyWith(color: kWarning),
-            ),
-          if (me.ojtNote?.trim().isNotEmpty == true)
-            Text(me.ojtNote!, style: dimTextStyle),
-        ],
-      ),
+    final lost = me.currencyLostAt != null;
+    return NoticeCard(
+      icon: lost ? Icons.event_busy_outlined : Icons.school_outlined,
+      color: lost ? kError : kWarning,
+      title: 'Stato di servizio',
+      text: [
+        if (lost)
+          'Perdita currency: ${DateFormat('dd/MM/yyyy').format(me.currencyLostAt!)}',
+        if (ojt != null) '$ojt${me.goOverride ? ' (GO attivo)' : ''}',
+        if (me.ojtNote?.trim().isNotEmpty == true) me.ojtNote!.trim(),
+      ].join('\n'),
     );
   }
 
   /// Affiancamento di cui sono tutor: convalido i periodi.
-  Widget _tutorCard(AppUser t) => PlainCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Tutor di ${t.fullName}', style: mainTextStyle),
-            Text(AppUser.ojtKindLabel(t.ojtKind) ?? 'Affiancamento',
-                style: dimTextStyle),
-            OjtPeriodsPanel(
-              userId: t.id,
-              viewerId: widget.userId,
-              // Integrale: la teoria la convalida il Training Manager.
-              fasi: t.ojtKind == 'ripristino'
-                  ? const {'teoria', 'pratica'}
-                  : const {'pratica'},
-            ),
-          ],
+  Widget _tutorCard(AppUser t) => NoticeCard(
+        icon: Icons.supervisor_account_outlined,
+        color: kPrimary,
+        title: 'Tutor di ${t.fullName}',
+        text: AppUser.ojtKindLabel(t.ojtKind) ?? 'Affiancamento',
+        child: OjtPeriodsPanel(
+          userId: t.id,
+          viewerId: widget.userId,
+          // Integrale: la teoria la convalida il Training Manager.
+          fasi: t.ojtKind == 'ripristino'
+              ? const {'teoria', 'pratica'}
+              : const {'pratica'},
         ),
       );
 
@@ -556,6 +546,8 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   Widget _amendmentCard(Map<String, dynamic> a) {
     final n = (a['n'] as num).toInt();
     return _ackCard(
+      icon: Icons.menu_book_outlined,
+      color: kError,
       title: 'Emendamento $n del MTOE',
       body: '${a['description'] ?? ''}',
       warn: 'Sei NO GO finché non ne prendi visione.',
@@ -564,42 +556,44 @@ class _InstructorHomeScreenState extends ConsumerState<InstructorHomeScreen> {
   }
 
   Widget _ackCard({
+    required IconData icon,
+    required Color color,
     required String title,
     required String body,
     String? warn,
     required Future<void> Function() onAck,
   }) {
-    return PlainCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return NoticeCard(
+      icon: icon,
+      color: color,
+      title: title,
+      text: body,
+      child: Row(
         children: [
-          Text(title, style: mainTextStyle),
-          const SizedBox(height: 4),
-          Text(body, style: const TextStyle(color: kText, fontSize: 14)),
-          if (warn != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(warn, style: dimTextStyle.copyWith(color: kError)),
-            ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                  backgroundColor: kPrimary, foregroundColor: Colors.white),
-              onPressed: () async {
-                try {
-                  await onAck();
-                } catch (_) {
-                  showAppError('Presa visione non salvata. Riprova.');
-                }
-                if (mounted) setState(() {});
-              },
-              child: const Text('Prendi visione'),
-            ),
+          Expanded(
+            child: warn == null
+                ? const SizedBox()
+                : Text(warn,
+                    style: const TextStyle(
+                        color: kError,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await onAck();
+              } catch (_) {
+                showAppError('Presa visione non salvata. Riprova.');
+              }
+              if (mounted) setState(() {});
+            },
+            child: const Text('Prendi visione'),
           ),
         ],
       ),
     );
   }
+
 }

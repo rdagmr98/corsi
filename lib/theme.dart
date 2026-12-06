@@ -19,20 +19,22 @@ const kBg = Color(0xFF0D1B2A); // palette navy di AVES Tecnici
 const kSurface = Color(0xFF152234);
 const kCard = Color(0xFF1A2E44);
 const kPrimary = Color(0xFF3B82F6);
-const kAccent = Color(0xFF10B981);
-const kWarning = Color(0xFFF59E0B);
-const kError = Color(0xFFEF4444);
+// Un verde, un arancio, un rosso in tutta l'app: quelli di Stati di servizio
+// (richiesta 6/12: «troppe tonalità di verde»). Mai altri verdi a mano.
+const kAccent = Color(0xFF27AE60);
+const kWarning = Color(0xFFE68A1E);
+const kError = Color(0xFFDF4040);
 const kText = Color(0xFFECEFF1);
 const kTextDim = Color(0xFF8FA3B5);
 const kBorder = Color(0xFF263850);
 
-/// Toni di stato di Stati di servizio: sfondo scuro + colore pieno acceso.
-/// Gli stessi in home istruttore/frequentatore, Stati di servizio e Utenti.
-const kGo = Color(0xFF27AE60);
+/// Toni di stato: il colore pieno è quello dell'app, [kGoBg] & co. lo sfondo
+/// scuro dei riquadri di Stati di servizio e Utenti.
+const kGo = kAccent;
 const kGoBg = Color(0xFF133322);
-const kWarn = Color(0xFFE68A1E);
+const kWarn = kWarning;
 const kWarnBg = Color(0xFF3A290B);
-const kNoGo = Color(0xFFDF4040);
+const kNoGo = kError;
 const kNoGoBg = Color(0xFF3A0E12);
 
 ThemeData buildTheme() => ThemeData.dark().copyWith(

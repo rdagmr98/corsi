@@ -92,7 +92,7 @@ void main() {
           goDaa: false,
           bucket: 2,
         ),
-        // 1 NO-GO con perdita già validata (severity 2)
+        // 1 NO GO con perdita già validata (severity 2)
         _row(
           _user('v1', 'Pietro', 'Fontana', currencyLostAt: DateTime(2025, 3, 10)),
           teachH: 0,
@@ -183,7 +183,7 @@ void main() {
                     Expanded(
                       child: CurrencyKpiCard(
                         title: 'Attenzione',
-                        subtitle: '2 NO-GO · 1 in scad.',
+                        subtitle: '2 NO GO · 1 in scad.',
                         value: '4',
                         icon: Icons.warning_amber_rounded,
                         accent: kError,
@@ -307,7 +307,7 @@ void main() {
                   Expanded(
                     child: CurrencyKpiCard(
                       title: 'Attenzione',
-                      subtitle: '1 NO-GO · 1 scad.',
+                      subtitle: '1 NO GO · 1 scad.',
                       value: '2',
                       icon: Icons.warning_amber_rounded,
                       accent: kError,
@@ -328,7 +328,7 @@ void main() {
                   onTap: () {},
                 ),
                 CurrencyFilterPill(
-                  label: 'NO-GO (1)',
+                  label: 'NO GO (1)',
                   selected: false,
                   color: kError,
                   onTap: () {},

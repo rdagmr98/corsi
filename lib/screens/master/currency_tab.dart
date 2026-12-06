@@ -69,7 +69,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     await _autoSync();
   }
 
-  // Registra le perdite di currency non ancora a registro: quelle già NO-GO
+  // Registra le perdite di currency non ancora a registro: quelle già NO GO
   // all'import iniziale sono validate in automatico, le altre restano
   // "da validare" finché l'admin non le conferma.
   Future<void> _autoSync() async {
@@ -1117,7 +1117,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                       _kvRow('Email', instr.email ?? '—'),
                       _kvRow('Username', instr.username ?? '—'),
                       _kvRow('Attivo', instr.isActive ? 'Sì' : 'No'),
-                      _kvRow('Stato GO/NO-GO', go ? 'GO' : 'NO-GO'),
+                      _kvRow('Stato GO/NO GO', go ? 'GO' : 'NO GO'),
                       if (amend != null)
                         _kvRow(
                           'Emendamento ${amend['n']} MTOE',
@@ -1259,7 +1259,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     ];
     final sCurr = <Widget>[
                       // ── Currency ─────────────────────────────────────────
-                      _sectionTitle('Idoneità (Currency) — come schermo GO/NO-GO'),
+                      _sectionTitle('Idoneità (Currency) — come schermo GO/NO GO'),
                       const SizedBox(height: 8),
                       Row(children: [
                         Expanded(child: _currencyCard(
@@ -1676,7 +1676,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
       borderRadius: BorderRadius.circular(6),
       border: Border.all(color: go ? kAccent : kError),
     ),
-    child: Text(go ? 'GO' : 'NO-GO',
+    child: Text(go ? 'GO' : 'NO GO',
         style: TextStyle(
             color: go ? kAccent : kError,
             fontWeight: FontWeight.bold,
@@ -1824,7 +1824,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           instr.daaExpiry!.isAfter(now);
       final mtoeOk = GradeService.mtoeAcked(instr, amend);
       final go = _gradeService.isGo(instr, now: now);
-      // "In scadenza": oggi GO ma NO-GO tra expiringSoonDays giorni.
+      // "In scadenza": oggi GO ma NO GO tra expiringSoonDays giorni.
       final ev = _gradeService.currencyEvents(instr.id);
       final expiring = go &&
           !goOn(
@@ -1939,7 +1939,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         ),
         CurrencyKpiCard(
           title: 'Attenzione',
-          subtitle: '$noGoCount NO-GO · $expiringCount in scad.',
+          subtitle: '$noGoCount NO GO · $expiringCount in scad.',
           value: '$attentionAllCount',
           icon: Icons.warning_amber_rounded,
           accent: noGoCount > 0
@@ -2151,7 +2151,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                   onTap: () => setState(() => _filter = _CurrencyFilter.all),
                 ),
                 CurrencyFilterPill(
-                  label: 'NO-GO ($noGoCount)',
+                  label: 'NO GO ($noGoCount)',
                   selected: _filter == _CurrencyFilter.noGo,
                   color: kError,
                   onTap: () => setState(() {
@@ -2320,7 +2320,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     final filterTitle = switch (_filter) {
       _CurrencyFilter.all => 'Istruttori (${filtered.length})',
       _CurrencyFilter.go => 'Istruttori GO (${filtered.length})',
-      _CurrencyFilter.noGo => 'Istruttori NO-GO (${filtered.length})',
+      _CurrencyFilter.noGo => 'Istruttori NO GO (${filtered.length})',
       _CurrencyFilter.expiring => 'In scadenza entro $expiringSoonDays gg (${filtered.length})',
       _CurrencyFilter.ojt => 'In affiancamento (${filtered.length})',
       _CurrencyFilter.daaM10 => 'DAAA Modulo 10 scaduto (${filtered.length})',
@@ -2360,9 +2360,9 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                         spacing: 10,
                         runSpacing: 2,
                         children: [
-                          _legendDot(const Color(0xFF27AE60), 'GO'),
-                          _legendDot(const Color(0xFFE68A1E), 'In scadenza'),
-                          _legendDot(const Color(0xFFDF4040), 'NO-GO'),
+                          _legendDot(kAccent, 'GO'),
+                          _legendDot(kWarning, 'In scadenza'),
+                          _legendDot(kError, 'NO GO'),
                           _legendDot(kLossMuted, 'Persa validata'),
                         ],
                       ),
@@ -2412,7 +2412,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                     ),
                     PopupMenuItem(
                       value: _SortMode.noGoFirst,
-                      child: Text('NO-GO prima', style: TextStyle(color: kText)),
+                      child: Text('NO GO prima', style: TextStyle(color: kText)),
                     ),
                     PopupMenuItem(
                       value: _SortMode.teachH,
@@ -2500,7 +2500,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     );
   }
 
-  /// Pannello destro: code di validazione + NO-GO e in scadenza raggruppati per motivo.
+  /// Pannello destro: code di validazione + NO GO e in scadenza raggruppati per motivo.
   Widget _buildAttentionSidePanel({
     required List<AttentionGroup> groups,
     required int pendingTotal,

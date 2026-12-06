@@ -14,7 +14,7 @@ const autoLossDescription = 'Perdita della currency (rilevata automaticamente)';
 const expiringSoonDays = 90;
 
 // ponytail: primo import Excel degli stati di servizio (2026-06-06). Chi era già
-// NO-GO a quella data ha la perdita validata in automatico; da lì in poi ogni
+// NO GO a quella data ha la perdita validata in automatico; da lì in poi ogni
 // perdita rilevata aspetta la validazione dell'admin.
 final lossBackfillCutoff = DateTime(2026, 6, 6);
 
@@ -88,8 +88,8 @@ bool daaOn(AppUser u, DateTime d) {
   return all.any((e) => e.isAfter(d) && !d.isBefore(from(e)));
 }
 
-/// Data in cui [user] ha perso la currency (primo giorno NO-GO). Da chiamare
-/// solo per chi oggi è NO-GO.
+/// Data in cui [user] ha perso la currency (primo giorno NO GO). Da chiamare
+/// solo per chi oggi è NO GO.
 /// - `exact`: ricostruita camminando all'indietro fino all'ultimo giorno GO;
 /// - non `exact`: mai GO nell'orizzonte, data = giorno dopo l'ultimo in cui
 ///   almeno un criterio era soddisfatto (stima); `date` null se non c'è alcun dato.
@@ -118,8 +118,8 @@ bool daaOn(AppUser u, DateTime d) {
 }
 
 /// Priorità di visualizzazione degli stati di servizio (0 = prima):
-/// 0 NO-GO con perdita non validata · 1 GO prossimo alla scadenza · 2 GO ·
-/// 3 NO-GO con perdita validata.
+/// 0 NO GO con perdita non validata · 1 GO prossimo alla scadenza · 2 GO ·
+/// 3 NO GO con perdita validata.
 int priorityBucket({
   required bool go,
   required bool lossValidated,
@@ -181,7 +181,7 @@ class CurrencyLossService {
         date = r.date!;
         validated = backfill && !date.isAfter(lossBackfillCutoff);
       } else if (backfill) {
-        // Già NO-GO all'import: data stimata, mai oltre l'import, validata.
+        // Già NO GO all'import: data stimata, mai oltre l'import, validata.
         date = r.date == null || r.date!.isAfter(lossBackfillCutoff)
             ? lossBackfillCutoff
             : r.date!;

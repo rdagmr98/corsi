@@ -978,7 +978,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
                             (noGoCount > 0 ||
                                 _statusFilter == UserStatusFilter.noGo))
                           CurrencyFilterPill(
-                            label: 'NO-GO ($noGoCount)',
+                            label: 'NO GO ($noGoCount)',
                             selected: _statusFilter == UserStatusFilter.noGo,
                             color: kError,
                             onTap: () => _applyFilterUpdate(

@@ -321,7 +321,7 @@ class GradeService {
   }
 
   /// Eventi (data, ore) che contano per la currency, senza finestra temporale:
-  /// servono a ricostruire GO/NO-GO a una data passata (currency_loss_service).
+  /// servono a ricostruire GO/NO GO a una data passata (currency_loss_service).
   /// Stessi criteri di [getTeachingHoursRollingYear] e
   /// [getProfessionalUpdateHoursLast2Years].
   ({List<(DateTime, double)> teach, List<(DateTime, double)> prof})

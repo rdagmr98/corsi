@@ -7,7 +7,7 @@ import '../../theme.dart';
 /// Colore viola per sospensione da mancata presa visione MTOE (stile PTA di AVES Tecnici).
 const kMtoePurple = Color(0xFFAB68D8);
 
-/// Colore attenuato per NO-GO con perdita currency già validata.
+/// Colore attenuato per NO GO con perdita currency già validata.
 const kLossMuted = Color(0xFFC96F6F);
 
 /// Dati calcolati di un istruttore per la vista Stati di servizio.
@@ -61,7 +61,7 @@ class AttentionClassification {
   final IconData icon;
   final Color color;
 
-  /// 0 = NO-GO urgente/attivo, 1 = in scadenza o DAAA M10, 2 = NO-GO storico validato.
+  /// 0 = NO GO urgente/attivo, 1 = in scadenza o DAAA M10, 2 = NO GO storico validato.
   final int severity;
   final String detail;
   final String badge;
@@ -159,7 +159,7 @@ AttentionClassification? classifyInstructorAttention(CurrencyRowData r) {
     );
   }
 
-  // 3. NO-GO attivo senza perdita già validata
+  // 3. NO GO attivo senza perdita già validata
   if (!r.go && instr.currencyLostAt == null) {
     final mtoeNote = (!r.mtoeAcked && r.amendmentNumber != null)
         ? ' · Emend. ${r.amendmentNumber}'
@@ -173,7 +173,7 @@ AttentionClassification? classifyInstructorAttention(CurrencyRowData r) {
         color: kError,
         severity: 0,
         detail: 'Lez. $teachStr/6 h · Agg. $profStr/35 h$mtoeNote',
-        badge: 'NO-GO',
+        badge: 'NO GO',
         badgeColor: kError,
       );
     }
@@ -237,7 +237,7 @@ AttentionClassification? classifyInstructorAttention(CurrencyRowData r) {
     );
   }
 
-  // 6. NO-GO storico con perdita currency già validata
+  // 6. NO GO storico con perdita currency già validata
   if (!r.go && instr.currencyLostAt != null) {
     final lost = df.format(instr.currencyLostAt!);
     final extra = (!r.mtoeAcked && r.amendmentNumber != null)
@@ -245,7 +245,7 @@ AttentionClassification? classifyInstructorAttention(CurrencyRowData r) {
         : '';
     return AttentionClassification(
       key: 'loss_validated',
-      title: 'NO-GO · perdita currency validata',
+      title: 'NO GO · perdita currency validata',
       icon: Icons.history_toggle_off,
       color: kLossMuted,
       severity: 2,
@@ -503,7 +503,7 @@ class CurrencyStatusGridTile extends StatelessWidget {
 
     final tooltipLines = <String>[
       instr.fullName,
-      'Stato: ${row.go ? 'GO' : 'NO-GO'}${row.expiringSoon ? ' (in scadenza entro $expiringSoonDays gg)' : ''}',
+      'Stato: ${row.go ? 'GO' : 'NO GO'}${row.expiringSoon ? ' (in scadenza entro $expiringSoonDays gg)' : ''}',
       'Lezioni 365 gg: ${_fmtH(row.teachH)} / 6 h · Aggiorn. 2 anni: ${_fmtH(row.profH)} / 35 h',
       if (instr.goOverride) AppUser.ojtKindLabel(instr.ojtKind) ?? 'Affiancamento attivo',
       if (!row.mtoeAcked && row.amendmentNumber != null)

@@ -176,7 +176,7 @@ void main() {
     'u1': _instr('u1', 'Mario', 'Rossi'),
     'u2': _instr('u2', 'Luca', 'Bianchi'),
     'u3': _instr('u3', 'Anna', 'De Luca'),
-    'u4': _instr('u4', 'Nicolò', 'Verdi'), // NO-GO
+    'u4': _instr('u4', 'Nicolò', 'Verdi'), // NO GO
   };
   final goUids = {'u1', 'u2', 'u3'};
   final goUidsM10 = {'u1'}; // solo u1 ha DAAA valido per M10
@@ -184,7 +184,7 @@ void main() {
   final theoryGrid = {
     '1.1': ['u1', 'u2'], // 2 GO (coperto)
     '10.1': ['u1', 'u2'], // M10: solo u1 è GO M10 → 1 solo GO (ambra)
-    '11A.1': ['u4'], // 0 GO, 1 NO-GO → scoperto (rosso)
+    '11A.1': ['u4'], // 0 GO, 1 NO GO → scoperto (rosso)
     '12.2': <String>[], // 0 GO, 0 abilitati → scoperto (rosso)
     '17.1': ['u3'], // 1 solo GO (ambra)
   };
@@ -262,7 +262,7 @@ void main() {
       );
       expect(bySurname.visibleRows.map((r) => r.code).toList(), ['17.1']);
 
-      // Ricerca di un istruttore NO-GO con Solo GO attivo segnala hiddenOnlyByGoFilter
+      // Ricerca di un istruttore NO GO con Solo GO attivo segnala hiddenOnlyByGoFilter
       final hiddenNoGo = computeAmcView(
         grid: theoryGrid,
         uidToUser: users,
@@ -457,11 +457,11 @@ void main() {
       );
       expect(((rossiChip.decoration! as BoxDecoration).border! as Border).top.color, kPrimary);
 
-      // Cerca per cognome istruttore NO-GO ('Verdi')
+      // Cerca per cognome istruttore NO GO ('Verdi')
       await tester.enterText(find.byType(TextField), 'Verdi');
       await tester.pump();
-      expect(find.text('Mostra anche i NO-GO'), findsOneWidget);
-      await tester.tap(find.text('Mostra anche i NO-GO'));
+      expect(find.text('Mostra anche i NO GO'), findsOneWidget);
+      await tester.tap(find.text('Mostra anche i NO GO'));
       await tester.pump();
       expect(find.text('11A.1'), findsOneWidget);
 

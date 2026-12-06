@@ -11,6 +11,7 @@ import '../../widgets/notification_panel_widget.dart';
 import '../../widgets/push_banner.dart';
 import 'attendee_home_screen.dart';
 import '../../widgets/account_switch_button.dart';
+import '../../widgets/status_card.dart';
 
 class AttendeeShell extends ConsumerStatefulWidget {
   const AttendeeShell({super.key});
@@ -22,82 +23,65 @@ class AttendeeShell extends ConsumerStatefulWidget {
 class _AttendeeShellState extends ConsumerState<AttendeeShell> {
   /// Questionari aperti e non compilati: una riga se è uno solo, altrimenti
   /// un unico banner che si apre al tap (con 8 righe la home finiva sotto).
+  bool _qOpen = false;
+
   Widget _questionnaireBanners(String userId) {
     final courses = CourseService().getCoursesForAttendee(userId);
     final pending = QuestionnaireService()
         .pendingFor(userId, courses.map((c) => c.id))
         .toList();
     if (pending.isEmpty) return const SizedBox.shrink();
-    final tiles = [
-      for (final q in pending)
-        ListTile(
-          dense: true,
-          leading: const Icon(Icons.rate_review_outlined, color: kWarning),
-          title: const Text(
-            'Questionario di qualità percepita',
-            style: TextStyle(
-              color: kText,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          subtitle: Text(
-            QuestionnaireService.moduleLabel(
-              courses.firstWhere((c) => c.id == q.courseId),
-              q.module,
-            ),
-            style: TextStyle(
-              color: kText.withValues(alpha: 0.78),
-              fontSize: 12,
-            ),
-          ),
-          trailing: const Icon(Icons.chevron_right_rounded, color: kTextDim),
-          onTap: () => context.go(
-            '/attendee/questionario/${Uri.encodeComponent(q.courseId)}/${q.module}',
-          ),
-        ),
-    ];
-    return Material(
-      color: kSurface,
-      child: Container(
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: kBorder)),
-        ),
-        child: tiles.length == 1
-            ? tiles.first
-            : ExpansionTile(
-                dense: true,
-                shape: const Border(),
-                collapsedShape: const Border(),
-                leading:
-                    const Icon(Icons.rate_review_outlined, color: kWarning),
-                iconColor: kTextDim,
-                collapsedIconColor: kTextDim,
-                title: Text(
-                  '${tiles.length} questionari di qualità percepita da compilare',
-                  style: const TextStyle(
-                    color: kText,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+    String label(QSession q) => QuestionnaireService.moduleLabel(
+        courses.firstWhere((c) => c.id == q.courseId), q.module);
+    void open(QSession q) => context.go(
+        '/attendee/questionario/${Uri.encodeComponent(q.courseId)}/${q.module}');
+    const margin = EdgeInsets.fromLTRB(12, 8, 12, 4);
+    if (pending.length == 1) {
+      return NoticeCard(
+        margin: margin,
+        icon: Icons.rate_review_outlined,
+        color: kWarning,
+        title: 'Questionario di qualità percepita',
+        text: label(pending.first),
+        onTap: () => open(pending.first),
+      );
+    }
+    return NoticeCard(
+      margin: margin,
+      icon: Icons.rate_review_outlined,
+      color: kWarning,
+      title: '${pending.length} questionari da compilare',
+      text: 'Qualità percepita',
+      onTap: () => setState(() => _qOpen = !_qOpen),
+      action: Icon(_qOpen ? Icons.expand_less : Icons.expand_more,
+          color: kTextDim),
+      child: !_qOpen
+          ? null
+          // Aperto non deve spingere la home fuori schermo.
+          : ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
                 children: [
-                  // Aperto non deve spingere la home fuori schermo.
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+                  for (final q in pending)
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(left: 44),
+                      title: Text(label(q),
+                          style: const TextStyle(color: kText, fontSize: 13)),
+                      trailing: const Icon(Icons.chevron_right_rounded,
+                          color: kTextDim),
+                      onTap: () => open(q),
                     ),
-                    child: ListView(
-                      shrinkWrap: true,
-                      padding: EdgeInsets.zero,
-                      children: tiles,
-                    ),
-                  ),
                 ],
               ),
-      ),
+            ),
     );
   }
+
 
   @override
   Widget build(BuildContext context) {

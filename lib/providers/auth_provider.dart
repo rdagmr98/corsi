@@ -88,10 +88,14 @@ class AuthProvider extends ChangeNotifier {
 
   /// Account entrati su questo dispositivo (solo id): si passa dall'uno
   /// all'altro senza password, come in AVES Tecnici. «Esci» toglie il proprio.
+  /// Con `linked_accounts` sulla riga utente (come AVES) entrano anche quelli
+  /// collegati: vale solo dall'account che li elenca, mai al contrario.
   List<String> _saved = const [];
 
   void _remember(SharedPreferences prefs, String uid) {
-    _saved = {...?prefs.getStringList(_accountsKey), uid}.toList();
+    final row = _db.users.where((u) => u['id'] == uid).firstOrNull;
+    final linked = (row?['linked_accounts'] as List?)?.cast<String>() ?? [];
+    _saved = {...?prefs.getStringList(_accountsKey), uid, ...linked}.toList();
     prefs.setStringList(_accountsKey, _saved);
   }
 
@@ -113,7 +117,9 @@ class AuthProvider extends ChangeNotifier {
     _unreadCount = _db.notifications
         .where((n) => n['user_id'] == uid && n['is_read'] != true)
         .length;
-    (await SharedPreferences.getInstance()).setString(_uidKey, uid);
+    final prefs = await SharedPreferences.getInstance();
+    prefs.setString(_uidKey, uid);
+    _remember(prefs, uid);
     notifyListeners();
     _setupNotifications(uid).ignore();
     return _user;

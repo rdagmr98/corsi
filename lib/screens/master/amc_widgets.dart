@@ -625,7 +625,7 @@ class AmcFilterStrip extends StatelessWidget {
 
     final goToggle = Tooltip(
       message: onlyGo
-          ? 'Mostra solo istruttori GO (clicca per includere anche i NO-GO)'
+          ? 'Mostra solo istruttori GO (clicca per includere anche i NO GO)'
           : 'Mostra tutti gli istruttori abilitati (clicca per filtrare solo GO)',
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
@@ -959,7 +959,7 @@ class AmcMatrixView extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onShowAllInstructors,
                 icon: const Icon(Icons.visibility_outlined, size: 16),
-                label: const Text('Mostra anche i NO-GO'),
+                label: const Text('Mostra anche i NO GO'),
               ),
             ],
           ),
@@ -1155,7 +1155,7 @@ class AmcMatrixRow extends StatelessWidget {
     if (row.isUncovered) {
       final noGo = row.allUids.length;
       final tip = noGo > 0
-          ? 'Scoperto: 0 istruttori GO ($noGo NO-GO abilitati)'
+          ? 'Scoperto: 0 istruttori GO ($noGo NO GO abilitati)'
           : 'Scoperto: nessun istruttore abilitato';
       return Tooltip(
         message: tip,
@@ -1226,7 +1226,7 @@ class AmcMatrixRow extends StatelessWidget {
     if (row.shownUids.isEmpty) {
       final msg = row.allUids.isEmpty
           ? 'Nessun istruttore abilitato'
-          : 'Nessun istruttore GO (${row.allUids.length} NO-GO)';
+          : 'Nessun istruttore GO (${row.allUids.length} NO GO)';
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1282,7 +1282,7 @@ class AmcMatrixRow extends StatelessWidget {
     }
 
     return Tooltip(
-      message: '$full · ${isGo ? 'GO' : 'NO-GO'}',
+      message: '$full · ${isGo ? 'GO' : 'NO GO'}',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         decoration: BoxDecoration(

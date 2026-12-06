@@ -18,7 +18,7 @@ List<LossEvent> _ev(Map<String, double> m) =>
 void main() {
   final today = DateTime(2026, 10, 15);
 
-  test('lossDate exact: primo giorno NO-GO dopo l\'ultimo GO', () {
+  test('lossDate exact: primo giorno NO GO dopo l\'ultimo GO', () {
     // 6h insegnamento il 2025-10-10 (valide fino al 2026-10-09), 35h prof recenti.
     final teach = _ev({'2025-10-10': 6});
     final prof = _ev({'2026-01-10': 35});
@@ -42,7 +42,7 @@ void main() {
     expect(r.date, DateTime(2025, 11, 26));
   });
 
-  test('priorityBucket: ordine NO-GO non validato, scadenza, GO, NO-GO validato', () {
+  test('priorityBucket: ordine NO GO non validato, scadenza, GO, NO GO validato', () {
     int b(bool go, bool val, bool exp) =>
         priorityBucket(go: go, lossValidated: val, expiringSoon: exp);
     expect(b(false, false, false), 0);

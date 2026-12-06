@@ -24,6 +24,7 @@ import '../../services/maml_scan_service.dart';
 import '../../utils/file_download.dart';
 import '../../utils/snackbar.dart';
 import '../../widgets/account_switch_button.dart';
+import '../../widgets/status_card.dart';
 
 class MasterShell extends ConsumerStatefulWidget {
   const MasterShell({super.key});
@@ -83,31 +84,20 @@ class _MasterShellState extends ConsumerState<MasterShell> {
 
   Widget _backupBanner(String by) {
     final last = _backup.lastAt;
-    return Container(
-      width: double.infinity,
-      color: kWarning.withValues(alpha: 0.15),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: [
-          const Icon(Icons.backup_outlined, color: kWarning, size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              last == null
-                  ? 'Nessun backup scaricato. Scaricalo e salvalo nella cartella corsi del file server.'
-                  : 'Ultimo backup il ${DateFormat('dd/MM/yyyy').format(last)}'
-                      '${_backup.lastBy.isEmpty ? '' : ' (${_backup.lastBy})'}: '
-                      'scarica quello della settimana e salvalo nella cartella corsi del file server.',
-              style: const TextStyle(color: kText, fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 10),
-          TextButton.icon(
-            onPressed: _backingUp ? null : () => _downloadBackup(by),
-            icon: const Icon(Icons.download, size: 18),
-            label: Text(_backingUp ? 'Preparazione…' : 'Scarica backup'),
-          ),
-        ],
+    return NoticeCard(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      icon: Icons.backup_outlined,
+      color: kWarning,
+      title: 'Backup settimanale',
+      text: last == null
+          ? 'Nessun backup scaricato. Scaricalo e salvalo nella cartella corsi del file server.'
+          : 'Ultimo backup il ${DateFormat('dd/MM/yyyy').format(last)}'
+              '${_backup.lastBy.isEmpty ? '' : ' (${_backup.lastBy})'}: '
+              'scarica quello della settimana e salvalo nella cartella corsi del file server.',
+      action: TextButton.icon(
+        onPressed: _backingUp ? null : () => _downloadBackup(by),
+        icon: const Icon(Icons.download, size: 18),
+        label: Text(_backingUp ? 'Preparazione…' : 'Scarica backup'),
       ),
     );
   }

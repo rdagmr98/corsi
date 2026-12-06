@@ -266,7 +266,7 @@ class UserGoBadge extends StatelessWidget {
   }
 }
 
-/// Badge di stato compatto (Attivo, Disattivato, GO, NO-GO, Affiancamento…).
+/// Badge di stato compatto (Attivo, Disattivato, GO, NO GO, Affiancamento…).
 class UserStatusBadge extends StatelessWidget {
   const UserStatusBadge({
     super.key,

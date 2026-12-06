@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../theme.dart';
+import 'status_card.dart';
 
 /// Tono di stato (colori di Stati di servizio): [fill] pieno per la testata,
 /// [bg] scuro per il corpo.
@@ -149,7 +150,7 @@ class HomeStatusPanel extends StatelessWidget {
   Widget _cell(HomeStatusCell c) {
     final dim = c.tone == HomeTone.neutral;
     return Material(
-      color: c.tone.bg,
+      color: kCard,
       child: InkWell(
         onTap: c.onTap,
         child: Padding(
@@ -216,8 +217,8 @@ class HomeStatusPanel extends StatelessWidget {
                   c.foot!,
                   style: TextStyle(
                     color: c.footAlert
-                        ? const Color(0xFFFF8A80)
-                        : (dim ? kTextDim : kGo),
+                        ? kNoGo
+                        : (dim ? kTextDim : c.tone.fill),
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     height: 1.2,
@@ -234,10 +235,15 @@ class HomeStatusPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final edge = tone == HomeTone.neutral ? kBorder : tone.fill;
+    // Bordo in primo piano: sotto le celle opache spariva negli angoli in basso.
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
+        color: kCard,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: edge, width: 1.5),
       ),
       child: Column(
@@ -249,7 +255,7 @@ class HomeStatusPanel extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (var i = 0; i < cells.length; i++) ...[
-                  if (i > 0) Container(width: 1.5, color: edge),
+                  if (i > 0) Container(width: 1, color: kBorder),
                   Expanded(child: _cell(cells[i])),
                 ],
               ],
@@ -275,70 +281,12 @@ class InstructorDaaStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = ok ? kAccent : kWarning;
     final dateText = DateFormat('dd/MM/yyyy').format(expiry);
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: kCard,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: ok ? kBorder : kWarning.withValues(alpha: 0.45),
-        ),
-      ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(width: 4, color: accent),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Icon(
-                      ok
-                          ? Icons.verified_outlined
-                          : Icons.warning_amber_rounded,
-                      size: 18,
-                      color: accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'DAAA · Modulo 10',
-                            style: TextStyle(
-                              color: kText,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            ok
-                                ? 'Valida fino al $dateText'
-                                : 'Scaduta il $dateText',
-                            style: TextStyle(
-                              color: ok ? kTextDim : kWarning,
-                              fontSize: 12,
-                              fontWeight:
-                                  ok ? FontWeight.w400 : FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+    return NoticeCard(
+      icon: ok ? Icons.verified_outlined : Icons.warning_amber_rounded,
+      color: ok ? kAccent : kWarning,
+      title: 'DAAA · Modulo 10',
+      text: ok ? 'Valida fino al $dateText' : 'Scaduta il $dateText',
     );
   }
 }
@@ -542,12 +490,13 @@ class AttendeeRecoveryCard extends StatelessWidget {
     ].join(' · ');
     final tone = color == kError ? HomeTone.noGo : HomeTone.warn;
 
+    // Stessa superficie degli avvisi (NoticeCard) e piede delle card sopra.
     return Material(
-      color: tone.bg,
+      color: Color.lerp(kCard, tone.fill, 0.07),
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: tone.fill, width: 1.5),
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: tone.fill.withValues(alpha: 0.35)),
       ),
       child: InkWell(
         onTap: onTap,
@@ -563,19 +512,7 @@ class AttendeeRecoveryCard extends StatelessWidget {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: color.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.event_busy_outlined,
-                          size: 17,
-                          color: color,
-                        ),
-                      ),
+                      noticeIcon(Icons.event_busy_outlined, color),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -646,13 +583,12 @@ class AttendeeRecoveryCard extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(
-                height: 1,
-                thickness: 1,
-                color: tone.fill.withValues(alpha: 0.5)),
             Container(
-              color: Colors.black.withValues(alpha: 0.2),
-              padding: const EdgeInsets.fromLTRB(14, 9, 10, 9),
+              decoration: const BoxDecoration(
+                color: kSurface,
+                border: Border(top: BorderSide(color: kBorder)),
+              ),
+              padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -667,7 +603,8 @@ class AttendeeRecoveryCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, size: 18, color: color),
+                  const Icon(Icons.chevron_right_rounded,
+                      size: 18, color: kTextDim),
                 ],
               ),
             ),
@@ -678,10 +615,166 @@ class AttendeeRecoveryCard extends StatelessWidget {
   }
 }
 
-/// Sezione Situazione della home frequentatore: distingue chiaramente
-/// Avanzamento corso (ore svolte / previste, sempre verde) e Presenze (ore
-/// presenti / svolte), affianca la card Voti e aggiunge il blocco Assenze da
-/// recuperare (arancione o rosso) solo quando [toRecover] > 0.
+/// Card metrica della home frequentatore (variante Argon): barra in alto nel
+/// colore dello stato, valore grande con anello, piede toccabile.
+class HomeMetricCard extends StatelessWidget {
+  const HomeMetricCard({
+    super.key,
+    required this.title,
+    required this.icon,
+    required this.value,
+    this.detail,
+    this.progress,
+    required this.color,
+    required this.foot,
+    this.footColor = kTextDim,
+    required this.onTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final String value;
+  final String? detail;
+  final double? progress;
+  final Color color;
+  final String foot;
+  final Color footColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final neutral = color == kBorder;
+    return Material(
+      color: kCard,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: kBorder),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(height: 4, color: color),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      title,
+                      softWrap: false,
+                      style: const TextStyle(
+                        color: kText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                value,
+                                softWrap: false,
+                                style: TextStyle(
+                                  color: neutral ? kTextDim : color,
+                                  fontSize: 28,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.0,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures()
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (detail != null) ...[
+                              const SizedBox(height: 3),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  detail!,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                      color: kTextDim, fontSize: 11.5),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox.square(
+                        dimension: 36,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox.expand(
+                              child: CircularProgressIndicator(
+                                value: (progress ?? 0).clamp(0.0, 1.0),
+                                strokeWidth: 3.5,
+                                strokeCap: StrokeCap.round,
+                                color: color,
+                                backgroundColor: kBorder,
+                              ),
+                            ),
+                            Icon(icon,
+                                size: 16, color: neutral ? kTextDim : color),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            Container(
+              decoration: const BoxDecoration(
+                color: kSurface,
+                border: Border(top: BorderSide(color: kBorder)),
+              ),
+              padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      foot,
+                      style: TextStyle(
+                        color: footColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded,
+                      size: 18, color: kTextDim),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Parte alta della home frequentatore: Avanzamento e Voti affiancati e, solo
+/// se ci sono ore da recuperare, il dettaglio dei recuperi. Niente testata:
+/// lo stato lo dicono i colori delle card (richiesta 6/12).
 class AttendeeSituationSection extends StatelessWidget {
   const AttendeeSituationSection({
     super.key,
@@ -727,54 +820,56 @@ class AttendeeSituationSection extends StatelessWidget {
     );
     final attendancePct =
         confirmed > 0 ? (present * 100 / confirmed).round() : null;
-
-    // Presenze nel piede di Avanzamento: verde se non c'è nulla da recuperare,
-    // nel colore dei recuperi altrimenti. Due concetti, due nomi.
-    final progressFooter =
-        confirmed == 0 ? 'Nessuna lezione svolta' : 'Presenze $attendancePct%';
-
     final gradesOk = !hasGrades || avg >= 22.5;
-    final recoveryTone =
-        recoveryColor == kError ? HomeTone.noGo : HomeTone.warn;
-    final started = confirmed > 0 || hasRecovery;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HomeStatusPanel(
-          title: 'Situazione',
-          label: !started ? null : (hasRecovery ? 'RECUPERI' : 'IN REGOLA'),
-          icon: hasRecovery ? Icons.priority_high_rounded : Icons.check_rounded,
-          tone: !started
-              ? HomeTone.neutral
-              : (hasRecovery ? recoveryTone : HomeTone.go),
-          cells: [
-            HomeStatusCell(
-              title: 'Avanzamento',
-              value: '${(completion * 100).round()}%',
-              unit: planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
-              foot: progressFooter,
-              footAlert: hasRecovery,
-              tone: confirmed > 0 ? HomeTone.go : HomeTone.neutral,
-              onTap: onTapAttendance,
-            ),
-            HomeStatusCell(
-              title: 'Voti',
-              value: hasGrades ? avg.toStringAsFixed(2) : '—',
-              unit: 'su 30 · min 22.5',
-              foot: hasGrades && rank > 0
-                  ? '$rank° su $totalAttendees'
-                  : (hasGrades ? 'Vedi voti' : 'Nessun voto'),
-              footAlert: !gradesOk,
-              tone: !hasGrades
-                  ? HomeTone.neutral
-                  : (gradesOk ? HomeTone.go : HomeTone.noGo),
-              onTap: onTapGrades,
-            ),
-          ],
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: HomeMetricCard(
+                  title: 'Avanzamento',
+                  icon: Icons.trending_up_rounded,
+                  value: '${(completion * 100).round()}%',
+                  detail:
+                      planned > 0 ? '$confirmed / $planned h' : '$confirmed h',
+                  progress: completion,
+                  color: confirmed > 0 ? kGo : kBorder,
+                  foot: confirmed == 0
+                      ? 'Nessuna lezione'
+                      : 'Presenze $attendancePct%',
+                  footColor: confirmed == 0
+                      ? kTextDim
+                      : (hasRecovery ? recoveryColor : kGo),
+                  onTap: onTapAttendance,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: HomeMetricCard(
+                  title: 'Voti',
+                  icon: Icons.emoji_events_outlined,
+                  value: hasGrades ? avg.toStringAsFixed(2) : '—',
+                  detail: 'su 30 · min 22.5',
+                  progress: hasGrades ? avg / 30 : 0,
+                  color: !hasGrades ? kBorder : (gradesOk ? kGo : kNoGo),
+                  foot: hasGrades && rank > 0
+                      ? '$rank° su $totalAttendees'
+                      : (hasGrades ? 'Vedi voti' : 'Nessun voto'),
+                  footColor: !hasGrades
+                      ? kTextDim
+                      : (gradesOk ? kText : kNoGo),
+                  onTap: onTapGrades,
+                ),
+              ),
+            ],
+          ),
         ),
         if (hasRecovery) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           AttendeeRecoveryCard(
             toRecover: toRecover,
             toRecoverP: toRecoverP,

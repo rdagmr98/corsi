@@ -162,8 +162,8 @@ void main() {
     );
 
     _expectNoOverflowOrCutText(tester);
-    expect(find.text('Situazione'), findsOneWidget);
-    expect(find.text('IN REGOLA'), findsOneWidget);
+    // Niente testata «Situazione» (6/12): lo stato è nei colori delle card.
+    expect(find.text('Situazione'), findsNothing);
     expect(find.text('Avanzamento'), findsOneWidget);
     expect(find.text('42%'), findsOneWidget);
     expect(find.text('180 / 430 h'), findsOneWidget);
@@ -209,7 +209,6 @@ void main() {
       AttendeeRecoveryCard.colorFor(toRecover: 2, toRecoverT: 0),
       kWarning,
     );
-    expect(find.text('RECUPERI'), findsOneWidget);
     expect(find.text('Assenze da recuperare'), findsOneWidget);
     expect(find.text('2 h pratica'), findsOneWidget);
     expect(find.text('2 h'), findsOneWidget);
@@ -282,9 +281,7 @@ void main() {
     _expectNoOverflowOrCutText(tester);
     expect(find.text('0%'), findsOneWidget);
     expect(find.text('0 / 350 h'), findsOneWidget);
-    expect(find.text('Nessuna lezione svolta'), findsOneWidget);
-    expect(find.text('IN REGOLA'), findsNothing);
-    expect(find.text('RECUPERI'), findsNothing);
+    expect(find.text('Nessuna lezione'), findsOneWidget);
     expect(find.text('Assenze da recuperare'), findsNothing);
   });
 }

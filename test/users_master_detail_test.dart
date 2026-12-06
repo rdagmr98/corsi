@@ -431,7 +431,7 @@ void main() {
     testWidgets(
       'stretto 390×844: elenco + banner e pannello dettaglio in dialogo senza overflow',
       (tester) async {
-        final instr = users[3]; // Conti Sara (NO-GO + reset richiesto)
+        final instr = users[3]; // Conti Sara (NO GO + reset richiesto)
         var closed = false;
 
         await pumpApp(
