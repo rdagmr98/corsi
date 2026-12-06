@@ -1,11 +1,10 @@
 # Sveglia dei promemoria lezioni ad app chiusa (Web Push): push/clock.mjs dorme fino all'orario esatto e lancia reminders.yml su corsi-data.
-# Catena dom-ven: ogni run a fine finestra rilancia se stesso (workflow_dispatch con GITHUB_TOKEN). Il cron di GitHub arriva con ~6 h di ritardo, quindi serve solo a riavviare la catena se si spezza.
-# Domenica mattina la fa ripartire dopo la pausa del fine settimana (primo orario: 17:55 di domenica). Concurrency: un solo run alla volta, un cron in attesa viene sostituito dal rilancio, quindi niente catene doppie.
+# Catena continua, fine settimana compreso: ogni run a fine finestra rilancia se stesso (workflow_dispatch con GITHUB_TOKEN). Il cron di GitHub arriva con ~6 h di ritardo
+# o salta (domenica 6/12 nessuno entro le 17:55), quindi serve solo a riavviare la catena se si spezza. Concurrency: un solo run alla volta, un cron in attesa viene sostituito dal rilancio, quindi niente catene doppie.
 name: promemoria
 on:
   schedule:
-    - cron: '7 */3 * * 1-5'
-    - cron: '7 6,8,10 * * 0'
+    - cron: '7 */3 * * *'
   workflow_dispatch: # prova: un lancio subito a vuoto (DRY) su corsi-data; dry=false avvia la sveglia vera
     inputs:
       dry: { type: boolean, default: true }

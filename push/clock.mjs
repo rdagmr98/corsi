@@ -1,6 +1,7 @@
 // Sveglia dei promemoria: la esegue .github/workflows/promemoria.yml di questo repo (pubblico, minuti gratis anche per job lunghi).
 // Il cron di GitHub arriva con ~6 h di ritardo (29-30/10), quindi il job dorme fino all'orario esatto, lancia reminders.yml su corsi-data
-// (repository_dispatch, l'unico con i secret VAPID) e a fine finestra rilancia se stesso: la catena non dipende dal cron, che serve solo a riavviarla.
+// (repository_dispatch, l'unico con i secret VAPID) e a fine finestra rilancia se stesso, sempre, anche nel fine settimana:
+// il cron della domenica arrivava troppo tardi (o mai) per le 17:55, quindi la catena non si ferma e il cron serve solo a riavviarla se si spezza.
 // Uso: node push/clock.mjs   (env TZ=Europe/Rome, GH_TOKEN = PAT del sito con scrittura su corsi-data, GITHUB_TOKEN = rilancio, DA = inizio finestra passato dal run precedente, DRY=true: un lancio subito a vuoto)
 import { pathToFileURL } from "node:url";
 import { inizi } from "./reminders.mjs";
@@ -21,12 +22,6 @@ function diOggi(types, now) {
 /** Orari di questo run. da = fine finestra del run precedente: un orario caduto nel passaggio di consegne parte subito, con qualche secondo di ritardo. */
 export function orari(types, now, da) {
   return diOggi(types, now).filter((t) => (da ? t >= da : t > now) && t - now < FINESTRA);
-}
-
-/** Dom-gio la catena resta viva; il venerdì si ferma dopo l'ultimo orario e la riavvia il cron di domenica. */
-export function serveCatena(types, now) {
-  const d = now.getDay();
-  return d <= 4 || (d === 5 && diOggi(types, now).some((t) => t > now));
 }
 
 /** 3 tentativi su errori di rete o 5xx: un errore passeggero non deve spezzare la catena. */
@@ -56,7 +51,6 @@ async function main() {
     if (!d.ok) process.exitCode = 1;
   }
   if (dry) return;
-  if (!serveCatena(types, new Date())) return console.log("catena ferma fino a domenica");
   const fine = new Date(now.getTime() + FINESTRA);
   await dorme(fine - Date.now());
   const c = await gh("/corsi/actions/workflows/promemoria.yml/dispatches", { method: "POST", body: JSON.stringify({ ref: "main", inputs: { dry: "false", da: fine.toISOString() } }) }, process.env.GITHUB_TOKEN);
