@@ -80,6 +80,8 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 - Promemoria: catena `promemoria.yml` sempre viva anche nel weekend (`6003db6`), il cron della domenica non arrivava per le 17:55.
 - `12a6b17` bocciato («sembra uguale a prima»). Rifatte le due home (`242980b`, proposta di Neon via agy, scartata quella di Argon perché colorava tutti i numeri): widget in `lib/widgets/home_status.dart` (`InstructorCurrencySection`, `AttendeeSituationSection`, `AttendeeRecoveryCard`), test `test/home_status_test.dart`. Frequentatore: Avanzamento corso (svolte/previste) separato da Presenze ((svolte − assenze)/svolte); blocco «Assenze da recuperare» arancione (solo pratica, < 6 h) o rosso.
 - «Poco verdi, troppo testo»: fascia `HomeStatusBanner` con GO/NO GO grande a destra, box verdi quando in regola (`8205fe5`). Testo desktop oltre 1920 px fino a 1.45 (`0572431`).
+- Bocciata anche la fascia: pannello unico `HomeStatusPanel` con testata GO piena che unisce le due voci, toni `kGo/kWarn/kNoGo` di Stati di servizio in `lib/theme.dart` (anche Utenti, qualifiche AMC ordinate) (`0487b4b`).
+- Frequentatori già registrati: data e luogo di nascita chiesti all'apertura (`1e6e0ac`, `lib/widgets/birth_dialog.dart`). `push.yml` di corsi-data parte solo con commit «nuove notifiche», altrimenti `gh workflow run`.
 - Certificati: nascita chiesta alla registrazione del frequentatore (login e admin, `699dde9`); dati MTO (indirizzo, approvazione n. 08) in corsi-data `b3272e1b`. Vault [[AVES Corsi/Corsi certificati dati MTO e nascita 2026-12-06]].
 
 ## STATO SESSIONE — sessione 70 (2026-12-04)
