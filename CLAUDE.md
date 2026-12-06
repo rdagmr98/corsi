@@ -78,6 +78,7 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 ### Sessione 71 (2026-12-06) — currency home istruttore, promemoria nel weekend
 - Home istruttore: GO/NO GO a destra, box con «8 h / 6», «Fino al gg/mm/aa» (`lastDayWith` in `currency_loss_service.dart`, deroga OJT con `GradeService.ojtAnchor`) al posto di «Minimo», DAAA su una riga (`12a6b17`). Vault [[AVES Corsi/Corsi currency istruttore home 2026-12-06]].
 - Promemoria: catena `promemoria.yml` sempre viva anche nel weekend (`6003db6`), il cron della domenica non arrivava per le 17:55.
+- `12a6b17` bocciato («sembra uguale a prima»). Rifatte le due home (`242980b`, proposta di Neon via agy, scartata quella di Argon perché colorava tutti i numeri): widget in `lib/widgets/home_status.dart` (`InstructorCurrencySection`, `AttendeeSituationSection`, `AttendeeRecoveryCard`), test `test/home_status_test.dart`. Frequentatore: Avanzamento corso (svolte/previste) separato da Presenze ((svolte − assenze)/svolte); blocco «Assenze da recuperare» arancione (solo pratica, < 6 h) o rosso.
 
 ## STATO SESSIONE — sessione 70 (2026-12-04)
 
