@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2390,7 +2391,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
           // Griglia adattiva: colonne e righe riempiono lo spazio disponibile;
           // sotto i minimi restano gli scroll (finestre molto piccole).
           LayoutBuilder(builder: (context, box) {
-            final dayW = ((box.maxWidth - 48 - 80) / 7).clamp(110.0, 400.0);
+            final dayW = ((box.maxWidth - 48 - 96) / 7).clamp(110.0, 400.0);
             // Altezza esatta: intestazione fissa (_kHeaderH) + riga recuperi
             // (_kRecRowH) + 0,5 di bordo per ogni riga; il resto si divide tra gli slot.
             final n = allSlots.length;
@@ -2407,7 +2408,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                 child: Table(
                   border: TableBorder.all(color: kBorder, width: 0.5),
                   defaultColumnWidth: FixedColumnWidth(dayW),
-                  columnWidths: const {0: FixedColumnWidth(80)},
+                  columnWidths: const {0: FixedColumnWidth(96)},
                   children: [
                     TableRow(
                       decoration: const BoxDecoration(color: kSurface),
@@ -2492,8 +2493,8 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                             padding: const EdgeInsets.all(6),
                             child: Column(
                               children: [
-                                Text('${slot.slot}ª', style: const TextStyle(color: kPrimary, fontSize: 11, fontWeight: FontWeight.bold)),
-                                Text(slotStr, style: const TextStyle(color: kTextDim, fontSize: 9), softWrap: false, overflow: TextOverflow.visible),
+                                Text('${slot.slot}ª', style: const TextStyle(color: kPrimary, fontSize: 15, fontWeight: FontWeight.bold)),
+                                Text(slotStr, style: const TextStyle(color: kTextDim, fontSize: 12), softWrap: false, overflow: TextOverflow.visible),
                               ],
                             ),
                           ),
@@ -2595,7 +2596,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                                           ordinals: lessonOrdinals,
                                           planT: subPlanT, planP: subPlanP,
                                           taskOrdinals: taskOrdinals, taskPlanMap: taskPlanMap,
-                                          height: rowH - 4, // + margin 2+2 = rowH
+                                          width: dayW, height: rowH - 4, // + margin 2+2 = rowH
                                           note: slotNote,
                                           onNote: () => _editNote(day, slot.slot, slotNote))),
                                 ),
@@ -2712,13 +2713,13 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: highlight ? kPrimary : kText,
-                fontSize: 11,
+                fontSize: 14,
                 fontWeight: FontWeight.bold,
               )),
           if (actions.isNotEmpty)
             LayoutBuilder(builder: (context, c) {
               // Testi solo se entrano tutte le azioni, altrimenti solo icone.
-              final showText = c.maxWidth >= actions.length * 60.0;
+              final showText = c.maxWidth >= actions.length * 80.0;
               return Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Row(
@@ -2734,14 +2735,14 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(actions[i].icon,
-                                  size: showText ? 11 : 14,
+                                  size: showText ? 13 : 16,
                                   color: actions[i].color),
                               if (showText) ...[
                                 const SizedBox(width: 3),
                                 Text(actions[i].label,
                                     style: TextStyle(
                                         color: actions[i].color,
-                                        fontSize: 9,
+                                        fontSize: 11.5,
                                         fontWeight: FontWeight.bold)),
                               ],
                             ],
@@ -2977,6 +2978,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
     required Map<String, int> taskOrdinals,
     required Map<int, double> taskPlanMap,
     required double height,
+    double width = 160,
     required SlotNote? note,
     required VoidCallback onNote,
   }) {
@@ -3030,8 +3032,12 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
       hoursStr,
     ].join('\n');
     // Righe disponibili al titolo: cresce con la cella, cede spazio alla nota.
+    // Testo in proporzione alla cella (richiesta 6/12: a 1600-1900 px le celle
+    // sono alte ~115 px e il testo a 9-10 px non si leggeva). Anche la
+    // larghezza: la riga in alto ha fino a 6 elementi affiancati.
+    final s = math.min(height / 85, width / 170).clamp(1.0, 1.4);
     final topicLines =
-        ((height - 56 - (note != null ? 26 : 0)) / 13).floor().clamp(1, 9);
+        ((height - 56 * s - (note != null ? 26 * s : 0)) / (13 * s)).floor().clamp(1, 9);
 
     final cell = GestureDetector(
       onTap: () => _editLessonInstructor(lesson),
@@ -3059,12 +3065,12 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                   borderRadius: BorderRadius.circular(2),
                 ),
                 child: Text(typeLabel,
-                    style: const TextStyle(
-                        color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                    style: TextStyle(
+                        color: Colors.white, fontSize: 9 * s, fontWeight: FontWeight.bold)),
               ),
               const SizedBox(width: 4),
               Text('M${_refService.moduleLabel(lesson.moduleNumber)}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 9)),
+                  style: TextStyle(color: Colors.white70, fontSize: 9 * s)),
               const Spacer(),
               if (absentNames.isNotEmpty) ...[
                 Container(
@@ -3074,17 +3080,17 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                     borderRadius: BorderRadius.circular(3),
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.person_off, color: kWarning, size: 10),
+                    Icon(Icons.person_off, color: kWarning, size: 10 * s),
                     const SizedBox(width: 2),
                     Text('${absentNames.length}',
-                        style: const TextStyle(
-                            color: kWarning, fontSize: 9, fontWeight: FontWeight.bold)),
+                        style: TextStyle(
+                            color: kWarning, fontSize: 9 * s, fontWeight: FontWeight.bold)),
                   ]),
                 ),
                 const SizedBox(width: 3),
               ],
               if (lesson.confirmed)
-                const Icon(Icons.check_circle, color: kAccent, size: 10),
+                Icon(Icons.check_circle, color: kAccent, size: 10 * s),
               GestureDetector(
                 onTap: onNote,
                 child: Padding(
@@ -3094,21 +3100,21 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                           ? Icons.sticky_note_2
                           : Icons.sticky_note_2_outlined,
                       color: note != null ? kWarning : Colors.white38,
-                      size: 12),
+                      size: 12 * s),
                 ),
               ),
               GestureDetector(
                 onTap: () => _deleteLesson(lesson),
                 child: Padding(
                   padding: const EdgeInsets.all(3),
-                  child: const Icon(Icons.close, color: kError, size: 14),
+                  child: Icon(Icons.close, color: kError, size: 14 * s),
                 ),
               ),
             ]),
             const SizedBox(height: 2),
             Expanded(
               child: Text(displayTopic,
-                  style: const TextStyle(color: Colors.white, fontSize: 10),
+                  style: TextStyle(color: Colors.white, fontSize: 10 * s),
                   maxLines: topicLines,
                   overflow: TextOverflow.ellipsis),
             ),
@@ -3116,7 +3122,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
                 child: Text(note.text,
-                    style: const TextStyle(color: kWarning, fontSize: 9),
+                    style: TextStyle(color: kWarning, fontSize: 9 * s),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis),
               ),
@@ -3125,9 +3131,9 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                 child: Text(hoursStr,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: Colors.white70,
-                        fontSize: 9,
+                        fontSize: 9 * s,
                         fontWeight: FontWeight.w500)),
               ),
               if (lesson.taskId != null) ...[
@@ -3142,7 +3148,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                       'T${lesson.taskId}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: kAccent, fontSize: 8, fontWeight: FontWeight.bold)),
+                      style: TextStyle(color: kAccent, fontSize: 8 * s, fontWeight: FontWeight.bold)),
                 ),
               ],
               const SizedBox(width: 2),
@@ -3152,11 +3158,11 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.end,
-                      style: const TextStyle(
-                          color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                      style: TextStyle(
+                          color: Colors.white, fontSize: 9 * s, fontWeight: FontWeight.bold)),
                 )
               else
-                const Icon(Icons.person_outline, size: 9, color: Colors.white54),
+                Icon(Icons.person_outline, size: 9 * s, color: Colors.white54),
             ]),
           ],
         ),

@@ -98,7 +98,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     }
     // Frequentatori registrati prima che servissero: data e luogo di nascita
-    // per il certificato, chiesti a ogni apertura finché mancano.
+    // per il certificato, chiesti a ogni apertura finché mancano («Più tardi» passa).
     if (user.userRole == UserRole.attendee &&
         _userService.birthOf(user.id).isEmpty) {
       final birth = await askBirthData(context);

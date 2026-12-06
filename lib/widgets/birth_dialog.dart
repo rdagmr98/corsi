@@ -9,7 +9,8 @@ String formatBirth(DateTime date, String place) =>
     '${DateFormat('d MMMM yyyy', 'en_US').format(date)}, $place';
 
 /// Chiede data e luogo di nascita a un frequentatore registrato prima che
-/// servissero. Non si chiude senza compilarli: torna la stringa da salvare.
+/// servissero: torna la stringa da salvare, null con «Più tardi» (la richiesta
+/// torna alla prossima apertura dell'app).
 Future<String?> askBirthData(BuildContext context) => showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -91,6 +92,10 @@ class _BirthDialogState extends State<_BirthDialog> {
           ),
         ),
         actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Più tardi', style: TextStyle(color: kTextDim)),
+          ),
           ElevatedButton(
             onPressed: ready
                 ? () => Navigator.pop(
