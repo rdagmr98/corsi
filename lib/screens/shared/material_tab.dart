@@ -479,17 +479,19 @@ class _MaterialTabState extends State<MaterialTab> {
     return _tapCard(title, versions, body);
   }
 
-  /// Griglia delle card di un modulo: ogni riga alta quanto la sua card più
-  /// lunga, così le versioni a capo si vedono sempre per intero.
-  Widget _subGrid(List<MaterialRow> rows, Color color, {bool shrink = false}) =>
+  /// Card in colonne larghe almeno 260 (o [cols] fisse), ogni riga alta
+  /// quanto la sua card più lunga: nomi e versioni sempre interi, a capo.
+  Widget _rows<T>(List<T> items, Widget Function(T) card,
+          {int? cols,
+          bool shrink = false,
+          EdgeInsets padding = const EdgeInsets.fromLTRB(12, 4, 12, 2)}) =>
       LayoutBuilder(builder: (_, c) {
-        // colonne come SliverGridDelegateWithMaxCrossAxisExtent(260, spacing 10)
-        final n = ((c.maxWidth - 24 + 10) / 270).ceil().clamp(1, 99);
+        final n = cols ?? ((c.maxWidth - 24 + 10) ~/ 270).clamp(1, 99);
         return ListView.builder(
           shrinkWrap: shrink,
           physics: shrink ? const NeverScrollableScrollPhysics() : null,
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
-          itemCount: (rows.length + n - 1) ~/ n,
+          padding: padding,
+          itemCount: (items.length + n - 1) ~/ n,
           itemBuilder: (_, i) => Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: IntrinsicHeight(
@@ -499,8 +501,8 @@ class _MaterialTabState extends State<MaterialTab> {
                   for (var j = i * n; j < i * n + n; j++) ...[
                     if (j > i * n) const SizedBox(width: 10),
                     Expanded(
-                        child: j < rows.length
-                            ? _subCard(rows[j], color)
+                        child: j < items.length
+                            ? card(items[j])
                             : const SizedBox()),
                   ],
                 ],
@@ -540,7 +542,7 @@ class _MaterialTabState extends State<MaterialTab> {
   Widget _subs(List<MaterialRow> rows, Color color, bool wide,
           {bool shrink = false}) =>
       wide
-          ? _subGrid(rows, color, shrink: shrink)
+          ? _rows(rows, (r) => _subCard(r, color), shrink: shrink)
           : ListView.builder(
               shrinkWrap: shrink,
               physics: shrink ? const NeverScrollableScrollPhysics() : null,
@@ -550,7 +552,7 @@ class _MaterialTabState extends State<MaterialTab> {
             );
 
   /// Card di un modulo: barra del colore, foto della prima copertina, codice
-  /// e nome. Su mobile foto fissa e nome intero a capo.
+  /// e nome intero a capo.
   Widget _modCard(
           ({
             String key,
@@ -571,10 +573,7 @@ class _MaterialTabState extends State<MaterialTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Container(height: 4, color: g.color),
-              if (wide)
-                Expanded(child: _modPhoto(g))
-              else
-                SizedBox(height: 90, child: _modPhoto(g)),
+              SizedBox(height: wide ? 130 : 90, child: _modPhoto(g)),
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                 child: Column(
@@ -587,8 +586,6 @@ class _MaterialTabState extends State<MaterialTab> {
                             fontWeight: FontWeight.w700)),
                     if (g.name.isNotEmpty)
                       Text(g.name,
-                          maxLines: wide ? 1 : null,
-                          overflow: wide ? TextOverflow.ellipsis : null,
                           style:
                               const TextStyle(color: kTextDim, fontSize: 12)),
                   ],
@@ -664,41 +661,10 @@ class _MaterialTabState extends State<MaterialTab> {
         ],
       );
     }
-    if (wide) {
-      return GridView(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 300,
-          mainAxisExtent: 200,
-          crossAxisSpacing: 10,
-          mainAxisSpacing: 10,
-        ),
-        children: [for (final g in groups) _modCard(g, true)],
-      );
-    }
-    // Mobile: due per riga, alte quanto la più lunga (nomi interi a capo).
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      children: [
-        for (var i = 0; i < groups.length; i += 2)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: _modCard(groups[i], false)),
-                  const SizedBox(width: 10),
-                  Expanded(
-                      child: i + 1 < groups.length
-                          ? _modCard(groups[i + 1], false)
-                          : const SizedBox()),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
+    // Mobile due per riga.
+    return _rows(groups, (g) => _modCard(g, wide),
+        cols: wide ? null : 2,
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12));
   }
 
   Widget _list(List<(CourseTypeInfo, List<String>)> data, bool wide) {
