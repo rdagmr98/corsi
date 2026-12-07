@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:html' as html;
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../models/reference_models.dart';
 import '../../models/user_models.dart';
@@ -86,7 +88,18 @@ class _MaterialTabState extends State<MaterialTab> {
   }
 
   /// Corso scelto nel filtro; null = tutti.
-  String? _type;
+  // Modulo aperto, filtri e PDF aperto stanno nella query dell'URL: ogni
+  // operazione è una voce di cronologia e il gesto indietro del telefono
+  // annulla solo l'ultima (prima usciva dal Materiale e azzerava i filtri).
+  Map<String, String> get _qp => GoRouterState.of(context).uri.queryParameters;
+  void _nav(String k, String? v) {
+    final u = GoRouterState.of(context).uri;
+    final q = {...u.queryParameters};
+    v == null ? q.remove(k) : q[k] = v;
+    context.go(Uri(path: u.path, queryParameters: q.isEmpty ? null : q).toString());
+  }
+
+  String? get _type => _qp['corso'];
 
   Widget _msg(String text) => Center(
         child: Padding(
@@ -289,10 +302,11 @@ class _MaterialTabState extends State<MaterialTab> {
 
   final _q = TextEditingController();
   // L'istruttore parte dalle sue materie (richiesta utente), può togliere il filtro.
-  late var _onlyMine = widget.instructorId != null;
+  bool get _onlyMine => widget.instructorId != null && _qp['mie'] != '0';
 
   /// Desktop: modulo aperto (displayCode, 'altro'); null = griglia dei moduli.
-  String? _mod;
+  String? get _mod => _qp['mod'];
+  var _pdfOpen = false;
 
   Widget _photo(String? same, Color color, String label) =>
       CoverPhoto(same, color, label);
@@ -323,10 +337,27 @@ class _MaterialTabState extends State<MaterialTab> {
             name.toLowerCase().contains(q));
   }
 
-  void _openPdf(String title, List<MaterialPdf> v) => showPdfViewer(context,
-      path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
-      title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
-      download: v.any((p) => _canDownload(p.sub)));
+  Future<void> _openPdf(String title, List<MaterialPdf> v) async {
+    _nav('pdf', '1');
+    _pdfOpen = true;
+    await showPdfViewer(context,
+        path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
+        title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
+        download: v.any((p) => _canDownload(p.sub)));
+    // Chiuso dalla X: si toglie la voce del PDF dalla cronologia. Chiuso dal
+    // gesto indietro (_closePdfOnBack) la voce è già andata.
+    if (_pdfOpen) html.window.history.back();
+    _pdfOpen = false;
+  }
+
+  /// Indietro con il PDF aperto: l'URL ha perso `pdf`, si chiude il viewer.
+  void _closePdfOnBack() {
+    if (!_pdfOpen || _qp['pdf'] != null) return;
+    _pdfOpen = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.of(context, rootNavigator: true).pop();
+    });
+  }
 
   Widget _chips(String title, List<List<MaterialPdf>> versions) => Wrap(
         spacing: 6,
@@ -513,7 +544,7 @@ class _MaterialTabState extends State<MaterialTab> {
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         child: InkWell(
-          onTap: () => setState(() => _mod = g.key),
+          onTap: () => _nav('mod', g.key),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -606,7 +637,7 @@ class _MaterialTabState extends State<MaterialTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _modHeader(open.title, open.name, open.color,
-              back: () => setState(() => _mod = null)),
+              back: () => _nav('mod', null)),
           Expanded(child: _subs(open.rows, open.color, wide)),
         ],
       );
@@ -698,6 +729,7 @@ class _MaterialTabState extends State<MaterialTab> {
           if (data.isEmpty) {
             return _msg('Nessun materiale caricato per i tuoi corsi');
           }
+          _closePdfOnBack();
           final types = [for (final (t, _) in data) t];
           final sel = types.where((t) => t.id == _type).firstOrNull;
           final wide = MediaQuery.sizeOf(context).width >= 900;
@@ -755,7 +787,7 @@ class _MaterialTabState extends State<MaterialTab> {
                         tooltip: 'Corso',
                         initialValue: _type ?? '',
                         onSelected: (v) =>
-                            setState(() => _type = v.isEmpty ? null : v),
+                            _nav('corso', v.isEmpty ? null : v),
                         itemBuilder: (_) => [
                           const PopupMenuItem(
                               value: '', child: Text('Tutti i corsi')),
@@ -776,7 +808,7 @@ class _MaterialTabState extends State<MaterialTab> {
                       FilterChip(
                         label: const Text('Le mie'),
                         selected: _onlyMine,
-                        onSelected: (v) => setState(() => _onlyMine = v),
+                        onSelected: (v) => _nav('mie', v ? null : '0'),
                       ),
                     ],
                     if (widget.tm != null && wide)
