@@ -367,7 +367,9 @@ class _MaterialTabState extends State<MaterialTab> {
             ActionChip(
               avatar: const Icon(Icons.picture_as_pdf_outlined,
                   color: kPrimary, size: 16),
-              label: Text(materialVersionLabel(v)),
+              // tre o più corsi non stanno su una riga nella card da 260 px
+              label: Text(materialVersionLabel(v),
+                  maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis),
               labelStyle: const TextStyle(fontSize: 12),
               visualDensity: VisualDensity.compact,
               onPressed: () => _openPdf(title, v),
@@ -470,7 +472,9 @@ class _MaterialTabState extends State<MaterialTab> {
   Widget _subGrid(List<MaterialRow> rows, Color color, {bool shrink = false}) {
     var n = 1;
     for (final r in rows) {
-      final v = materialVersions(r.pdfs).length;
+      // righe di chip: una versione con tre o più corsi ne occupa due
+      final v = materialVersions(r.pdfs)
+          .fold(0, (s, v) => s + (v.length > 2 ? 2 : 1));
       if (v > n) n = v;
     }
     return GridView.builder(
