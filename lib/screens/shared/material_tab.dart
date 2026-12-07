@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:html' as html;
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +18,7 @@ import '../../theme.dart';
 import '../../utils/file_download.dart';
 import '../../utils/pdfjs.dart' show pdfCrypt;
 import '../../utils/snackbar.dart';
+import '../../utils/web_back.dart';
 import '../../widgets/cover_photo.dart';
 import '../../widgets/pdf_viewer.dart';
 
@@ -346,7 +346,7 @@ class _MaterialTabState extends State<MaterialTab> {
         download: v.any((p) => _canDownload(p.sub)));
     // Chiuso dalla X: si toglie la voce del PDF dalla cronologia. Chiuso dal
     // gesto indietro (_closePdfOnBack) la voce è già andata.
-    if (_pdfOpen) html.window.history.back();
+    if (_pdfOpen) webBack();
     _pdfOpen = false;
   }
 
