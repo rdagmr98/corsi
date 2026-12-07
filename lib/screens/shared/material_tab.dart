@@ -359,20 +359,34 @@ class _MaterialTabState extends State<MaterialTab> {
     });
   }
 
+  /// Una voce per versione, a capo quando non sta su una riga. Non ActionChip:
+  /// ha altezza fissa e taglia la seconda riga.
   Widget _chips(String title, List<List<MaterialPdf>> versions) => Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
           for (final v in versions)
-            ActionChip(
-              avatar: const Icon(Icons.picture_as_pdf_outlined,
-                  color: kPrimary, size: 16),
-              // tre o più corsi non stanno su una riga nella card da 260 px
-              label: Text(materialVersionLabel(v),
-                  maxLines: 2, softWrap: true, overflow: TextOverflow.ellipsis),
-              labelStyle: const TextStyle(fontSize: 12),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _openPdf(title, v),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _openPdf(title, v),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                decoration: BoxDecoration(
+                    border: Border.all(color: kBorder),
+                    borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.picture_as_pdf_outlined,
+                        color: kPrimary, size: 16),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(materialVersionLabel(v),
+                          style: const TextStyle(color: kText, fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
             ),
         ],
       );
@@ -453,8 +467,6 @@ class _MaterialTabState extends State<MaterialTab> {
         Padding(
           padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
           child: Text(title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: kText, fontSize: 13)),
         ),
         const Spacer(),
@@ -467,30 +479,36 @@ class _MaterialTabState extends State<MaterialTab> {
     return _tapCard(title, versions, body);
   }
 
-  /// Griglia delle card di un modulo: altezza fissa per modulo, abbastanza
-  /// per una riga di chip per versione (il caso peggiore a 260 px).
-  Widget _subGrid(List<MaterialRow> rows, Color color, {bool shrink = false}) {
-    var n = 1;
-    for (final r in rows) {
-      // righe di chip: una versione con tre o più corsi ne occupa due
-      final v = materialVersions(r.pdfs)
-          .fold(0, (s, v) => s + (v.length > 2 ? 2 : 1));
-      if (v > n) n = v;
-    }
-    return GridView.builder(
-      shrinkWrap: shrink,
-      physics: shrink ? const NeverScrollableScrollPhysics() : null,
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 260,
-        mainAxisExtent: 200.0 + 40 * n,
-        crossAxisSpacing: 10,
-        mainAxisSpacing: 10,
-      ),
-      itemCount: rows.length,
-      itemBuilder: (_, i) => _subCard(rows[i], color),
-    );
-  }
+  /// Griglia delle card di un modulo: ogni riga alta quanto la sua card più
+  /// lunga, così le versioni a capo si vedono sempre per intero.
+  Widget _subGrid(List<MaterialRow> rows, Color color, {bool shrink = false}) =>
+      LayoutBuilder(builder: (_, c) {
+        // colonne come SliverGridDelegateWithMaxCrossAxisExtent(260, spacing 10)
+        final n = ((c.maxWidth - 24 + 10) / 270).ceil().clamp(1, 99);
+        return ListView.builder(
+          shrinkWrap: shrink,
+          physics: shrink ? const NeverScrollableScrollPhysics() : null,
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 2),
+          itemCount: (rows.length + n - 1) ~/ n,
+          itemBuilder: (_, i) => Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var j = i * n; j < i * n + n; j++) ...[
+                    if (j > i * n) const SizedBox(width: 10),
+                    Expanded(
+                        child: j < rows.length
+                            ? _subCard(rows[j], color)
+                            : const SizedBox()),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      });
 
   Widget _modHeader(String title, String name, Color color,
           {VoidCallback? back}) =>
