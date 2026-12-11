@@ -121,7 +121,7 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
       builder: (ctx) => AlertDialog(
         title: Text('Esame modulo ${plan.module.displayCode} del ${DateFormat('dd/MM/yyyy').format(plan.date)}'),
         content: SizedBox(
-          width: wideDialogW(context, 480),
+          width: 520,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Exam 147: ${json['nome_corso'] ?? ''} ${json['id_corso'] ?? ''}',
@@ -249,7 +249,7 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
             title: Text(existing == null ? 'Inserisci voto' : 'Modifica voto',
                 style: const TextStyle(color: kText)),
             content: SizedBox(
-              width: wideDialogW(context, 320),
+              width: 560,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -459,7 +459,7 @@ class _DirectorGradesTabState extends ConsumerState<DirectorGradesTab> {
               ],
             ),
             content: SizedBox(
-              width: wideDialogW(context, 440),
+              width: 600,
               child: grades.isEmpty
                   ? const Text('Nessun voto registrato.', style: TextStyle(color: kTextDim, fontSize: 13))
                   : Column(

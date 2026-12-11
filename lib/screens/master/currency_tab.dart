@@ -184,7 +184,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           backgroundColor: kCard,
           title: const Text('Aggiornamento di gruppo', style: TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 480),
+            width: wideDialogW(context, 480, 1100),
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 _updateFields(ctx,
@@ -273,7 +273,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           backgroundColor: kCard,
           title: const Text('Emendamento MTOE', style: TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 480),
+            width: wideDialogW(context, 480, 760),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -294,8 +294,8 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                 label('Cosa cambia'),
                 TextField(
                   controller: descCtrl,
-                  minLines: 1,
-                  maxLines: 3,
+                  minLines: 3,
+                  maxLines: 8,
                   style: const TextStyle(color: kText),
                   decoration: const InputDecoration(isDense: true),
                 ),
@@ -492,7 +492,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           title: Text('Aggiorna ore – ${instr.cognome}',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 380),
+            width: wideDialogW(context, 380, 1100),
             child: _updateFields(ctx,
                 type: type,
                 onType: (v) => setDlg(() => type = v),
@@ -544,7 +544,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           title: Text('Modifica voce – ${instr.cognome}',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 380),
+            width: wideDialogW(context, 380, 1100),
             child: _updateFields(ctx,
                 type: type,
                 onType: (v) => setDlg(() => type = v),
@@ -594,7 +594,8 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         backgroundColor: kCard,
         title: const Text('Eliminare la voce?', style: TextStyle(color: kText)),
         content: Text(
-          '${DateFormat('dd/MM/yyyy').format(u.date)} · ${_fmtHours(u.hours)}h · '
+          '${DateFormat('dd/MM/yyyy').format(u.date)} · '
+          '${u.isCurrencyLoss ? '' : '${_fmtHours(u.hours)}h · '}'
           '${u.description}\n\nL\'operazione non si può annullare.',
           style: const TextStyle(color: kTextDim, fontSize: 13),
         ),
@@ -612,6 +613,11 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
       ),
     );
     if (ok == true) {
+      // Perdita in corso eliminata = registrata per errore: l'istruttore
+      // non risulta più in perdita.
+      if (_isCurrentLoss(instr, u)) {
+        await _userService.setCurrencyLostAt(instr.id, null);
+      }
       await _gradeService.deleteUpdate(u.id, u.instructorId);
       await _reload();
     }
@@ -785,7 +791,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             title: Text('Affiancamento – ${instr.cognome}',
                 style: const TextStyle(color: kText)),
             content: SizedBox(
-              width: wideDialogW(context, 400),
+              width: wideDialogW(context, 400, 760),
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Text(
@@ -879,8 +885,8 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: noteCtrl,
-                    minLines: 2,
-                    maxLines: 4,
+                    minLines: 3,
+                    maxLines: 8,
                     style: const TextStyle(color: kText, fontSize: 13),
                     decoration: const InputDecoration(
                       labelText: 'Note',
@@ -935,100 +941,68 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     }
   }
 
-  // ── Perdita currency dialog ───────────────────────────────────────────────
-  Future<void> _editCurrencyLost(AppUser instr) async {
-    DateTime? lost = instr.currencyLostAt;
-    final confirmed = await showDialog<Object?>(
+  // ── Perdita currency (voci dello storico) ───────────────────────────────
+  /// Voce che corrisponde alla perdita ufficiale in corso (`currencyLostAt`).
+  bool _isCurrentLoss(AppUser instr, InstructorUpdate u) {
+    final lost = instr.currencyLostAt;
+    return u.isCurrencyLoss &&
+        lost != null &&
+        !u.description.startsWith('Currency ripristinata') &&
+        DateUtils.isSameDay(u.date, lost);
+  }
+
+  Future<DateTime?> _pickLossDate(String help, DateTime initial) {
+    final now = DateTime.now();
+    return showDatePicker(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          backgroundColor: kCard,
-          title: Text('Perdita currency – ${instr.cognome}',
-              style: const TextStyle(color: kText)),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text(
-              'Data in cui l\'istruttore ha perso la currency '
-              '(capacità didattiche).',
-              style: TextStyle(color: kTextDim, fontSize: 12),
-            ),
-            const SizedBox(height: 16),
-            Row(children: [
-              Expanded(
-                child: Text(
-                  lost != null
-                      ? DateFormat('dd/MM/yyyy').format(lost!)
-                      : 'Non registrata',
-                  style: TextStyle(
-                    color: lost == null ? kTextDim : kError,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () async {
-                  final d = await showDatePicker(
-                    context: ctx,
-                    initialDate: lost ?? DateTime.now(),
-                    firstDate: DateTime(2015),
-                    lastDate: DateTime.now(),
-                  );
-                  if (d != null) setDlg(() => lost = d);
-                },
-                child: const Text('Cambia'),
-              ),
-              if (lost != null)
-                TextButton(
-                  onPressed: () => setDlg(() => lost = null),
-                  child:
-                      const Text('Rimuovi', style: TextStyle(color: kError)),
-                ),
-            ]),
-          ]),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Annulla', style: TextStyle(color: kTextDim)),
-            ),
-            ElevatedButton(
-              onPressed: () =>
-                  Navigator.pop(ctx, lost ?? const _RemoveDate()),
-              child: const Text('Salva'),
-            ),
-          ],
-        ),
-      ),
+      helpText: help,
+      initialDate: initial.isAfter(now) ? now : initial,
+      firstDate: DateTime(2015),
+      lastDate: now,
     );
-    if (confirmed == null) return;
-    final newLost = confirmed is _RemoveDate ? null : confirmed as DateTime;
-    try {
-      final prev = instr.currencyLostAt;
-      await _userService.setCurrencyLostAt(instr.id, newLost);
-      if (newLost != null &&
-          (prev == null ||
-              prev.toIso8601String().substring(0, 10) !=
-                  newLost.toIso8601String().substring(0, 10))) {
-        await _gradeService.addUpdate(
-          instructorId: instr.id,
-          type: 'currency_loss',
-          hours: 0,
-          description: 'Perdita della currency',
-          date: newLost,
-        );
-      } else if (newLost == null && prev != null) {
-        await _gradeService.addUpdate(
-          instructorId: instr.id,
-          type: 'currency_loss',
-          hours: 0,
-          description: 'Currency ripristinata',
-          date: DateTime.now(),
-        );
+  }
+
+  /// Chiude il dettaglio, salva e lo riapre aggiornato.
+  Future<void> _saveLoss(
+      AppUser instr, DateTime? d, Future<void> Function(DateTime) save) async {
+    if (d != null) {
+      try {
+        await save(d);
+      } catch (_) {
+        showAppError('Salvataggio perdita currency non riuscito. Riprova.');
       }
-    } catch (_) {
-      showAppError('Salvataggio perdita currency non riuscito. Riprova.');
-    } finally {
-      _reload();
+      await _reload();
     }
+    if (mounted) _showDetail(_userService.findById(instr.id) ?? instr);
+  }
+
+  Future<void> _registerLoss(AppUser instr) async {
+    Navigator.pop(context);
+    final d = await _pickLossDate('Data perdita currency', DateTime.now());
+    await _saveLoss(instr, d, (d) async {
+      await _userService.setCurrencyLostAt(instr.id, d);
+      await _gradeService.addUpdate(
+        instructorId: instr.id,
+        type: 'currency_loss',
+        hours: 0,
+        description: 'Perdita della currency',
+        date: d,
+      );
+    });
+  }
+
+  /// Matita: cambia la data della voce; se è la perdita in corso sposta anche
+  /// quella ufficiale (niente voce nuova).
+  Future<void> _editLossDate(AppUser instr, InstructorUpdate u) async {
+    Navigator.pop(context);
+    final d = await _pickLossDate('Data della voce', u.date);
+    await _saveLoss(instr, d, (d) async {
+      if (_isCurrentLoss(instr, u)) {
+        await _userService.setCurrencyLostAt(instr.id, d);
+      }
+      await _gradeService.editUpdate(u.id, u.instructorId,
+          type: u.type, hours: u.hours, description: u.description, date: d);
+    });
   }
 
   // ── Detail dialog ─────────────────────────────────────────────────────────
@@ -1168,26 +1142,6 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                             ),
                           ),
                       ]),
-                      const SizedBox(height: 8),
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          _editCurrencyLost(instr);
-                        },
-                        icon: const Icon(Icons.event_busy, size: 16,
-                            color: kError),
-                        label: Text(
-                          instr.currencyLostAt == null
-                              ? 'Registra perdita currency'
-                              : 'Modifica perdita currency',
-                          style: const TextStyle(color: kError, fontSize: 12),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: kError),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                        ),
-                      ),
                       const SizedBox(height: 16),
                       _sectionTitle('Scansione MAML'),
                       const SizedBox(height: 8),
@@ -1318,8 +1272,23 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            _sectionTitle(
-                                'Storico perdita currency / affiancamento (${hist.length})'),
+                            Row(children: [
+                              Flexible(
+                                child: _sectionTitle(
+                                    'Storico perdita currency / affiancamento (${hist.length})'),
+                              ),
+                              if (instr.currencyLostAt == null) ...[
+                                const SizedBox(width: 6),
+                                IconButton(
+                                  icon: const Icon(Icons.add, color: kError),
+                                  tooltip: 'Registra perdita currency',
+                                  iconSize: 18,
+                                  padding: const EdgeInsets.all(4),
+                                  constraints: const BoxConstraints(),
+                                  onPressed: () => _registerLoss(instr),
+                                ),
+                              ],
+                            ]),
                             const SizedBox(height: 8),
                             if (hist.isEmpty)
                               const Text('Nessun evento registrato',
@@ -1353,6 +1322,32 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
                                           ),
                                         ),
                                       ),
+                                      // Le voci di affiancamento hanno già i
+                                      // loro pulsanti nella sezione sopra.
+                                      if (u.isCurrencyLoss) ...[
+                                        IconButton(
+                                          icon: const Icon(Icons.edit,
+                                              color: kPrimary),
+                                          tooltip: 'Modifica data',
+                                          iconSize: 16,
+                                          padding: const EdgeInsets.all(4),
+                                          constraints: const BoxConstraints(),
+                                          onPressed: () =>
+                                              _editLossDate(instr, u),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        IconButton(
+                                          icon: const Icon(
+                                              Icons.delete_outline,
+                                              color: kError),
+                                          tooltip: 'Elimina voce',
+                                          iconSize: 16,
+                                          padding: const EdgeInsets.all(4),
+                                          constraints: const BoxConstraints(),
+                                          onPressed: () =>
+                                              _deleteUpdate(instr, u),
+                                        ),
+                                      ],
                                     ]),
                                   )),
                             const SizedBox(height: 20),
@@ -3062,9 +3057,11 @@ class _PendingMamlSectionState extends State<_PendingMamlSection> {
         backgroundColor: kCard,
         title: const Text('Rifiuta scansione MAML', style: TextStyle(color: kText)),
         content: SizedBox(
-          width: wideDialogW(context, 420),
+          width: 560,
           child: TextField(
             controller: ctrl,
+            minLines: 3,
+            maxLines: 6,
             style: const TextStyle(color: kText),
             decoration: const InputDecoration(
               hintText: 'Motivo per l\'istruttore (facoltativo)',

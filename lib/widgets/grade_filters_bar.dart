@@ -199,7 +199,7 @@ class GradeFiltersBar extends StatelessWidget {
           backgroundColor: kCard,
           title: const Text('Filtra moduli', style: TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 320),
+            width: 440,
             height: 360,
             child: ListView(
               children: modules

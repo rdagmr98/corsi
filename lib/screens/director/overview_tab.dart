@@ -360,7 +360,7 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
           Text(m.name as String, style: const TextStyle(color: kTextDim, fontSize: 12)),
         ]),
         content: SizedBox(
-          width: wideDialogW(context, 360),
+          width: 560,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               _hoursRow('Totale', (doneT + doneP).toInt(), (planT + planP).toInt(), kText),
@@ -503,7 +503,7 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
           title: const Text('Dati corso (Excel PS)',
               style: TextStyle(color: kText)),
           content: SizedBox(
-            width: wideDialogW(context, 420),
+            width: wideDialogW(context, 420, 760),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -71,7 +71,7 @@ class _OjtPeriodsPanelState extends State<OjtPeriodsPanel> {
             style: const TextStyle(color: kText),
           ),
           content: SizedBox(
-            width: wideDialogW(context, 420),
+            width: wideDialogW(context, 420, 640),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

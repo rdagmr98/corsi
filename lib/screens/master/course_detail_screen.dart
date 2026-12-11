@@ -498,7 +498,7 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
           ],
         ),
         content: SizedBox(
-          width: wideDialogW(context, 420),
+          width: 600,
           child: grades.isEmpty
               ? const Text('Nessun voto', style: TextStyle(color: kTextDim))
               : Column(
@@ -612,7 +612,7 @@ class _State extends ConsumerState<MasterCourseDetailScreen>
           Text(m.name as String, style: const TextStyle(color: kTextDim, fontSize: 12)),
         ]),
         content: SizedBox(
-          width: wideDialogW(context, 360),
+          width: 560,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               row('Totale', doneTotal, planTotal, kText),

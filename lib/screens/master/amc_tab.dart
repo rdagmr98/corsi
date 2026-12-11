@@ -297,7 +297,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
       builder: (ctx) => AlertDialog(
         title: const Text('Gruppi firma del conferimento'),
         content: SizedBox(
-          width: wideDialogW(context, 460),
+          width: 640,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             field('Propone: Training Manager', tmCtrl,
                 'IL TRAINING MANAGER\nGrado Nome COGNOME'),
@@ -381,7 +381,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
           title: Text('Materie assegnate · $who',
               overflow: TextOverflow.ellipsis),
           content: SizedBox(
-            width: wideDialogW(context, 560),
+            width: wideDialogW(context, 560, 900),
             height: 520,
             child: ListView(children: [
               const Text(

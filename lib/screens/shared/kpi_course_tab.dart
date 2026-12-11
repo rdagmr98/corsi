@@ -841,7 +841,7 @@ class _KpiCourseTabState extends ConsumerState<KpiCourseTab>
           title: const Text('Frequentatori (filtra i voti)',
               style: TextStyle(color: kText, fontSize: 16)),
           content: SizedBox(
-            width: wideDialogW(context, 360),
+            width: 440,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Row(children: [
                 TextButton(
