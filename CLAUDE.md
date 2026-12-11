@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-06 (sessione 71)
+## STATO SESSIONE — aggiornato 2026-12-11 (sessione 72)
+
+### Sessione 72 (2026-12-11) — esami, accertamenti e retake nel planner (`cf2c205`)
+- Verifiche come righe di `notes.json` con `assessment`/`module_number`/`accertamento_number`/`attempt`/`attendee_ids` (`SlotNote`, `lib/models/schedule_models.dart`): finiscono da sole in home, Excel PS, PDF, archivio e backup. Più verifiche per slot; `addNote` sostituisce solo le note semplici.
+- Inserimento: dialog lezione → «Esame/accertamento», riga Rec. e celle fuori orario → dettaglio giorno. Candidati proposti da `isDueFor` (`grade_models.dart`). Generatore e drag & drop saltano gli slot con una verifica.
+- Voti di `grades.json` non copiati: `gradeSessions` li raggruppa per data/modulo/tipo/numero/tentativo e il planner li mostra nella riga Rec. del giorno, attaccati alla verifica pianificata con la stessa chiave. Test `test/assessment_plan_test.dart`. Vault [[AVES Corsi/Corsi verifiche nel planner 2026-12-11]].
+
+## STATO SESSIONE — sessione 71 (2026-12-06)
 
 ### Sessione 71 (2026-12-06) — currency home istruttore, promemoria nel weekend
 - Home istruttore: GO/NO GO a destra, box con «8 h / 6», «Fino al gg/mm/aa» (`lastDayWith` in `currency_loss_service.dart`, deroga OJT con `GradeService.ojtAnchor`) al posto di «Minimo», DAAA su una riga (`12a6b17`). Vault [[AVES Corsi/Corsi currency istruttore home 2026-12-06]].
