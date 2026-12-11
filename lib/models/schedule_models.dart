@@ -129,12 +129,27 @@ class ScheduledLesson {
   static const Object _s = Object();
 }
 
+/// Nota del direttore su uno slot, oppure verifica pianificata (esame,
+/// accertamento o loro recupero) se [assessment] è valorizzato. Le verifiche
+/// stanno qui e non tra le lezioni perché non sono ore di lezione (niente
+/// presenze, monte ore, currency), ma come le note compaiono già nelle home,
+/// nell'Excel PS, nel PDF settimanale, nell'archivio e nel backup.
 class SlotNote {
   final String id;
   final String courseId;
   final DateTime date;
+  /// 0 = riga recuperi del planner.
   final int timeSlot;
   final String text;
+  /// 'esame' | 'accertamento'; null = nota semplice.
+  final String? assessment;
+  final int moduleNumber;
+  /// Numero dell'accertamento distinto (esame = 1).
+  final int number;
+  /// 1 = prima prova, k = (k-1)° recupero dopo un'insufficienza.
+  final int attempt;
+  /// Chi la sostiene; vuoto = tutti i frequentatori del corso.
+  final List<String> attendeeIds;
 
   const SlotNote({
     required this.id,
@@ -142,7 +157,22 @@ class SlotNote {
     required this.date,
     required this.timeSlot,
     required this.text,
+    this.assessment,
+    this.moduleNumber = 0,
+    this.number = 1,
+    this.attempt = 1,
+    this.attendeeIds = const [],
   });
+
+  bool get isAssessment => assessment != null;
+
+  /// Chiave che lega la verifica ai voti registrati (vedi `gradeSessions`).
+  String get assessmentKey => assessmentSessionKey(
+      date, moduleNumber, assessment ?? '', number, attempt);
+
+  /// La verifica riguarda [attendeeId]? Le note semplici riguardano tutti.
+  bool involves(String attendeeId) =>
+      attendeeIds.isEmpty || attendeeIds.contains(attendeeId);
 
   factory SlotNote.fromJson(Map<String, dynamic> j) => SlotNote(
     id: j['id'] as String,
@@ -150,6 +180,11 @@ class SlotNote {
     date: DateTime.parse(j['date'] as String),
     timeSlot: j['time_slot'] as int,
     text: j['text'] as String,
+    assessment: j['assessment'] as String?,
+    moduleNumber: j['module_number'] as int? ?? 0,
+    number: j['accertamento_number'] as int? ?? 1,
+    attempt: j['attempt'] as int? ?? 1,
+    attendeeIds: List<String>.from(j['attendee_ids'] as List? ?? const []),
   );
 
   Map<String, dynamic> toJson() => {
@@ -158,7 +193,35 @@ class SlotNote {
     'date': date.toIso8601String().split('T').first,
     'time_slot': timeSlot,
     'text': text,
+    if (assessment != null) ...{
+      'assessment': assessment,
+      'module_number': moduleNumber,
+      'accertamento_number': number,
+      'attempt': attempt,
+      'attendee_ids': attendeeIds,
+    },
   };
+}
+
+/// Chiave di una sessione di verifica: stesso giorno, modulo, tipo, numero e
+/// tentativo. Unisce verifiche pianificate e voti registrati.
+String assessmentSessionKey(
+        DateTime date, int module, String type, int number, int attempt) =>
+    '${date.toIso8601String().split('T').first}|$module|$type|$number|$attempt';
+
+/// Etichetta di una verifica. [short] per le celle strette del planner.
+/// Il numero dell'accertamento si mostra solo se il modulo ne ha più d'uno.
+String assessmentLabel(String type, int number, int attempt, String moduleCode,
+    {bool showNumber = false, bool short = false}) {
+  final what = type == 'esame'
+      ? (short ? 'Es.' : 'Esame')
+      : '${short ? 'Acc.' : 'Accertamento'}${showNumber ? ' $number' : ''}';
+  final retake = attempt <= 1
+      ? ''
+      : short
+          ? ' R${attempt - 1}'
+          : ' · ${attempt - 1}° recupero';
+  return '$what M$moduleCode$retake';
 }
 
 class AttendanceRecord {

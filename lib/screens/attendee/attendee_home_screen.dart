@@ -150,7 +150,7 @@ class _AttendeeHomeScreenState extends ConsumerState<AttendeeHomeScreen> {
     final notesByDate = <String, List<SlotNote>>{};
     for (final n in _scheduleService
         .getNotesForCourse(course.id)
-        .where((n) => !n.date.isBefore(today))) {
+        .where((n) => !n.date.isBefore(today) && n.involves(uid))) {
       notesByDate.putIfAbsent(dayKey.format(n.date), () => []).add(n);
     }
     final todayBlocks = groupLessonBlocks(byDate[todayKey] ?? []);

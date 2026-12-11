@@ -514,13 +514,25 @@ class ScheduleService {
       'time_slot': timeSlot,
       'text': text,
     };
+    // Una nota semplice per slot; le verifiche nello stesso slot restano.
     notes.removeWhere((n) =>
         n['course_id'] == courseId &&
         n['date'] == newNote['date'] &&
-        n['time_slot'] == timeSlot);
+        n['time_slot'] == timeSlot &&
+        n['assessment'] == null);
     notes.add(newNote);
     await _db.saveSlotNotes(notes);
     return SlotNote.fromJson(newNote);
+  }
+
+  /// Verifica pianificata (esame/accertamento o recupero): si aggiunge alle
+  /// altre dello slot, non le sostituisce.
+  Future<void> addAssessment(SlotNote a) async {
+    final id = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+    await _db.saveSlotNotes([
+      ..._db.slotNotes,
+      {...a.toJson(), 'id': id},
+    ]);
   }
 
   Future<void> deleteNote(String noteId) async {
@@ -664,6 +676,10 @@ class ScheduleService {
             s['course_id'] == courseId &&
             (s['time_slot'] as int? ?? 0) > 0)
           '${s['date']}_${s['time_slot']}',
+      // Ore già prese da un esame/accertamento pianificato.
+      for (final n in _db.slotNotes)
+        if (n['course_id'] == courseId && n['assessment'] != null)
+          '${n['date']}_${n['time_slot']}',
     };
 
     if (queue.isEmpty) {

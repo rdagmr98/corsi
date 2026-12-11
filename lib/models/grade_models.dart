@@ -1,4 +1,30 @@
+import 'schedule_models.dart';
+
 enum AssessmentType { accertamento, esame }
+
+/// Voti di un corso raggruppati per sessione di verifica
+/// ([assessmentSessionKey]): il tentativo è quello di ciascun frequentatore.
+Map<String, List<Grade>> gradeSessions(Iterable<AttendeeGradeSummary> summaries) {
+  final out = <String, List<Grade>>{};
+  for (final s in summaries) {
+    for (final g in s.grades) {
+      (out[assessmentSessionKey(g.date, g.moduleNumber, g.type,
+              g.accertamentoNumber, s.attemptNumber(g))] ??= [])
+          .add(g);
+    }
+  }
+  return out;
+}
+
+/// Chi deve sostenere il tentativo [attempt] della verifica ([type], [number])
+/// del modulo di [s]: 1 = nessun voto ancora; k > 1 = k-1 tentativi con
+/// l'ultimo insufficiente (recupero dopo bocciatura). [s] null = nessun voto.
+bool isDueFor(AttendeeGradeSummary? s, String type, int number, int attempt) {
+  final list =
+      s?.byAssessment[(AssessmentTypeExt.fromString(type), number)] ?? const <Grade>[];
+  if (attempt <= 1) return list.isEmpty;
+  return list.length == attempt - 1 && !list.last.isPassing;
+}
 
 extension AssessmentTypeExt on AssessmentType {
   String get value =>

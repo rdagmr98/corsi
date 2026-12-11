@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../models/course_models.dart';
+import '../../models/grade_models.dart';
 import '../../models/reference_models.dart';
 import '../../models/schedule_models.dart';
 import '../../models/user_models.dart';
@@ -45,6 +46,10 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
   DateTime _weekStart = _mondayOf(DateTime.now());
   List<ScheduledLesson> _weekLessons = [];
   List<SlotNote> _weekNotes = [];
+  // Esami/accertamenti pianificati del corso (note con assessment).
+  List<SlotNote> _courseChecks = [];
+  // Voti del corso per sessione di verifica (assessmentSessionKey → voti).
+  Map<String, List<Grade>> _gradeSessions = {};
   // Recuperi registrati nella settimana (validati e da validare).
   List<AttendanceRecord> _weekRecoveries = [];
   CourseTypeInfo? _typeInfo;
@@ -289,6 +294,17 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
     setState(() {
       _weekLessons = _scheduleService.getLessonsForWeek(_selected!.id, _weekStart);
       _weekNotes = _scheduleService.getNotesForWeek(_selected!.id, _weekStart);
+      _courseChecks = _scheduleService
+          .getNotesForCourse(_selected!.id)
+          .where((n) => n.isAssessment)
+          .toList();
+      final graded = {
+        for (final g in _gradeService.getGradesForCourse(_selected!.id)) g.attendeeId
+      };
+      _gradeSessions = gradeSessions([
+        for (final id in graded)
+          ..._gradeService.getAttendeeSummary(_selected!.id, id).values,
+      ]);
       final weekEnd = DateTime(_weekStart.year, _weekStart.month, _weekStart.day + 7);
       _weekRecoveries = _attendanceService.getPlannerRecoveries(_selected!.id).where((r) {
         final d = r.recoveryDate;
@@ -813,6 +829,14 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
               ),
             ),
             actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _addCheck(date, slot);
+                },
+                icon: const Icon(Icons.fact_check_outlined, size: 14, color: kPrimary),
+                label: const Text('Esame/accertamento', style: TextStyle(color: kPrimary)),
+              ),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Annulla', style: TextStyle(color: kTextDim)),
@@ -901,7 +925,8 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
     String fmt(DateTime x) =>
         '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
     bool occupied(DateTime day, int s) =>
-        _allCourseLessons.any((l) => _sameDay(l.date, day) && l.timeSlot == s);
+        _allCourseLessons.any((l) => _sameDay(l.date, day) && l.timeSlot == s) ||
+        _checksAt(day, s).isNotEmpty;
 
     var d = DateTime(date.year, date.month, date.day);
     var after = slot;
@@ -1465,6 +1490,239 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
 
   String _typeLetter(String t) => t == 'teoria' ? 'T' : (t == 'pratica' ? 'P' : '');
 
+  List<SlotNote> _checksAt(DateTime day, int slot) => _courseChecks
+      .where((n) => _sameDay(n.date, day) && n.timeSlot == slot)
+      .toList();
+
+  /// Etichetta da chiave di sessione (assessmentSessionKey).
+  String _sessionLabel(String key, {bool short = false}) {
+    final p = key.split('|');
+    final module = int.parse(p[1]);
+    final m = _typeInfo?.modules.where((x) => x.number == module).firstOrNull;
+    return assessmentLabel(p[2], int.parse(p[3]), int.parse(p[4]),
+        m?.displayCode ?? '$module',
+        showNumber: (m?.assessmentCount ?? 1) > 1, short: short);
+  }
+
+  /// Sessioni di voti del giorno senza una verifica pianificata che le raccolga.
+  List<String> _gradedOnly(DateTime day) {
+    final planned = {for (final c in _courseChecks) c.assessmentKey};
+    final d = '${DateFormat('yyyy-MM-dd').format(day)}|';
+    return [
+      for (final k in _gradeSessions.keys)
+        if (k.startsWith(d) && !planned.contains(k)) k
+    ]..sort();
+  }
+
+  /// Blocco di una cella con esami/accertamenti pianificati.
+  Widget _checksCell(DateTime day, int slot) => Container(
+        margin: const EdgeInsets.all(2),
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: kPrimary.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: kPrimary.withOpacity(0.5)),
+        ),
+        child: ClipRect(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final c in _checksAt(day, slot)) ...[
+                _checkTag(c.text, _gradeSessions[c.assessmentKey] ?? const [], size: 11),
+                Text(c.attendeeIds.isEmpty ? 'tutti' : '${c.attendeeIds.length} freq.',
+                    style: const TextStyle(color: kTextDim, fontSize: 10)),
+              ],
+            ],
+          ),
+        ),
+      );
+
+  static String _score(double s) => s.toStringAsFixed(s % 1 == 0 ? 0 : 1);
+
+  /// Etichetta breve per le celle: verde/rossa con i voti, blu se ancora da fare.
+  Widget _checkTag(String label, List<Grade> results, {double size = 10}) {
+    final color = results.isEmpty
+        ? kPrimary
+        : results.every((g) => g.isPassing)
+            ? kAccent
+            : kError;
+    return Text(results.isEmpty ? label : '$label·${results.length}',
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: color, fontSize: size, fontWeight: FontWeight.bold));
+  }
+
+  /// Esame, accertamento o recupero dopo insufficienza in [day]/[slot]
+  /// (slot 0 = riga recuperi). Propone chi deve sostenere quel tentativo
+  /// secondo i voti già registrati.
+  Future<void> _addCheck(DateTime day, int slot) async {
+    final typeInfo = _typeInfo;
+    if (_selected == null || typeInfo == null || typeInfo.modules.isEmpty) return;
+    final attendees = _userService.getAllUsers()
+        .where((u) => _selected!.attendeeIds.contains(u.id))
+        .toList()
+      ..sort((a, b) => a.fullName.compareTo(b.fullName));
+    final summaries = {
+      for (final a in attendees)
+        a.id: _gradeService.getAttendeeSummary(_selected!.id, a.id)
+    };
+    final modules = typeInfo.modules;
+    // Modulo dell'ultima lezione fino a quel giorno: di solito è quello d'esame.
+    final before = _allCourseLessons
+        .where((l) => l.timeSlot > 0 && !l.date.isAfter(day))
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    var module = before.isNotEmpty ? before.last.moduleNumber : modules.first.number;
+    if (!modules.any((m) => m.number == module)) module = modules.first.number;
+    var type = 'accertamento';
+    var number = 1;
+    var attempt = 1;
+    var sel = <String>{};
+    ModuleInfo mod() => modules.firstWhere((m) => m.number == module);
+    Grade? last(String id) {
+      final l = summaries[id]?[module]
+          ?.byAssessment[(AssessmentTypeExt.fromString(type), number)];
+      return l == null || l.isEmpty ? null : l.last;
+    }
+
+    void suggest() {
+      if (type == 'esame' || number > mod().assessmentCount) number = 1;
+      if (attempt > AssessmentTypeExt.fromString(type).maxAttempts) attempt = 1;
+      sel = {
+        for (final a in attendees)
+          if (isDueFor(summaries[a.id]?[module], type, number, attempt)) a.id
+      };
+    }
+
+    suggest();
+    const label = TextStyle(color: kTextDim, fontSize: 12);
+    Widget chips<T>(List<(T, String)> items, T value, void Function(T) onPick) =>
+        Wrap(spacing: 6, runSpacing: 4, children: [
+          for (final (v, l) in items)
+            ChoiceChip(
+              label: Text(l),
+              selected: v == value,
+              onSelected: (_) => onPick(v),
+            ),
+        ]);
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) {
+        void pick(void Function() f) => setDlg(() {
+              f();
+              suggest();
+            });
+        final m = mod();
+        final maxAtt = AssessmentTypeExt.fromString(type).maxAttempts;
+        return AlertDialog(
+          backgroundColor: kCard,
+          title: Text(
+              'Esame/accertamento – ${DateFormat('dd/MM/yyyy').format(day)} · ${slot == 0 ? 'Rec.' : '$slotª ora'}',
+              style: const TextStyle(color: kText, fontSize: 14)),
+          content: SizedBox(
+            width: wideDialogW(ctx, 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Modulo', style: label),
+                  DropdownButton<int>(
+                    value: module,
+                    isExpanded: true,
+                    dropdownColor: kSurface,
+                    items: [
+                      for (final x in modules)
+                        DropdownMenuItem(
+                          value: x.number,
+                          child: Text('M${x.displayCode} · ${x.name}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: kText, fontSize: 13)),
+                        ),
+                    ],
+                    onChanged: (v) => pick(() => module = v ?? module),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Tipo', style: label),
+                  chips([('accertamento', 'Accertamento'), ('esame', 'Esame')], type,
+                      (v) => pick(() => type = v)),
+                  if (type == 'accertamento' && m.assessmentCount > 1) ...[
+                    const SizedBox(height: 10),
+                    const Text('Accertamento n.', style: label),
+                    chips([for (var i = 1; i <= m.assessmentCount; i++) (i, '$i')], number,
+                        (v) => pick(() => number = v)),
+                  ],
+                  const SizedBox(height: 10),
+                  const Text('Tentativo', style: label),
+                  chips([
+                    for (var k = 1; k <= maxAtt; k++)
+                      (k, k == 1 ? 'Prima prova' : '${k - 1}° recupero')
+                  ], attempt, (v) => pick(() => attempt = v)),
+                  const SizedBox(height: 10),
+                  Text(
+                      'Frequentatori (${sel.length}) · proposti da voti registrati: '
+                      '${attempt == 1 ? 'chi non l\'ha ancora sostenuto' : 'chi ha ${attempt - 1} tentativi e l\'ultimo insufficiente'}',
+                      style: label),
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 6, runSpacing: 4, children: [
+                    for (final a in attendees)
+                      () {
+                        final g = last(a.id);
+                        return FilterChip(
+                          label: Text(
+                              g == null ? a.fullName : '${a.fullName} · ${_score(g.score)}',
+                              style: TextStyle(
+                                  color: g == null
+                                      ? kText
+                                      : g.isPassing
+                                          ? kAccent
+                                          : kError,
+                                  fontSize: 12)),
+                          selected: sel.contains(a.id),
+                          onSelected: (v) => setDlg(() => v ? sel.add(a.id) : sel.remove(a.id)),
+                        );
+                      }(),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annulla', style: TextStyle(color: kTextDim)),
+            ),
+            ElevatedButton(
+              onPressed: sel.isEmpty
+                  ? null
+                  : () async {
+                      Navigator.pop(ctx);
+                      await _scheduleService.addAssessment(SlotNote(
+                        id: '',
+                        courseId: _selected!.id,
+                        date: day,
+                        timeSlot: slot,
+                        text: assessmentLabel(type, number, attempt, m.displayCode,
+                            showNumber: m.assessmentCount > 1),
+                        assessment: type,
+                        moduleNumber: module,
+                        number: number,
+                        attempt: attempt,
+                        // Tutto il corso alla prima prova: vale anche per chi si aggiunge dopo.
+                        attendeeIds: attempt == 1 && sel.length == attendees.length
+                            ? const []
+                            : sel.toList(),
+                      ));
+                      _refreshWeek();
+                    },
+              child: const Text('Aggiungi'),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
   Future<bool> _confirm(String title, String message, String action) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -1488,8 +1746,11 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
     return ok == true;
   }
 
-  /// Recuperi del giorno: validazione, svalidazione ed eliminazione per modulo/tipo.
-  Future<void> _showDayRecoveries(DateTime day) async {
+  /// Recuperi del giorno (validazione, svalidazione, eliminazione per
+  /// modulo/tipo) ed esami/accertamenti di [slot], con i voti registrati.
+  /// [recoveries] false = solo le verifiche (cella di un'ora regolare).
+  Future<void> _showDayRecoveries(DateTime day,
+      {int slot = 0, bool recoveries = true}) async {
     if (_selected == null) return;
     final user = ref.read(authProvider).currentUser;
     await showDialog(
@@ -1500,7 +1761,66 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
               .getPlannerRecoveries(_selected!.id)
               .where((r) => r.recoveryDate != null && _sameDay(r.recoveryDate!, day))
               .toList();
-          final groups = _recoveryGroups(recs);
+          final groups = recoveries ? _recoveryGroups(recs) : const <(int, String), List<AttendanceRecord>>{};
+          final checks = _checksAt(day, slot);
+          final graded = slot == 0 ? _gradedOnly(day) : const <String>[];
+
+          Widget checkBox(String label, List<String> who, List<Grade> results,
+              {VoidCallback? onDelete}) {
+            Widget chip(String text, Color c) => Chip(
+                  label: Text(text, style: TextStyle(color: c, fontSize: 11)),
+                  backgroundColor: kSurface,
+                  side: BorderSide(color: c.withOpacity(0.5)),
+                  visualDensity: VisualDensity.compact,
+                );
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: kPrimary.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: kPrimary.withOpacity(0.4)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.fact_check_outlined, size: 16, color: kPrimary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(label,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: kText, fontSize: 13, fontWeight: FontWeight.bold)),
+                  ),
+                  if (onDelete != null)
+                    IconButton(
+                      tooltip: 'Elimina',
+                      icon: const Icon(Icons.delete_outline, size: 16, color: kError),
+                      onPressed: onDelete,
+                    ),
+                ]),
+                const SizedBox(height: 4),
+                Wrap(spacing: 6, runSpacing: 4, children: [
+                  if (results.isNotEmpty)
+                    for (final g in results)
+                      chip('${_userService.findById(g.attendeeId)?.fullName ?? '?'} ${_score(g.score)}',
+                          g.isPassing ? kAccent : kError)
+                  else if (who.isEmpty)
+                    const Text('Tutti i frequentatori',
+                        style: TextStyle(color: kTextDim, fontSize: 11))
+                  else
+                    for (final id in who)
+                      chip(_userService.findById(id)?.fullName ?? '?', kText),
+                ]),
+              ]),
+            );
+          }
+
+          Future<void> removeCheck(SlotNote c) async {
+            if (!await _confirm('Elimina verifica', 'Eliminare ${c.text}?', 'Elimina')) return;
+            await _scheduleService.deleteNote(c.id);
+            _refreshWeek();
+            setDlg(() {});
+          }
 
           Future<void> run(Future<void> Function() action) async {
             await action();
@@ -1518,17 +1838,25 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
 
           return AlertDialog(
             backgroundColor: kCard,
-            title: Text('Recuperi – ${DateFormat('dd/MM/yyyy').format(day)}',
+            title: Text(
+                '${recoveries ? 'Recuperi ed esami' : 'Esami e accertamenti'} – ${DateFormat('dd/MM/yyyy').format(day)}${slot == 0 ? '' : ' · $slotª ora'}',
                 style: const TextStyle(color: kText, fontSize: 14)),
             content: SizedBox(
-              width: 460,
-              child: groups.isEmpty
-                  ? const Text('Nessun recupero registrato.',
+              width: wideDialogW(ctx, 520),
+              child: groups.isEmpty && checks.isEmpty && graded.isEmpty
+                  ? const Text('Nessun recupero né esame registrato.',
                       style: TextStyle(color: kTextDim, fontSize: 12))
                   : SingleChildScrollView(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          for (final c in checks)
+                            checkBox(c.text, c.attendeeIds,
+                                _gradeSessions[c.assessmentKey] ?? const [],
+                                onDelete: () => removeCheck(c)),
+                          for (final k in graded)
+                            checkBox('${_sessionLabel(k)} · voti registrati', const [],
+                                _gradeSessions[k]!),
                           for (final e in groups.entries)
                             () {
                               final rs = e.value;
@@ -1612,14 +1940,23 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Chiudi', style: TextStyle(color: kTextDim)),
               ),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('Aggiungi recupero'),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.fact_check_outlined, size: 16),
+                label: const Text('Aggiungi esame/accertamento'),
                 onPressed: () async {
-                  await _addRecovery(day);
+                  await _addCheck(day, slot);
                   setDlg(() {});
                 },
               ),
+              if (recoveries)
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.add, size: 16),
+                  label: const Text('Aggiungi recupero'),
+                  onPressed: () async {
+                    await _addRecovery(day);
+                    setDlg(() {});
+                  },
+                ),
             ],
           );
         },
@@ -2438,11 +2775,22 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                               .toList();
                           final groups = _recoveryGroups(dayRecs);
                           final allValid = dayRecs.every((r) => r.validated);
-                          final tone = dayRecs.isNotEmpty && allValid ? kAccent : kWarning;
-                          final active = dayRecs.isNotEmpty || hasSlot0;
+                          final checkTags = [
+                            for (final c in _checksAt(day, 0))
+                              _checkTag(_sessionLabel(c.assessmentKey, short: true),
+                                  _gradeSessions[c.assessmentKey] ?? const []),
+                            for (final k in _gradedOnly(day))
+                              _checkTag(_sessionLabel(k, short: true), _gradeSessions[k]!),
+                          ];
+                          final tone = dayRecs.isEmpty && checkTags.isNotEmpty
+                              ? kPrimary
+                              : dayRecs.isNotEmpty && allValid
+                                  ? kAccent
+                                  : kWarning;
+                          final active = dayRecs.isNotEmpty || hasSlot0 || checkTags.isNotEmpty;
                           return TableCell(
                             child: InkWell(
-                              onTap: () => dayRecs.isEmpty ? _addRecovery(day) : _showDayRecoveries(day),
+                              onTap: () => _showDayRecoveries(day),
                               child: Container(
                                 height: _kRecRowH - 4,
                                 margin: const EdgeInsets.all(2),
@@ -2455,12 +2803,13 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                                     width: active ? 1 : 0.5,
                                   ),
                                 ),
-                                child: dayRecs.isNotEmpty
+                                child: dayRecs.isNotEmpty || checkTags.isNotEmpty
                                     ? ClipRect(
                                         child: Wrap(
                                           spacing: 4,
                                           runSpacing: 1,
                                           children: [
+                                            ...checkTags,
                                             for (final e in groups.entries)
                                               Text(
                                                 'M${_moduleCode(e.key.$1)}${_typeLetter(e.key.$2)}·${e.value.length}',
@@ -2502,16 +2851,18 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                             if (!ScheduleService.isRegularSlot(day, slot.slot)) {
                               return TableCell(
                                 child: InkWell(
-                                  onTap: () => _addRecovery(day),
+                                  onTap: () => _showDayRecoveries(day, slot: slot.slot),
                                   child: Tooltip(
-                                    message: 'Fuori orario regolare — disponibile per recuperi',
+                                    message: 'Fuori orario regolare — recuperi, esami e accertamenti',
                                     waitDuration: const Duration(milliseconds: 500),
                                     child: Container(
                                       height: rowH,
                                       color: kWarning.withOpacity(0.05),
-                                      child: const Center(
-                                        child: Icon(Icons.restore, color: kWarning, size: 14),
-                                      ),
+                                      child: _checksAt(day, slot.slot).isEmpty
+                                          ? const Center(
+                                              child: Icon(Icons.restore, color: kWarning, size: 14),
+                                            )
+                                          : _checksCell(day, slot.slot),
                                     ),
                                   ),
                                 ),
@@ -2529,7 +2880,10 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                                     }).firstOrNull ??
                                     (_preview.containsKey(lesson?.id) ? null : lesson);
                             final slotNote = _weekNotes
-                                .where((n) => _sameDay(n.date, day) && n.timeSlot == slot.slot)
+                                .where((n) =>
+                                    !n.isAssessment &&
+                                    _sameDay(n.date, day) &&
+                                    n.timeSlot == slot.slot)
                                 .firstOrNull;
                             final dayStr = DateFormat('yyyy-MM-dd').format(day);
                             return TableCell(
@@ -2537,6 +2891,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                                 onWillAcceptWithDetails: (d) {
                                   final ok = d.data.id != lesson?.id &&
                                       (lesson == null || !ScheduleService.isFrozen(lesson)) &&
+                                      _checksAt(day, slot.slot).isEmpty &&
                                       !(_selected?.excludedDates.contains(dayStr) ?? false);
                                   if (ok) _setPreview(d.data, day, slot.slot);
                                   return ok;
@@ -2552,7 +2907,14 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                                           border: Border.all(color: kPrimary, width: 2),
                                           borderRadius: BorderRadius.circular(4),
                                         ),
-                                  child: shown == null
+                                  child: shown == null && _checksAt(day, slot.slot).isNotEmpty
+                                  ? InkWell(
+                                      onTap: () => _showDayRecoveries(day,
+                                          slot: slot.slot, recoveries: false),
+                                      child: SizedBox(
+                                          height: rowH, child: _checksCell(day, slot.slot)),
+                                    )
+                                  : shown == null
                                   ? InkWell(
                                       onTap: () => _addLesson(day, slot.slot),
                                       onSecondaryTap: () => _editNote(day, slot.slot, slotNote),
