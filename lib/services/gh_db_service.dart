@@ -742,15 +742,30 @@ class GhDbService {
   static String get _root =>
       '${GhConfig.apiRoot}/repos/${GhConfig.owner}/${GhConfig.dataRepo}/contents';
 
+  /// Il materiale didattico vive nel ramo `materiale`, con un solo commit
+  /// sostituito a ogni pubblicazione: le sue versioni non pesano sulla storia
+  /// di main. Stesso repo, così basta il token dell'app.
+  static String? _branch(String path) =>
+      path == 'materiale' || path.startsWith('materiale/') ? 'materiale' : null;
+
+  Uri _binUri(String path, {bool fresh = false}) {
+    final q = {
+      if (_branch(path) != null) 'ref': _branch(path)!,
+      if (fresh) '_': DateTime.now().microsecondsSinceEpoch.toString(),
+    };
+    return Uri.parse('$_root/$path').replace(queryParameters: q.isEmpty ? null : q);
+  }
+
   /// Crea [path] e ne restituisce lo sha, che serve poi per cancellarlo.
   /// Per sovrascrivere un file esistente passare il suo [sha] (da [fileShas]).
   Future<String> putBinary(String path, Uint8List bytes, String msg, {String? sha}) async {
     final body = jsonEncode(
-        {'message': msg, 'content': base64.encode(bytes), if (sha != null) 'sha': sha});
+        {'message': msg, 'content': base64.encode(bytes), if (sha != null) 'sha': sha,
+          if (_branch(path) != null) 'branch': _branch(path)});
     for (var attempt = 1;; attempt++) {
       final res = await http
           .put(
-            Uri.parse('$_root/$path'),
+            _binUri(path),
             headers: {
               ...GhConfig.authHeaders(),
               'Accept': 'application/vnd.github+json',
@@ -774,7 +789,7 @@ class GhDbService {
   Future<Uint8List> getBinary(String path) async {
     final res = await http
         .get(
-          _fresh('$_root/$path'),
+          _binUri(path, fresh: true),
           headers: {
             ...GhConfig.authHeaders(),
             'Accept': 'application/vnd.github.raw+json',
@@ -813,7 +828,7 @@ class GhDbService {
   Future<Map<String, String>> fileShas(String path) async {
     final res = await http
         .get(
-          _fresh('$_root/$path'),
+          _binUri(path, fresh: true),
           headers: {
             ...GhConfig.authHeaders(),
             'Accept': 'application/vnd.github+json',
@@ -836,14 +851,15 @@ class GhDbService {
     try {
       await http
           .delete(
-            Uri.parse('$_root/$path'),
+            _binUri(path),
             headers: {
               ...GhConfig.authHeaders(),
               'Accept': 'application/vnd.github+json',
               'Content-Type': 'application/json',
               'X-GitHub-Api-Version': '2022-11-28',
             },
-            body: jsonEncode({'message': msg, 'sha': sha}),
+            body: jsonEncode({'message': msg, 'sha': sha,
+              if (_branch(path) != null) 'branch': _branch(path)}),
           )
           .timeout(const Duration(seconds: 30));
     } catch (_) {}
