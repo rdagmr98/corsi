@@ -19,6 +19,7 @@ import '../../services/excel_export_service.dart';
 import '../../services/schedule_service.dart';
 import '../../services/user_service.dart';
 import '../../theme.dart';
+import '../../widgets/check_grades.dart';
 
 class DirectorScheduleTab extends ConsumerStatefulWidget {
   final String userId;
@@ -295,17 +296,8 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
     setState(() {
       _weekLessons = _scheduleService.getLessonsForWeek(_selected!.id, _weekStart);
       _weekNotes = _scheduleService.getNotesForWeek(_selected!.id, _weekStart);
-      _courseChecks = _scheduleService
-          .getNotesForCourse(_selected!.id)
-          .where((n) => n.isAssessment)
-          .toList();
-      final graded = {
-        for (final g in _gradeService.getGradesForCourse(_selected!.id)) g.attendeeId
-      };
-      final m = matchGrades([
-        for (final id in graded)
-          ..._gradeService.getAttendeeSummary(_selected!.id, id).values,
-      ], _courseChecks);
+      final m = courseChecks(_selected!.id);
+      _courseChecks = m.checks;
       _checkGrades = m.byCheck;
       _orphanGrades = m.orphans;
       final weekEnd = DateTime(_weekStart.year, _weekStart.month, _weekStart.day + 7);
@@ -1768,7 +1760,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
           final graded = slot == 0 ? _gradedOnly(day) : const <String>[];
 
           Widget checkBox(String label, List<String> who, List<Grade> results,
-              {VoidCallback? onDelete}) {
+              {VoidCallback? onDelete, VoidCallback? onGrades}) {
             Widget chip(String text, Color c) => Chip(
                   label: Text(text, style: TextStyle(color: c, fontSize: 11)),
                   backgroundColor: kSurface,
@@ -1793,6 +1785,12 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                         style: const TextStyle(
                             color: kText, fontSize: 13, fontWeight: FontWeight.bold)),
                   ),
+                  if (onGrades != null)
+                    TextButton.icon(
+                      icon: const Icon(Icons.edit_note, size: 16),
+                      label: const Text('Voti'),
+                      onPressed: onGrades,
+                    ),
                   if (onDelete != null)
                     IconButton(
                       tooltip: 'Elimina',
@@ -1855,7 +1853,19 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                           for (final c in checks)
                             checkBox(c.text, c.attendeeIds,
                                 _checkGrades[c.id] ?? const [],
-                                onDelete: () => removeCheck(c)),
+                                onDelete: () => removeCheck(c),
+                                // Voti dal giorno della prova in poi.
+                                onGrades: c.date.isAfter(DateTime.now())
+                                    ? null
+                                    : () async {
+                                        if (await showCheckGradesDialog(context,
+                                            course: _selected!,
+                                            check: c,
+                                            enteredBy: widget.userId)) {
+                                          _refreshWeek();
+                                          setDlg(() {});
+                                        }
+                                      }),
                           for (final k in graded)
                             checkBox('${_sessionLabel(k)} · voti registrati', const [],
                                 _orphanGrades[k]!),

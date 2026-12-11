@@ -1,5 +1,7 @@
 import 'package:corsi/models/grade_models.dart';
+import 'package:corsi/models/reference_models.dart';
 import 'package:corsi/models/schedule_models.dart';
+import 'package:corsi/widgets/check_grades.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Grade _g(String who, String type, double score, String date, {int n = 1}) => Grade(
@@ -75,5 +77,21 @@ void main() {
     expect(m.byCheck['c1']!.single.score, 18);
     expect(m.byCheck['c2']!.single.score, 24);
     expect(m.orphans.keys.single, '2025-11-03|3|esame|1|2');
+  });
+
+  test('avviso voti: verifica conclusa a fine ora o dal giorno dopo', () {
+    const t = ScheduleTemplate(
+        mondayThursday: [TimeSlot(slot: 2, start: '09:00', end: '10:00')],
+        friday: [],
+        hoursPerWeek: 27);
+    SlotNote at(int day, int slot) => SlotNote(
+        id: 'x', courseId: 'c', date: DateTime(2026, 12, day), timeSlot: slot,
+        text: 'Esame M3', assessment: 'esame', moduleNumber: 3);
+    final now = DateTime(2026, 12, 10, 9, 30); // giovedì
+    expect(checkConcluded(at(9, 0), t, now), isTrue);
+    expect(checkConcluded(at(11, 2), t, now), isFalse);
+    expect(checkConcluded(at(10, 2), t, now), isFalse);
+    expect(checkConcluded(at(10, 2), t, DateTime(2026, 12, 10, 10)), isTrue);
+    expect(checkConcluded(at(10, 0), t, DateTime(2026, 12, 10, 23)), isFalse);
   });
 }

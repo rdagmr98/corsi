@@ -9,6 +9,7 @@ import '../../services/reference_service.dart';
 import '../../services/schedule_service.dart';
 import '../../services/kpi_service.dart';
 import '../../theme.dart';
+import '../../widgets/check_grades.dart';
 import '../master/course_detail_screen.dart' show instructorsIn;
 
 class DirectorOverviewTab extends ConsumerStatefulWidget {
@@ -97,6 +98,10 @@ class _DirectorOverviewTabState extends ConsumerState<DirectorOverviewTab> {
               IconButton(icon: const Icon(Icons.refresh, color: kTextDim), onPressed: _reload),
             ],
           ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+          child: UngradedChecksNotice(courses: _courses, userId: widget.userId),
         ),
         const SizedBox(height: 16),
         if (_selected == null)

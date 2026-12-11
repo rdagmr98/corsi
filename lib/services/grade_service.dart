@@ -70,27 +70,51 @@ class GradeService {
     required String enteredBy,
     DateTime? date,
     String? notes,
+  }) async =>
+      (await addGrades(
+              courseId: courseId,
+              scores: {attendeeId: score},
+              moduleNumber: moduleNumber,
+              type: type,
+              accertamentoNumber: accertamentoNumber,
+              enteredBy: enteredBy,
+              date: date,
+              notes: notes))
+          .single;
+
+  /// Voti della stessa prova per più frequentatori, in un solo salvataggio.
+  Future<List<Grade>> addGrades({
+    required String courseId,
+    required Map<String, double> scores,
+    required int moduleNumber,
+    required AssessmentType type,
+    int accertamentoNumber = 1,
+    required String enteredBy,
+    DateTime? date,
+    String? notes,
   }) async {
-    final grades = _db.grades.toList();
     final now = DateTime.now();
-    final id = now.microsecondsSinceEpoch.toRadixString(16);
-    final newGrade = {
-      'id': id,
-      'course_id': courseId,
-      'attendee_id': attendeeId,
-      'module_number': moduleNumber,
-      'type': type.value,
-      // l'esame è unico per modulo: il numero ha senso solo per gli accertamenti.
-      'accertamento_number': type == AssessmentType.esame ? 1 : accertamentoNumber,
-      'score': score,
-      'date': (date ?? now).toIso8601String().split('T').first,
-      'entered_by': enteredBy,
-      'notes': notes,
-      'created_at': now.toIso8601String(),
-    };
-    grades.add(newGrade);
-    await _db.saveGrades(grades);
-    return Grade.fromJson(newGrade);
+    var i = 0;
+    final add = [
+      for (final e in scores.entries)
+        <String, dynamic>{
+          // +i: sul web DateTime ha la precisione del millisecondo.
+          'id': (now.microsecondsSinceEpoch + i++).toRadixString(16),
+          'course_id': courseId,
+          'attendee_id': e.key,
+          'module_number': moduleNumber,
+          'type': type.value,
+          // l'esame è unico per modulo: il numero ha senso solo per gli accertamenti.
+          'accertamento_number': type == AssessmentType.esame ? 1 : accertamentoNumber,
+          'score': e.value,
+          'date': (date ?? now).toIso8601String().split('T').first,
+          'entered_by': enteredBy,
+          'notes': notes,
+          'created_at': now.toIso8601String(),
+        }
+    ];
+    await _db.saveGrades([..._db.grades, ...add]);
+    return add.map(Grade.fromJson).toList();
   }
 
   Future<void> updateGrade(Grade updated) async {
