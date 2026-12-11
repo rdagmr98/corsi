@@ -49,6 +49,9 @@ class _MaterialTabState extends State<MaterialTab> {
   /// `tipo/file.pdf` → impronta del contenuto ([MaterialIndex]).
   var _same = <String, String>{};
 
+  /// `tipo/codice` con la presentazione (`materiale/<tipo>/<codice>.pptx`).
+  var _ppt = <String>{};
+
   /// Corsi visibili con i file della loro cartella; il TM vede anche i corsi
   /// ancora senza materiale, per caricarlo. Parte subito dalla cache locale
   /// (se presente) e riallinea silenziosamente da GitHub in background.
@@ -65,6 +68,11 @@ class _MaterialTabState extends State<MaterialTab> {
           };
     List<(CourseTypeInfo, List<String>)> map(MaterialIndex idx) {
       _same = idx.same;
+      _ppt = {
+        for (final MapEntry(:key, :value) in idx.files.entries)
+          for (final f in value)
+            if (f.endsWith('.pptx')) '$key/${f.substring(0, f.length - 5)}',
+      };
       return [
         for (final t in _ref.getCourseTypes())
           if ((widget.tm != null || idx.files.containsKey(t.id)) &&
@@ -235,7 +243,7 @@ class _MaterialTabState extends State<MaterialTab> {
     return out;
   }
 
-  /// Registro MTOE-QU-02: una riga per PDF registrato, per corso e sottomodulo,
+  /// Registro MTOE-QU-02: una riga per PDF e presentazione registrati, per corso e sottomodulo,
   /// più i piani di laboratorio (data module) con revisione e stato.
   Future<void> _printRegister() async {
     final types = {for (final t in _ref.getCourseTypes()) t.id: t};
@@ -246,16 +254,21 @@ class _MaterialTabState extends State<MaterialTab> {
       showAppError('Registro non letto: $e');
       return;
     }
+    // Le presentazioni hanno la voce `tipo/codice.pptx`, dopo il PDF dello stesso codice.
     final keys = register.entries.map((e) {
       final i = e.key.indexOf('/');
-      return (e.key.substring(0, i), e.key.substring(i + 1), e.value);
+      final c = e.key.substring(i + 1);
+      final ppt = c.endsWith('.pptx');
+      return (e.key.substring(0, i), ppt ? c.substring(0, c.length - 5) : c, ppt, e.value);
     }).toList()
       ..sort((a, b) => a.$1 != b.$1
           ? a.$1.compareTo(b.$1)
-          : Conferimento.compareCode(a.$2, b.$2));
+          : a.$2 != b.$2
+              ? Conferimento.compareCode(a.$2, b.$2)
+              : a.$3 ? 1 : -1);
     String two(int n) => n.toString().padLeft(2, '0');
     final rows = [
-      for (final (type, code, v) in keys)
+      for (final (type, code, ppt, v) in keys)
         () {
           final t = types[type];
           final s = t?.modules
@@ -265,7 +278,7 @@ class _MaterialTabState extends State<MaterialTab> {
           final d = DateTime.tryParse('${v['date']}');
           return [
             t?.code ?? type,
-            s == null ? code : '$code ${s.name}',
+            '${s == null ? code : '$code ${s.name}'}${ppt ? ' (PPT)' : ''}',
             '${v['rev']}',
             d == null ? '' : '${two(d.day)}/${two(d.month)}/${d.year}',
             '${v['sha256']}',
@@ -359,35 +372,61 @@ class _MaterialTabState extends State<MaterialTab> {
     });
   }
 
+  /// Presentazione della versione [v], solo per chi può scaricarla (mai il
+  /// frequentatore, l'istruttore solo per le sue materie).
+  MaterialPdf? _deck(List<MaterialPdf> v) => v
+      .where((p) => _ppt.contains('${p.type.id}/${p.code}') && _canDownload(p.sub))
+      .firstOrNull;
+
+  Future<void> _downloadPpt(MaterialPdf p) async {
+    showAppInfo('Scarico la presentazione ${p.code}…');
+    try {
+      final b = await GhDbService()
+          .getBinary('materiale/${p.type.id}/${p.code}.pptx');
+      await downloadBytes(await pdfCrypt(b), '${p.type.code} ${p.code}.pptx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.'
+              'presentationml.presentation');
+    } catch (e) {
+      showAppError('Presentazione non scaricata: $e');
+    }
+  }
+
+  Widget _chip(IconData icon, String label, VoidCallback onTap) => InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+              border: Border.all(color: kBorder),
+              borderRadius: BorderRadius.circular(10)),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: kPrimary, size: 16),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(label,
+                    style: const TextStyle(color: kText, fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      );
+
   /// Una voce per versione, a capo quando non sta su una riga. Non ActionChip:
   /// ha altezza fissa e taglia la seconda riga.
   Widget _chips(String title, List<List<MaterialPdf>> versions) => Wrap(
         spacing: 6,
         runSpacing: 6,
         children: [
-          for (final v in versions)
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _openPdf(title, v),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                decoration: BoxDecoration(
-                    border: Border.all(color: kBorder),
-                    borderRadius: BorderRadius.circular(10)),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.picture_as_pdf_outlined,
-                        color: kPrimary, size: 16),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(materialVersionLabel(v),
-                          style: const TextStyle(color: kText, fontSize: 12)),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          for (final v in versions) ...[
+            _chip(Icons.picture_as_pdf_outlined, materialVersionLabel(v),
+                () => _openPdf(title, v)),
+            if (_deck(v) case final p?)
+              _chip(Icons.slideshow_outlined,
+                  versions.length == 1 ? 'PPT' : 'PPT ${p.type.code}',
+                  () => _downloadPpt(p)),
+          ],
         ],
       );
 
