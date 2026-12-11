@@ -143,7 +143,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
           title: const Text('Dati corso (Excel PS)',
               style: TextStyle(color: kText)),
           content: SizedBox(
-            width: 420,
+            width: wideDialogW(context, 420),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -606,7 +606,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
             backgroundColor: kCard,
             title: const Text('Aggiungi lezione', style: TextStyle(color: kText)),
             content: SizedBox(
-              width: 400,
+              width: wideDialogW(context, 400),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1065,7 +1065,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
           title: const Text('Giorni esclusi dalla pianificazione',
               style: TextStyle(color: kText, fontSize: 14)),
           content: SizedBox(
-            width: 360,
+            width: wideDialogW(context, 360),
             height: 380,
             child: Column(
               children: [
@@ -1299,7 +1299,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
               style: const TextStyle(color: kText, fontSize: 14),
             ),
             content: SizedBox(
-              width: 400,
+              width: wideDialogW(context, 400),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -2141,7 +2141,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
             style: const TextStyle(color: kText, fontSize: 14),
           ),
           content: SizedBox(
-            width: 400,
+            width: wideDialogW(context, 400),
             child: SingleChildScrollView(
               child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -3165,7 +3165,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
             style: const TextStyle(color: kText, fontSize: 14),
           ),
           content: SizedBox(
-            width: 400,
+            width: wideDialogW(context, 400),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

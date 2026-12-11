@@ -48,7 +48,7 @@ class _BirthDialogState extends State<_BirthDialog> {
         backgroundColor: kCard,
         title: const Text('Dati per il certificato'),
         content: SizedBox(
-          width: 340,
+          width: wideDialogW(context, 340),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

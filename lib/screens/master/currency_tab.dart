@@ -184,51 +184,16 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           backgroundColor: kCard,
           title: const Text('Aggiornamento di gruppo', style: TextStyle(color: kText)),
           content: SizedBox(
-            width: 480,
+            width: wideDialogW(context, 480),
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                DropdownButtonFormField<String>(
-                  value: type,
-                  dropdownColor: kSurface,
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Tipo', isDense: true),
-                  items: const [
-                    DropdownMenuItem(value: 'teaching',     child: Text('Ore insegnamento')),
-                    DropdownMenuItem(value: 'professional', child: Text('Aggiornamento professionale')),
-                  ],
-                  onChanged: (v) => setDlg(() => type = v ?? type),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: hoursCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Ore', isDense: true),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: descCtrl,
-                  style: const TextStyle(color: kText),
-                  decoration: const InputDecoration(labelText: 'Descrizione', isDense: true),
-                ),
-                const SizedBox(height: 12),
-                Row(children: [
-                  Text(DateFormat('dd/MM/yyyy').format(date),
-                      style: const TextStyle(color: kText)),
-                  const SizedBox(width: 12),
-                  TextButton(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: ctx,
-                        initialDate: date,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2030),
-                      );
-                      if (d != null) setDlg(() => date = d);
-                    },
-                    child: const Text('Cambia'),
-                  ),
-                ]),
+                _updateFields(ctx,
+                    type: type,
+                    onType: (v) => setDlg(() => type = v),
+                    hours: hoursCtrl,
+                    desc: descCtrl,
+                    date: date,
+                    onDate: (d) => setDlg(() => date = d)),
                 const SizedBox(height: 12),
                 const Align(
                   alignment: Alignment.centerLeft,
@@ -265,7 +230,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             ),
             ElevatedButton(
               onPressed: () async {
-                final hours = double.tryParse(hoursCtrl.text.trim()) ?? 0;
+                final hours = _parseHours(hoursCtrl.text) ?? 0;
                 if (hours <= 0 || selectedInstructors.isEmpty) return;
                 Navigator.pop(ctx);
                 for (final id in selectedInstructors) {
@@ -308,7 +273,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           backgroundColor: kCard,
           title: const Text('Emendamento MTOE', style: TextStyle(color: kText)),
           content: SizedBox(
-            width: 480,
+            width: wideDialogW(context, 480),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +368,115 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     _reload();
   }
 
+  static double? _parseHours(String s) =>
+      double.tryParse(s.trim().replaceAll(',', '.'));
+
+  // ── Campi di una voce (tipo, ore, data, descrizione), comuni ai dialog ────
+  // Da 700 px tipo/ore/data su una riga, sotto in colonna; descrizione
+  // multiriga a tutta larghezza.
+  Widget _updateFields(
+    BuildContext ctx, {
+    required String type,
+    required ValueChanged<String> onType,
+    required TextEditingController hours,
+    required TextEditingController desc,
+    required DateTime date,
+    required ValueChanged<DateTime> onDate,
+  }) {
+    Widget field(String label, Widget child) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(label,
+                  style: const TextStyle(color: kTextDim, fontSize: 12)),
+            ),
+            child,
+          ],
+        );
+    final tipo = field(
+      'Tipo',
+      DropdownButtonFormField<String>(
+        value: type,
+        isExpanded: true,
+        dropdownColor: kSurface,
+        style: const TextStyle(color: kText),
+        decoration: const InputDecoration(isDense: true),
+        items: [
+          const DropdownMenuItem(
+              value: 'teaching', child: Text('Ore insegnamento')),
+          const DropdownMenuItem(
+              value: 'professional', child: Text('Aggiornamento professionale')),
+          // tipi speciali: mostrati solo se la voce è già di quel tipo
+          if (type != 'teaching' && type != 'professional')
+            DropdownMenuItem(value: type, child: Text(type)),
+        ],
+        onChanged: (v) => onType(v ?? type),
+      ),
+    );
+    final ore = field(
+      'Ore',
+      TextField(
+        controller: hours,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        style: const TextStyle(color: kText),
+        decoration: const InputDecoration(isDense: true),
+      ),
+    );
+    final data = field(
+      'Data',
+      TextField(
+        readOnly: true,
+        controller: TextEditingController(
+            text: DateFormat('dd/MM/yyyy').format(date)),
+        onTap: () async {
+          final d = await showDatePicker(
+            context: ctx,
+            initialDate: date,
+            firstDate: DateTime(2000),
+            lastDate: DateTime(2035),
+          );
+          if (d != null) onDate(d);
+        },
+        style: const TextStyle(color: kText),
+        decoration: const InputDecoration(
+          isDense: true,
+          suffixIcon: Icon(Icons.calendar_today, size: 16, color: kTextDim),
+          suffixIconConstraints: BoxConstraints(minWidth: 36),
+        ),
+      ),
+    );
+    final descr = field(
+      'Descrizione / riferimento',
+      TextField(
+        controller: desc,
+        minLines: 3,
+        maxLines: 8,
+        style: const TextStyle(color: kText),
+        decoration: const InputDecoration(isDense: true),
+      ),
+    );
+    const gap = SizedBox(width: 16, height: 12);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (MediaQuery.sizeOf(ctx).width >= 700)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(flex: 3, child: tipo),
+            gap,
+            Expanded(child: ore),
+            gap,
+            Expanded(flex: 2, child: data),
+          ])
+        else ...[tipo, gap, ore, gap, data],
+        gap,
+        descr,
+      ],
+    );
+  }
+
   // ── Add update dialog ─────────────────────────────────────────────────────
   Future<void> _addUpdate(AppUser instr) async {
     final hoursCtrl = TextEditingController();
@@ -418,51 +492,14 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           title: Text('Aggiorna ore – ${instr.cognome}',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: 380,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButtonFormField<String>(
-                value: type,
-                dropdownColor: kSurface,
-                style: const TextStyle(color: kText),
-                decoration: const InputDecoration(labelText: 'Tipo', isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'teaching',     child: Text('Ore insegnamento')),
-                  DropdownMenuItem(value: 'professional', child: Text('Aggiornamento professionale')),
-                ],
-                onChanged: (v) => setDlg(() => type = v ?? type),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: hoursCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                style: const TextStyle(color: kText),
-                decoration: const InputDecoration(labelText: 'Ore', isDense: true),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descCtrl,
-                style: const TextStyle(color: kText),
-                decoration: const InputDecoration(labelText: 'Descrizione', isDense: true),
-              ),
-              const SizedBox(height: 12),
-              Row(children: [
-                Text(DateFormat('dd/MM/yyyy').format(date),
-                    style: const TextStyle(color: kText)),
-                const SizedBox(width: 12),
-                TextButton(
-                  onPressed: () async {
-                    final d = await showDatePicker(
-                      context: ctx,
-                      initialDate: date,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(2030),
-                    );
-                    if (d != null) setDlg(() => date = d);
-                  },
-                  child: const Text('Cambia'),
-                ),
-              ]),
-            ]),
+            width: wideDialogW(context, 380),
+            child: _updateFields(ctx,
+                type: type,
+                onType: (v) => setDlg(() => type = v),
+                hours: hoursCtrl,
+                desc: descCtrl,
+                date: date,
+                onDate: (d) => setDlg(() => date = d)),
           ),
           actions: [
             TextButton(
@@ -471,7 +508,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             ),
             ElevatedButton(
               onPressed: () async {
-                final hours = double.tryParse(hoursCtrl.text.trim()) ?? 0;
+                final hours = _parseHours(hoursCtrl.text) ?? 0;
                 if (hours <= 0) return;
                 Navigator.pop(ctx);
                 await _gradeService.addUpdate(
@@ -499,11 +536,6 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     String type = u.type;
     DateTime date = u.date;
 
-    Widget label(String t) => Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Text(t, style: const TextStyle(color: kTextDim, fontSize: 12)),
-        );
-
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -512,65 +544,14 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
           title: Text('Modifica voce – ${instr.cognome}',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: 380,
-            child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  label('Tipo'),
-                  DropdownButtonFormField<String>(
-                    value: type,
-                    dropdownColor: kSurface,
-                    style: const TextStyle(color: kText),
-                    decoration: const InputDecoration(isDense: true),
-                    items: [
-                      const DropdownMenuItem(
-                          value: 'teaching', child: Text('Ore insegnamento')),
-                      const DropdownMenuItem(
-                          value: 'professional',
-                          child: Text('Aggiornamento professionale')),
-                      // tipi speciali: mostrati solo se la voce è già di quel tipo
-                      if (type != 'teaching' && type != 'professional')
-                        DropdownMenuItem(value: type, child: Text(type)),
-                    ],
-                    onChanged: (v) => setDlg(() => type = v ?? type),
-                  ),
-                  const SizedBox(height: 12),
-                  label('Ore'),
-                  TextField(
-                    controller: hoursCtrl,
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    style: const TextStyle(color: kText),
-                    decoration: const InputDecoration(isDense: true),
-                  ),
-                  const SizedBox(height: 12),
-                  label('Descrizione / riferimento'),
-                  TextField(
-                    controller: descCtrl,
-                    style: const TextStyle(color: kText),
-                    decoration: const InputDecoration(isDense: true),
-                  ),
-                  const SizedBox(height: 12),
-                  label('Data'),
-                  Row(children: [
-                    Text(DateFormat('dd/MM/yyyy').format(date),
-                        style: const TextStyle(color: kText)),
-                    const SizedBox(width: 12),
-                    TextButton(
-                      onPressed: () async {
-                        final d = await showDatePicker(
-                          context: ctx,
-                          initialDate: date,
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime(2035),
-                        );
-                        if (d != null) setDlg(() => date = d);
-                      },
-                      child: const Text('Cambia'),
-                    ),
-                  ]),
-                ]),
+            width: wideDialogW(context, 380),
+            child: _updateFields(ctx,
+                type: type,
+                onType: (v) => setDlg(() => type = v),
+                hours: hoursCtrl,
+                desc: descCtrl,
+                date: date,
+                onDate: (d) => setDlg(() => date = d)),
           ),
           actions: [
             TextButton(
@@ -579,8 +560,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             ),
             ElevatedButton(
               onPressed: () {
-                final h =
-                    double.tryParse(hoursCtrl.text.trim().replaceAll(',', '.'));
+                final h = _parseHours(hoursCtrl.text);
                 if (h == null || h <= 0) return;
                 Navigator.pop(ctx, true);
               },
@@ -596,7 +576,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
         u.id,
         u.instructorId,
         type: type,
-        hours: double.parse(hoursCtrl.text.trim().replaceAll(',', '.')),
+        hours: _parseHours(hoursCtrl.text)!,
         description: descCtrl.text.trim(),
         date: date,
       );
@@ -805,7 +785,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
             title: Text('Affiancamento – ${instr.cognome}',
                 style: const TextStyle(color: kText)),
             content: SizedBox(
-              width: 400,
+              width: wideDialogW(context, 400),
               child: SingleChildScrollView(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Text(
@@ -3082,7 +3062,7 @@ class _PendingMamlSectionState extends State<_PendingMamlSection> {
         backgroundColor: kCard,
         title: const Text('Rifiuta scansione MAML', style: TextStyle(color: kText)),
         content: SizedBox(
-          width: 420,
+          width: wideDialogW(context, 420),
           child: TextField(
             controller: ctrl,
             style: const TextStyle(color: kText),

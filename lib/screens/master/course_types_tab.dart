@@ -68,7 +68,7 @@ class _CourseTypesTabState extends ConsumerState<CourseTypesTab> {
           title: Text(isNew ? 'Nuovo tipo corso' : 'Modifica tipo corso',
               style: const TextStyle(color: kText)),
           content: SizedBox(
-            width: 480,
+            width: wideDialogW(context, 480),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

@@ -152,7 +152,7 @@ class _MamlScanPanelState extends State<MamlScanPanel> {
         backgroundColor: kCard,
         title: const Text('Rifiuta scansione', style: TextStyle(color: kText)),
         content: SizedBox(
-          width: 420,
+          width: wideDialogW(context, 420),
           child: TextField(
             controller: ctrl,
             style: const TextStyle(color: kText),

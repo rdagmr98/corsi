@@ -325,7 +325,7 @@ class _DirectorAttendanceTabState extends ConsumerState<DirectorAttendanceTab>
         title: Text('Recuperi M${_refService.moduleLabel(mod.number)} — $name',
             style: const TextStyle(color: kText)),
         content: SizedBox(
-          width: 400,
+          width: wideDialogW(context, 400),
           child: records.isEmpty
               ? const Text('Nessun recupero registrato.',
                   style: TextStyle(color: kTextDim))

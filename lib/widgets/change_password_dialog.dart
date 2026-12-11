@@ -98,7 +98,7 @@ class _ChangePasswordDialogState extends ConsumerState<ChangePasswordDialog> {
       title: Text(widget.forced ? 'Scegli una nuova password' : 'Cambia password',
           style: const TextStyle(color: kText)),
       content: SizedBox(
-        width: 320,
+        width: wideDialogW(context, 320),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

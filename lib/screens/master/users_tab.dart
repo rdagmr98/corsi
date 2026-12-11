@@ -133,7 +133,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
         backgroundColor: kCard,
         title: const Text('Reimposta password', style: TextStyle(color: kText)),
         content: SizedBox(
-          width: 440,
+          width: wideDialogW(context, 440),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

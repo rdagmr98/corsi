@@ -65,7 +65,7 @@ class _CertificatesTabState extends State<CertificatesTab> {
       builder: (ctx) => AlertDialog(
         title: const Text('Dati MTO sui certificati'),
         content: SizedBox(
-          width: 520,
+          width: wideDialogW(context, 520),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
