@@ -166,7 +166,7 @@ class SlotNote {
 
   bool get isAssessment => assessment != null;
 
-  /// Chiave che lega la verifica ai voti registrati (vedi `gradeSessions`).
+  /// Chiave di sessione della verifica (etichette del planner).
   String get assessmentKey => assessmentSessionKey(
       date, moduleNumber, assessment ?? '', number, attempt);
 

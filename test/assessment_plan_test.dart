@@ -54,8 +54,26 @@ void main() {
     expect(isDueFor(a, 'esame', 1, 3), isFalse); // superato al 1° recupero
     expect(isDueFor(b, 'accertamento', 1, 1), isTrue);
 
-    final s = gradeSessions([a, b]);
-    expect(s['2025-10-06|3|esame|1|1']!.length, 2);
-    expect(s['2025-10-20|3|esame|1|2']!.single.score, 25);
+    // Esame M3 pianificato l'08/10 per tutti; voti inseriti con la data
+    // del giorno dopo (09/10): restano sulla verifica, nessun doppione.
+    final c1 = SlotNote(
+        id: 'c1', courseId: 'c', date: DateTime(2025, 10, 8), timeSlot: 0,
+        text: 'Esame M3', assessment: 'esame', moduleNumber: 3);
+    // Prima prova di b, assente l'08/10, pianificata il 20/10.
+    final c2 = SlotNote(
+        id: 'c2', courseId: 'c', date: DateTime(2025, 10, 20), timeSlot: 0,
+        text: 'Esame M3', assessment: 'esame', moduleNumber: 3,
+        attendeeIds: const ['b']);
+    final late = AttendeeGradeSummary(attendeeId: 'a', moduleNumber: 3, grades: [
+      _g('a', 'esame', 18, '2025-10-09'),
+      _g('a', 'esame', 25, '2025-11-03'), // 1° recupero, non pianificato
+    ]);
+    final absent = AttendeeGradeSummary(attendeeId: 'b', moduleNumber: 3, grades: [
+      _g('b', 'esame', 24, '2025-10-21'),
+    ]);
+    final m = matchGrades([late, absent], [c1, c2]);
+    expect(m.byCheck['c1']!.single.score, 18);
+    expect(m.byCheck['c2']!.single.score, 24);
+    expect(m.orphans.keys.single, '2025-11-03|3|esame|1|2');
   });
 }

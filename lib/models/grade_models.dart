@@ -2,18 +2,41 @@ import 'schedule_models.dart';
 
 enum AssessmentType { accertamento, esame }
 
-/// Voti di un corso raggruppati per sessione di verifica
-/// ([assessmentSessionKey]): il tentativo è quello di ciascun frequentatore.
-Map<String, List<Grade>> gradeSessions(Iterable<AttendeeGradeSummary> summaries) {
-  final out = <String, List<Grade>>{};
+/// Abbina ogni voto alla verifica pianificata compatibile (stesso modulo,
+/// tipo, numero, tentativo del frequentatore, frequentatore coinvolto) con la
+/// data più vicina: un voto inserito con un'altra data (es. il giorno dopo)
+/// resta sulla sua verifica. I voti senza verifica restano in [orphans],
+/// raggruppati per sessione ([assessmentSessionKey]). Solo lettura: i voti
+/// stanno in grades.json e si scrivono dalla sezione Voti.
+({Map<String, List<Grade>> byCheck, Map<String, List<Grade>> orphans}) matchGrades(
+    Iterable<AttendeeGradeSummary> summaries, Iterable<SlotNote> checks) {
+  final byCheck = <String, List<Grade>>{};
+  final orphans = <String, List<Grade>>{};
   for (final s in summaries) {
     for (final g in s.grades) {
-      (out[assessmentSessionKey(g.date, g.moduleNumber, g.type,
-              g.accertamentoNumber, s.attemptNumber(g))] ??= [])
-          .add(g);
+      final n = s.attemptNumber(g);
+      SlotNote? best;
+      for (final c in checks) {
+        if (c.moduleNumber != g.moduleNumber ||
+            c.assessment != g.type ||
+            c.number != g.accertamentoNumber ||
+            c.attempt != n ||
+            !c.involves(g.attendeeId)) continue;
+        if (best == null ||
+            c.date.difference(g.date).abs() < best.date.difference(g.date).abs()) {
+          best = c;
+        }
+      }
+      if (best != null) {
+        (byCheck[best.id] ??= []).add(g);
+      } else {
+        (orphans[assessmentSessionKey(
+                g.date, g.moduleNumber, g.type, g.accertamentoNumber, n)] ??= [])
+            .add(g);
+      }
     }
   }
-  return out;
+  return (byCheck: byCheck, orphans: orphans);
 }
 
 /// Chi deve sostenere il tentativo [attempt] della verifica ([type], [number])

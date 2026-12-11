@@ -49,7 +49,8 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
   // Esami/accertamenti pianificati del corso (note con assessment).
   List<SlotNote> _courseChecks = [];
   // Voti del corso per sessione di verifica (assessmentSessionKey → voti).
-  Map<String, List<Grade>> _gradeSessions = {};
+  /// Voti per id verifica pianificata e voti senza verifica (per sessione).
+  Map<String, List<Grade>> _checkGrades = {}, _orphanGrades = {};
   // Recuperi registrati nella settimana (validati e da validare).
   List<AttendanceRecord> _weekRecoveries = [];
   CourseTypeInfo? _typeInfo;
@@ -301,10 +302,12 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
       final graded = {
         for (final g in _gradeService.getGradesForCourse(_selected!.id)) g.attendeeId
       };
-      _gradeSessions = gradeSessions([
+      final m = matchGrades([
         for (final id in graded)
           ..._gradeService.getAttendeeSummary(_selected!.id, id).values,
-      ]);
+      ], _courseChecks);
+      _checkGrades = m.byCheck;
+      _orphanGrades = m.orphans;
       final weekEnd = DateTime(_weekStart.year, _weekStart.month, _weekStart.day + 7);
       _weekRecoveries = _attendanceService.getPlannerRecoveries(_selected!.id).where((r) {
         final d = r.recoveryDate;
@@ -1506,11 +1509,10 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
 
   /// Sessioni di voti del giorno senza una verifica pianificata che le raccolga.
   List<String> _gradedOnly(DateTime day) {
-    final planned = {for (final c in _courseChecks) c.assessmentKey};
     final d = '${DateFormat('yyyy-MM-dd').format(day)}|';
     return [
-      for (final k in _gradeSessions.keys)
-        if (k.startsWith(d) && !planned.contains(k)) k
+      for (final k in _orphanGrades.keys)
+        if (k.startsWith(d)) k
     ]..sort();
   }
 
@@ -1528,7 +1530,7 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               for (final c in _checksAt(day, slot)) ...[
-                _checkTag(c.text, _gradeSessions[c.assessmentKey] ?? const [], size: 11),
+                _checkTag(c.text, _checkGrades[c.id] ?? const [], size: 11),
                 Text(c.attendeeIds.isEmpty ? 'tutti' : '${c.attendeeIds.length} freq.',
                     style: const TextStyle(color: kTextDim, fontSize: 10)),
               ],
@@ -1852,11 +1854,11 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                         children: [
                           for (final c in checks)
                             checkBox(c.text, c.attendeeIds,
-                                _gradeSessions[c.assessmentKey] ?? const [],
+                                _checkGrades[c.id] ?? const [],
                                 onDelete: () => removeCheck(c)),
                           for (final k in graded)
                             checkBox('${_sessionLabel(k)} · voti registrati', const [],
-                                _gradeSessions[k]!),
+                                _orphanGrades[k]!),
                           for (final e in groups.entries)
                             () {
                               final rs = e.value;
@@ -2778,9 +2780,9 @@ class _DirectorScheduleTabState extends ConsumerState<DirectorScheduleTab> {
                           final checkTags = [
                             for (final c in _checksAt(day, 0))
                               _checkTag(_sessionLabel(c.assessmentKey, short: true),
-                                  _gradeSessions[c.assessmentKey] ?? const []),
+                                  _checkGrades[c.id] ?? const []),
                             for (final k in _gradedOnly(day))
-                              _checkTag(_sessionLabel(k, short: true), _gradeSessions[k]!),
+                              _checkTag(_sessionLabel(k, short: true), _orphanGrades[k]!),
                           ];
                           final tone = dayRecs.isEmpty && checkTags.isNotEmpty
                               ? kPrimary

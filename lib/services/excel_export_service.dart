@@ -281,6 +281,7 @@ class ExcelExportService {
 
       filler.setDate('B$startRow', day);
 
+      final paintedSlots = <int>{};
       for (final slot in daySlots) {
         final excelRow1 = excelRowForSlot(
           startRow: startRow,
@@ -304,7 +305,9 @@ class ExcelExportService {
                 n.date.month == day.month &&
                 n.date.day == day.day &&
                 n.timeSlot == slot.slot)
-            .firstOrNull;
+            .map((n) => n.text)
+            .where((t) => t.isNotEmpty)
+            .join(' · ');
 
         if (lesson != null) {
           final aula = resolveAula(lesson, course);
@@ -321,9 +324,10 @@ class ExcelExportService {
             localita: localitaLabel(isTheory: lesson.isTheory, aula: aula),
           );
           filledRows.add(excelRow1);
-        } else if (note != null && note.text.isNotEmpty) {
-          filler.setText('D$excelRow1', fitAddestramento(note.text));
+        } else if (note.isNotEmpty) {
+          filler.setText('D$excelRow1', fitAddestramento(note));
           filledRows.add(excelRow1);
+          paintedSlots.add(slot.slot);
         }
       }
 
@@ -352,6 +356,21 @@ class ExcelExportService {
           oreSub: subOrdById[rec.id] ?? 0,
           localita: localitaLabel(isTheory: rec.isTheory, aula: aula),
         );
+        filledRows.add(excelRow1);
+      }
+      // Esami/accertamenti in riga Rec. o fuori orario: righe libere del giorno.
+      final extra = weekNotes
+          .where((n) =>
+              n.isAssessment &&
+              n.date.year == day.year &&
+              n.date.month == day.month &&
+              n.date.day == day.day &&
+              !paintedSlots.contains(n.timeSlot))
+          .toList();
+      for (final excelRow1 in lessonRows) {
+        if (extra.isEmpty) break;
+        if (filledRows.contains(excelRow1)) continue;
+        filler.setText('D$excelRow1', fitAddestramento(extra.removeAt(0).text));
         filledRows.add(excelRow1);
       }
     }

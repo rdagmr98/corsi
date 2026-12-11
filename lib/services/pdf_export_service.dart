@@ -171,10 +171,12 @@ class PdfExportService {
                 n.date.month == day.month &&
                 n.date.day == day.day &&
                 n.timeSlot == slot.slot)
-            .firstOrNull;
+            .map((n) => n.text)
+            .where((t) => t.isNotEmpty)
+            .join(' · ');
         rows.add([
           '${slot.start} - ${slot.end}',
-          lesson != null ? lessonTopic(lesson) : _pdfSafe(note?.text ?? ''),
+          lesson != null ? lessonTopic(lesson) : _pdfSafe(note),
           lesson != null ? instructorLabel(lesson) : '',
         ]);
       }
@@ -183,6 +185,19 @@ class PdfExportService {
           l.date.month == day.month &&
           l.date.day == day.day)) {
         rows.add(['Recupero', lessonTopic(rec), instructorLabel(rec)]);
+      }
+      // Esami/accertamenti in riga Rec. o fuori orario: righe in fondo al giorno.
+      final printed = {
+        for (final s in daySlots)
+          if (day.weekday != DateTime.friday || s.slot <= 3) s.slot
+      };
+      for (final n in weekNotes.where((n) =>
+          n.isAssessment &&
+          n.date.year == day.year &&
+          n.date.month == day.month &&
+          n.date.day == day.day &&
+          !printed.contains(n.timeSlot))) {
+        rows.add([n.timeSlot == 0 ? 'Recupero' : '${n.timeSlot}ª ora', _pdfSafe(n.text), '']);
       }
       if (rows.isEmpty) continue;
       dayGroups.add((
