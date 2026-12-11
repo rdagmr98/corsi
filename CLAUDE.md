@@ -78,7 +78,7 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 ### Sessione 72 (2026-12-11) — esami, accertamenti e retake nel planner (`cf2c205`)
 - Verifiche come righe di `notes.json` con `assessment`/`module_number`/`accertamento_number`/`attempt`/`attendee_ids` (`SlotNote`, `lib/models/schedule_models.dart`): finiscono da sole in home, Excel PS, PDF, archivio e backup. Più verifiche per slot; `addNote` sostituisce solo le note semplici.
 - Inserimento: dialog lezione → «Esame/accertamento», riga Rec. e celle fuori orario → dettaglio giorno. Candidati proposti da `isDueFor` (`grade_models.dart`). Generatore e drag & drop saltano gli slot con una verifica.
-- Voti di `grades.json` non copiati: `gradeSessions` li raggruppa per data/modulo/tipo/numero/tentativo e il planner li mostra nella riga Rec. del giorno, attaccati alla verifica pianificata con la stessa chiave. Test `test/assessment_plan_test.dart`. Vault [[AVES Corsi/Corsi verifiche nel planner 2026-12-11]].
+- Voti solo in `grades.json`: `matchGrades` (`grade_models.dart`) li abbina alla verifica con stesso modulo/tipo/numero/tentativo/frequentatore e data più vicina (non per data: Voti propone oggi). Inseribili anche dal planner (dettaglio verifica → «Voti», `lib/widgets/check_grades.dart`, solo chi è `isDueFor`, data della verifica); avviso «Voti da inserire» nel Riepilogo direttore per verifiche concluse senza voti. Export: verifiche della riga Rec./fuori orario nelle righe libere del giorno (lun-ven). `b68cf16`, `f2e2532`. Test `test/assessment_plan_test.dart`. Vault [[AVES Corsi/Corsi verifiche nel planner 2026-12-11]].
 
 ## STATO SESSIONE — sessione 71 (2026-12-06)
 
