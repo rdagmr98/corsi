@@ -40,8 +40,12 @@ Widget _detail(String title, Widget body) => Scaffold(
       body: body,
     );
 
+final _navChanges = _NavChanges();
+
 final _router = GoRouter(
   initialLocation: '/login',
+  routerNeglect: true,
+  observers: [_navChanges],
   // Senza utente in memoria (reload): login, che ripristina la sessione.
   // Con utente: solo la shell del suo ruolo e i suoi dettagli. Il tasto indietro
   // del browser riporterebbe altrimenti alle shell di profili usati prima
@@ -146,14 +150,73 @@ class CorsiApp extends ConsumerStatefulWidget {
   ConsumerState<CorsiApp> createState() => _CorsiAppState();
 }
 
-class _CorsiAppState extends ConsumerState<CorsiApp> {
+class _CorsiAppState extends ConsumerState<CorsiApp>
+    with WidgetsBindingObserver {
   // Tiene lo stato delle pagine quando la finestra passa sopra/sotto 600 px.
   final _routerKey = GlobalKey();
   late final StreamSubscription<html.Event> _unloadSub;
 
+  // Tasto indietro del telefono (web = indietro del browser), come AVES Tecnici.
+  // La navigazione interna sostituisce la voce di cronologia (routerNeglect);
+  // fuori dalla home del ruolo, o con un dialog aperto, c'è una sola voce in
+  // più, la «trappola»: l'indietro la consuma, noi chiudiamo il dialog o il
+  // dettaglio, altrimenti torniamo alla home. Dalla home esce dall'app.
+  // Una volta creata, la trappola si rimette con history.forward(): una
+  // pushState senza tocco dell'utente farebbe saltare a Chrome la voce sotto.
+  static const _homes = {'', '/', '/login', '/master', '/director', '/instructor', '/attendee'};
+  bool _trap = false, _hasForward = false, _syncQueued = false;
+  int _selfNav = 0;
+
+  Uri get _uri => _router.routerDelegate.currentConfiguration.uri;
+  NavigatorState? get _nav => _router.routerDelegate.navigatorKey.currentState;
+
+  void _queueSync() {
+    if (_syncQueued) return;
+    _syncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncQueued = false;
+      final need = !_homes.contains(_uri.path) || (_nav?.canPop() ?? false);
+      if (need == _trap) return;
+      _trap = need;
+      final history = html.window.history;
+      if (need && !_hasForward) {
+        history.pushState(history.state, 'flutter', null);
+        return;
+      }
+      _selfNav++;
+      need ? history.forward() : history.back();
+      _hasForward = !need;
+    });
+  }
+
+  @override
+  Future<bool> didPushRouteInformation(RouteInformation routeInformation) async {
+    final history = html.window.history;
+    if (_selfNav > 0) {
+      // Spostamento nostro: la voce raggiunta prende l'indirizzo attuale.
+      _selfNav--;
+      history.replaceState(history.state, 'flutter', '#$_uri');
+      return true;
+    }
+    // Indietro dell'utente: è sceso dalla trappola alla voce sotto.
+    _trap = false;
+    _hasForward = true;
+    final handled = await _nav?.maybePop() ?? false;
+    // I dettagli stanno sotto la home del ruolo (/instructor/...).
+    if (!handled && !_homes.contains(_uri.path)) {
+      _router.go('/${_uri.pathSegments.first}');
+    }
+    _queueSync();
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
+    // Prima del router: così l'indietro del browser arriva qui per primo.
+    WidgetsBinding.instance.addObserver(this);
+    _navChanges.onChange = _queueSync;
+    _router.routerDelegate.addListener(_queueSync);
     GhDbService.saveError.addListener(_onSaveError);
     // Salvataggi in coda non ancora su GitHub: il browser chiede conferma prima
     // di chiudere/ricaricare, così una F5 subito dopo "Salva" non perde dati.
@@ -166,6 +229,8 @@ class _CorsiAppState extends ConsumerState<CorsiApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _router.routerDelegate.removeListener(_queueSync);
     GhDbService.saveError.removeListener(_onSaveError);
     _unloadSub.cancel();
     super.dispose();
@@ -202,4 +267,18 @@ class _CorsiAppState extends ConsumerState<CorsiApp> {
       },
     );
   }
+}
+
+/// Avvisa a ogni dialog, sheet o pagina aperti o chiusi.
+class _NavChanges extends NavigatorObserver {
+  VoidCallback onChange = () {};
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => onChange();
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => onChange();
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => onChange();
 }

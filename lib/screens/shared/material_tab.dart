@@ -18,7 +18,6 @@ import '../../theme.dart';
 import '../../utils/file_download.dart';
 import '../../utils/pdfjs.dart' show pdfCrypt;
 import '../../utils/snackbar.dart';
-import '../../utils/web_back.dart';
 import '../../widgets/cover_photo.dart';
 import '../../widgets/pdf_viewer.dart';
 
@@ -96,9 +95,9 @@ class _MaterialTabState extends State<MaterialTab> {
   }
 
   /// Corso scelto nel filtro; null = tutti.
-  // Modulo aperto, filtri e PDF aperto stanno nella query dell'URL: ogni
-  // operazione è una voce di cronologia e il gesto indietro del telefono
-  // annulla solo l'ultima (prima usciva dal Materiale e azzerava i filtri).
+  // Modulo aperto e filtri stanno nella query dell'URL (sopravvivono al
+  // ricaricamento). Indietro: chiude il PDF (dialog), poi il modulo aperto
+  // (PopScope in build), poi esce dal Materiale (app.dart).
   Map<String, String> get _qp => GoRouterState.of(context).uri.queryParameters;
   void _nav(String k, String? v) {
     final u = GoRouterState.of(context).uri;
@@ -319,7 +318,6 @@ class _MaterialTabState extends State<MaterialTab> {
 
   /// Desktop: modulo aperto (displayCode, 'altro'); null = griglia dei moduli.
   String? get _mod => _qp['mod'];
-  var _pdfOpen = false;
 
   Widget _photo(String? same, Color color, String label) =>
       CoverPhoto(same, color, label);
@@ -351,25 +349,10 @@ class _MaterialTabState extends State<MaterialTab> {
   }
 
   Future<void> _openPdf(String title, List<MaterialPdf> v) async {
-    _nav('pdf', '1');
-    _pdfOpen = true;
     await showPdfViewer(context,
         path: 'materiale/${v.first.type.id}/${v.first.code}.pdf',
         title: '$title · ${v.map((p) => p.type.code).join(' · ')}',
         download: v.any((p) => _canDownload(p.sub)));
-    // Chiuso dalla X: si toglie la voce del PDF dalla cronologia. Chiuso dal
-    // gesto indietro (_closePdfOnBack) la voce è già andata.
-    if (_pdfOpen) webBack();
-    _pdfOpen = false;
-  }
-
-  /// Indietro con il PDF aperto: l'URL ha perso `pdf`, si chiude il viewer.
-  void _closePdfOnBack() {
-    if (!_pdfOpen || _qp['pdf'] != null) return;
-    _pdfOpen = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Navigator.of(context, rootNavigator: true).pop();
-    });
   }
 
   /// Presentazione della versione [v], solo per chi può scaricarla (mai il
@@ -742,8 +725,12 @@ class _MaterialTabState extends State<MaterialTab> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      FutureBuilder<List<(CourseTypeInfo, List<String>)>>(
+  Widget build(BuildContext context) => PopScope(
+      canPop: _mod == null,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) _nav('mod', null);
+      },
+      child: FutureBuilder<List<(CourseTypeInfo, List<String>)>>(
         future: _data,
         builder: (context, snap) {
           if (snap.hasError) {
@@ -756,7 +743,6 @@ class _MaterialTabState extends State<MaterialTab> {
           if (data.isEmpty) {
             return _msg('Nessun materiale caricato per i tuoi corsi');
           }
-          _closePdfOnBack();
           final types = [for (final (t, _) in data) t];
           final sel = types.where((t) => t.id == _type).firstOrNull;
           final wide = MediaQuery.sizeOf(context).width >= 900;
@@ -850,5 +836,5 @@ class _MaterialTabState extends State<MaterialTab> {
             ],
           );
         },
-      );
+      ));
 }
