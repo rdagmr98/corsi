@@ -75,6 +75,10 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ## STATO SESSIONE — aggiornato 2026-12-13 (sessione 75)
 
+### Sessione 76 (2026-12-13) — «Solo teoria» per istruttore (`7cace34`, corsi-data `25ae9906`)
+- Titolo fittizio `AmcQualification.soloTeoria` (`solo_teoria`) dentro `qualifications`: chip «Solo teoria (niente pratica)» nella card Titoli e licenze; `ReferenceService.teachableSubmodules(theory: false)` restituisce vuoto, così `applyQualifications`/`reapplyAll` lo tengono fuori dalla pratica. Escluso dalla qualifica dell'IS-03 (`Conferimento.formatQualifica`). Usato per Pompei (ufficiale), con `b1.3_rh206c` aggiunto dalla MAML.
+- Controllo MAML vs titoli: pensionati (Guarnieri, Mirto, Tridici) invariati; titoli UH-169 giustificati dai Form 19. Vault [[AVES Corsi/Corsi controllo MAML vs titoli 2026-12-13]].
+
 ### Sessione 75 (2026-12-13) — criteri corretti, «Personale insegnante», IS-03/IS-04 in blocco (`98650ae`, corsi-data `7e5cebb1`)
 - Frizioni applicate ai criteri (Landing Gear 12.14/13.16 solo B1.3 a ruote, AW169 B2 fuori dai moduli 50-55, UH-169B fuori da 51.1 T e 53.3). Spunta tolta dalle celle: resta il quadratino.
 - Rinomina UI: «Tabella AMC» → «Personale insegnante», qualifiche → «Titoli e licenze», «Criteri di assegnazione delle materie» (come MTOE e AL-04). Identificatori interni (`amc*`) invariati.
