@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import '../services/gh_db_service.dart';
@@ -14,7 +15,8 @@ import '../utils/pdfjs.dart';
 import 'pinch_zoom.dart';
 
 /// PDF del repo dati ([path]) a tutto schermo: le pagine si disegnano man mano
-/// che si scorre, zoom solo sulle pagine (pulsanti, due dita, Ctrl+rotella).
+/// che si scorre, zoom solo sulle pagine (pulsanti, due dita, doppio tocco,
+/// Ctrl+rotella).
 /// Indice e ricerca in un pannello: fisso a sinistra su desktop, a scomparsa
 /// su mobile. Schermo nero quando una cattura è probabile (vedi [_veil]);
 /// [download] mostra il pulsante per scaricare il PDF.
@@ -92,6 +94,10 @@ class _PdfViewerState extends State<_PdfViewer>
   double? _pinch0;
   var _pinchK = 1.0;
   var _focal = Offset.zero;
+  // Doppio tocco (solo dita): 2x sul punto, di nuovo = 1x.
+  var _multi = false;
+  Offset _downPos = Offset.zero, _tapPos = Offset.infinite;
+  Duration _downTime = Duration.zero, _tapTime = Duration.zero;
   var _page = 1;
   var _pw = 0.0;
   var _panel = true; // solo desktop
@@ -263,6 +269,11 @@ class _PdfViewerState extends State<_PdfViewer>
 
   void _down(PointerDownEvent e) {
     _ptrs[e.pointer] = e.localPosition;
+    _multi = _ptrs.length > 1;
+    if (!_multi) {
+      _downPos = e.localPosition;
+      _downTime = e.timeStamp;
+    }
     if (_ptrs.length != 2) return;
     final p = _ptrs.values.toList();
     setState(() {
@@ -282,6 +293,7 @@ class _PdfViewerState extends State<_PdfViewer>
 
   void _up(PointerEvent e) {
     _ptrs.remove(e.pointer);
+    if (e is PointerUpEvent && _ptrs.isEmpty) _tap(e);
     if (_pinch0 == null || _ptrs.length >= 2) return;
     final k = _pinchK;
     setState(() {
@@ -289,6 +301,26 @@ class _PdfViewerState extends State<_PdfViewer>
       _pinchK = 1;
     });
     _setScale(_scale * k, _focal);
+  }
+
+  /// Ultimo dito staccato: se è il secondo tocco rapido vicino al primo,
+  /// alterna 2x sul punto / 1x. Col mouse niente (ci sono Ctrl+rotella e +/-).
+  void _tap(PointerUpEvent e) {
+    final p = e.localPosition;
+    if (_multi ||
+        e.kind != PointerDeviceKind.touch ||
+        e.timeStamp - _downTime > const Duration(milliseconds: 250) ||
+        (p - _downPos).distance > 20) {
+      return;
+    }
+    if (e.timeStamp - _tapTime < const Duration(milliseconds: 300) &&
+        (p - _tapPos).distance < 40) {
+      _tapPos = Offset.infinite;
+      _setScale(_scale > 1.01 ? 1 : 2, p);
+    } else {
+      _tapPos = p;
+      _tapTime = e.timeStamp;
+    }
   }
 
   /// Porta in vista la pagina [p] (da 0), all'altezza [frac] della pagina.
