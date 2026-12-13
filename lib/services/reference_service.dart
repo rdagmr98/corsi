@@ -254,10 +254,17 @@ class ReferenceService {
 
   /// Salva i criteri modificati dall'admin (ordine dei codici conservato).
   Future<void> saveAmcRules(Map<String, List<String>> theory,
-          Map<String, List<String>> practice) =>
+          Map<String, List<String>> practice,
+          {List<AmcQualification>? qualifications}) =>
       _db.saveReference({
         ..._ref,
-        'amcRules': {..._amcRules, 'theory': theory, 'practice': practice},
+        'amcRules': {
+          ..._amcRules,
+          if (qualifications != null)
+            'qualifications': [for (final q in qualifications) q.toJson()],
+          'theory': theory,
+          'practice': practice,
+        },
       });
 
   /// Codici sottomodulo insegnabili da chi possiede [quals]

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../models/reference_models.dart';
 import '../../models/user_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/amc_docx_export.dart';
@@ -132,6 +133,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
         _printConferimenti();
       case AmcPrintAction.criteriaDocx:
         AmcDocxExport.download(
+          _referenceService.amcQualifications(),
           _referenceService.amcRuleMap(true),
           _referenceService.amcRuleMap(false),
         );
@@ -734,7 +736,14 @@ class _AmcTabState extends ConsumerState<AmcTab>
 
   // ── Editor criteri (reference.amcRules): sottomodulo × titolo/licenza ──
   Future<void> _editRules() async {
-    final quals = _referenceService.amcQualifications();
+    final quals = [..._referenceService.amcQualifications()];
+    var qualsChanged = false;
+    final owners = <String, int>{}; // qualifica → istruttori che la possiedono
+    for (final u in _userService.getAllUsers()) {
+      for (final q in u.qualifications ?? const <String>[]) {
+        owners[q] = (owners[q] ?? 0) + 1;
+      }
+    }
     final rules = {
       for (final t in [true, false])
         t: _referenceService
@@ -756,16 +765,179 @@ class _AmcTabState extends ConsumerState<AmcTab>
     const cw = 26.0, rh = 22.0;
     final hScrollCtrl = ScrollController();
 
+    // Aggiunge (q == null), modifica o elimina una colonna; true se cambiata.
+    Future<bool> editCol(BuildContext ctx, AmcQualification? q) async {
+      const kNew = '\u0000nuovo';
+      final groups = {for (final x in quals) x.group}.toList();
+      final label = TextEditingController(text: q?.label ?? '');
+      final newGroup = TextEditingController();
+      String? group = q?.group ?? (groups.isEmpty ? kNew : groups.first);
+      var theoryOnly = q?.theoryOnly ?? false;
+      String? copyFrom;
+      final n = q == null ? 0 : owners[q.id] ?? 0;
+      Widget lbl(String t) => Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            child: Text(t, style: const TextStyle(color: kTextDim, fontSize: 12)),
+          );
+      final res = await showDialog<String>(
+        context: ctx,
+        builder: (c) => StatefulBuilder(builder: (c, set) => AlertDialog(
+          title: Text(q == null ? 'Nuovo titolo/licenza' : 'Modifica colonna'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                lbl('Nome colonna (es. AW169)'),
+                TextField(controller: label, autofocus: q == null),
+                lbl('Gruppo'),
+                DropdownButtonFormField<String>(
+                  initialValue: group,
+                  isExpanded: true,
+                  items: [
+                    for (final g in groups)
+                      DropdownMenuItem(value: g, child: Text(g)),
+                    const DropdownMenuItem(
+                        value: kNew, child: Text('Nuovo gruppo…')),
+                  ],
+                  onChanged: (v) => set(() => group = v),
+                ),
+                if (group == kNew) ...[
+                  lbl('Nome del nuovo gruppo (es. Categoria B1.3)'),
+                  TextField(controller: newGroup),
+                ],
+                if (q == null) ...[
+                  lbl('Copia i criteri da'),
+                  DropdownButtonFormField<String?>(
+                    initialValue: copyFrom,
+                    isExpanded: true,
+                    items: [
+                      const DropdownMenuItem(
+                          value: null, child: Text('Nessuna: colonna vuota')),
+                      for (final x in quals)
+                        DropdownMenuItem(
+                          value: x.id,
+                          child: Text(
+                              '${x.group.replaceFirst('Categoria ', '')} · ${x.label}'),
+                        ),
+                    ],
+                    onChanged: (v) => set(() => copyFrom = v),
+                  ),
+                ],
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: theoryOnly,
+                  onChanged: (v) => set(() => theoryOnly = v ?? false),
+                  title: const Text('Solo teoria (come lauree, SV, NAM)'),
+                ),
+                if (n > 0)
+                  Text('La possiedono $n istruttori.',
+                      style: const TextStyle(color: kTextDim, fontSize: 12)),
+              ],
+            ),
+          ),
+          actions: [
+            if (q != null)
+              TextButton(
+                onPressed: () => Navigator.pop(c, 'delete'),
+                child: const Text('Elimina', style: TextStyle(color: kError)),
+              ),
+            TextButton(
+                onPressed: () => Navigator.pop(c), child: const Text('Annulla')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(c, 'save'),
+                child: const Text('OK')),
+          ],
+        )),
+      );
+      if (res == null || !ctx.mounted) return false;
+
+      if (res == 'delete') {
+        final sure = await showDialog<bool>(
+          context: ctx,
+          builder: (c) => AlertDialog(
+            title: Text('Eliminare la colonna «${q!.label}»?'),
+            content: Text(n > 0
+                ? '$n istruttori la possiedono: al salvataggio perdono i '
+                    'sottomoduli che dipendono solo da questa colonna.'
+                : 'Nessun istruttore la possiede.'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(c, false),
+                  child: const Text('Annulla')),
+              ElevatedButton(
+                  onPressed: () => Navigator.pop(c, true),
+                  child: const Text('Elimina')),
+            ],
+          ),
+        );
+        if (sure != true) return false;
+        quals.remove(q);
+        for (final m in rules.values) {
+          for (final set in m.values) {
+            set.remove(q!.id);
+          }
+        }
+        return true;
+      }
+
+      final l = label.text.trim();
+      final g = (group == kNew ? newGroup.text : group ?? '').trim();
+      if (l.isEmpty || g.isEmpty) {
+        showAppError('Nome colonna e gruppo sono obbligatori');
+        return false;
+      }
+      // i gruppi restano contigui: la colonna va in coda al suo gruppo
+      void place(AmcQualification x) {
+        final i = quals.lastIndexWhere((y) => y.group == x.group);
+        quals.insert(i < 0 ? quals.length : i + 1, x);
+      }
+
+      final String id;
+      if (q != null) {
+        id = q.id;
+        final i = quals.indexOf(q);
+        quals.removeAt(i);
+        final nq = AmcQualification(
+            id: id, label: l, group: g, theoryOnly: theoryOnly);
+        g == q.group ? quals.insert(i, nq) : place(nq);
+      } else {
+        // id da gruppo + nome (es. b1.3_aw169), univoco
+        String slug(String t) =>
+            t.toLowerCase().replaceAll(RegExp(r'[^a-z0-9.]'), '');
+        final base = '${slug(g.replaceFirst('Categoria ', ''))}_${slug(l)}';
+        var nid = base;
+        for (var k = 2; quals.any((x) => x.id == nid); k++) {
+          nid = '${base}_$k';
+        }
+        id = nid;
+        place(AmcQualification(
+            id: id, label: l, group: g, theoryOnly: theoryOnly));
+        if (copyFrom != null) {
+          for (final e in rules.entries) {
+            for (final set in e.value.values) {
+              if (set.contains(copyFrom)) set.add(id);
+            }
+          }
+        }
+      }
+      if (theoryOnly) {
+        for (final set in rules[false]!.values) {
+          set.remove(id);
+        }
+      }
+      return true;
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final r = rules[theory]!;
         final codes = r.keys.toList()..sort(Conferimento.compareCode);
-        final cols = theory
-            ? quals
-            : quals
-                .where((q) => AmcDocxExport.practiceCols.contains(q.id))
-                .toList();
+        final cols =
+            theory ? quals : quals.where((q) => !q.theoryOnly).toList();
         // Intestazione gruppi (Laurea, B1.1, ... B2, Altro)
         final groups = <(String, int)>[];
         for (final q in cols) {
@@ -812,9 +984,19 @@ class _AmcTabState extends ConsumerState<AmcTab>
                 final set = r[code]!;
                 set.contains(qId) ? set.remove(qId) : set.add(qId);
               }),
+              onTapColumn: (q) async {
+                if (await editCol(ctx, q)) setD(() => qualsChanged = true);
+              },
             ),
           ),
           actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('Aggiungi titolo/licenza'),
+              onPressed: () async {
+                if (await editCol(ctx, null)) setD(() => qualsChanged = true);
+              },
+            ),
             TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
                 child: const Text('Annulla')),
@@ -835,7 +1017,9 @@ class _AmcTabState extends ConsumerState<AmcTab>
               e.key: [for (final q in quals) if (e.value.contains(q.id)) q.id],
         };
     try {
-      await _referenceService.saveAmcRules(out(rules[true]!), out(rules[false]!));
+      await _referenceService.saveAmcRules(
+          out(rules[true]!), out(rules[false]!),
+          qualifications: qualsChanged ? quals : null);
       await AmcService().reapplyAll();
       showAppInfo('Criteri salvati, griglie AMC ricalcolate');
     } catch (e) {

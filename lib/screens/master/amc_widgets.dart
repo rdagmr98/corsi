@@ -1315,6 +1315,7 @@ class AmcRulesTable extends StatelessWidget {
     required this.names,
     required this.horizontalController,
     required this.onToggleCell,
+    this.onTapColumn,
     this.cellWidth = 26.0,
     this.rowHeight = 22.0,
   });
@@ -1326,6 +1327,7 @@ class AmcRulesTable extends StatelessWidget {
   final Map<String, String> names;
   final ScrollController horizontalController;
   final void Function(String code, String qualId) onToggleCell;
+  final void Function(AmcQualification q)? onTapColumn;
   final double cellWidth;
   final double rowHeight;
 
@@ -1376,18 +1378,22 @@ class AmcRulesTable extends StatelessWidget {
                 Row(children: [
                   const SizedBox(width: leadWidth),
                   for (final q in cols)
-                    SizedBox(
-                      width: cellWidth,
-                      height: 92,
-                      child: RotatedBox(
-                        quarterTurns: 3,
-                        child: Tooltip(
-                          message: '${q.group} · ${q.label}',
-                          child: Text(
-                            q.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: kText, fontSize: 10),
+                    InkWell(
+                      onTap: onTapColumn == null ? null : () => onTapColumn!(q),
+                      child: SizedBox(
+                        width: cellWidth,
+                        height: 92,
+                        child: RotatedBox(
+                          quarterTurns: 3,
+                          child: Tooltip(
+                            message: '${q.group} · ${q.label}'
+                                '${onTapColumn == null ? '' : '\nTocca per modificare'}',
+                            child: Text(
+                              q.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: kText, fontSize: 10),
+                            ),
                           ),
                         ),
                       ),

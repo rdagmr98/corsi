@@ -326,18 +326,29 @@ class AmcQualification {
   final String id;
   final String label;
   final String group;
+  // titolo che vale solo per la teoria (lauree, SV, NAM): niente colonna in pratica
+  final bool theoryOnly;
 
   const AmcQualification({
     required this.id,
     required this.label,
     required this.group,
+    this.theoryOnly = false,
   });
 
   factory AmcQualification.fromJson(Map<String, dynamic> j) => AmcQualification(
     id: j['id'] as String,
     label: j['label'] as String,
     group: j['group'] as String? ?? '',
+    theoryOnly: j['theoryOnly'] as bool? ?? false,
   );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'label': label,
+    'group': group,
+    if (theoryOnly) 'theoryOnly': true,
+  };
 }
 
 class InstructorCurrencyRules {
