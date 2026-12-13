@@ -75,6 +75,10 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ## STATO SESSIONE — aggiornato 2026-12-13 (sessione 75)
 
+### Sessione 77 (2026-12-13) — scheda «Istruttori», criteri 11A/11B (`07179c1`, corsi-data `acc63bd9`)
+- Rail admin: «Personale insegnante» → «Istruttori» (il MTOE e l'AL-04 restano col termine di norma).
+- Criteri: materie elettriche/avioniche del 11A (11A.5/6/12/14/18-21) a tutte le B2 come i corrispondenti del modulo 13; 11B.3 = 11A.3, 11B.4/11B.8 anche B1.1/B1.2 e tutte le B2; niente lauree su 11A.19/11A.21. Griglie ricalcolate, MTOE §3.6.4 rigenerata. L'IS-03 propone tutte le materie insegnabili, il TM toglie. Vault [[AVES Corsi/Corsi criteri 11A 11B elettrici 2026-12-13]].
+
 ### Sessione 76 (2026-12-13) — «Solo teoria» per istruttore (`7cace34`, corsi-data `25ae9906`)
 - Titolo fittizio `AmcQualification.soloTeoria` (`solo_teoria`) dentro `qualifications`: chip «Solo teoria (niente pratica)» nella card Titoli e licenze; `ReferenceService.teachableSubmodules(theory: false)` restituisce vuoto, così `applyQualifications`/`reapplyAll` lo tengono fuori dalla pratica. Escluso dalla qualifica dell'IS-03 (`Conferimento.formatQualifica`). Usato per Pompei (ufficiale), con `b1.3_rh206c` aggiunto dalla MAML.
 - Controllo MAML vs titoli: pensionati (Guarnieri, Mirto, Tridici) invariati; titoli UH-169 giustificati dai Form 19. Vault [[AVES Corsi/Corsi controllo MAML vs titoli 2026-12-13]].
