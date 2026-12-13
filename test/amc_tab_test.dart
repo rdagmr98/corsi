@@ -371,7 +371,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Tabella AMC'), findsOneWidget);
+      expect(find.text('Personale insegnante'), findsOneWidget);
       expect(find.text('Teoria'), findsOneWidget);
       expect(find.text('Pratica'), findsOneWidget);
       expect(find.text('Stampe'), findsOneWidget);
@@ -382,8 +382,8 @@ void main() {
       await tester.tap(find.text('Stampe'));
       await tester.pumpAndSettle();
       expect(find.text('Elenco personale (MTOE-AL-04)'), findsOneWidget);
-      expect(find.text('Conferimenti (MTOE-IS-03)'), findsOneWidget);
-      expect(find.text('Criteri AMC (DOCX)'), findsOneWidget);
+      expect(find.text('Conferimenti e stati di servizio'), findsOneWidget);
+      expect(find.text('Criteri di assegnazione (Word)'), findsOneWidget);
       await tester.tap(find.text('Elenco personale (MTOE-AL-04)'));
       await tester.pumpAndSettle();
       expect(prints, [AmcPrintAction.al04]);
@@ -539,7 +539,7 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('Tabella AMC'), findsOneWidget);
+      expect(find.text('Personale insegnante'), findsOneWidget);
       expect(find.text('11A.1'), findsOneWidget);
     });
 

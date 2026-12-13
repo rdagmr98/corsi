@@ -215,7 +215,7 @@ class AmcDocxExport {
     final tpl = (await rootBundle.load(templateAsset)).buffer.asUint8List();
     final date = DateFormat('yyyy-MM-dd').format(DateTime.now());
     await downloadBytes(buildBytes(tpl, quals, theory, practice),
-        'Annesso_MTOE_3.6_criteri_AMC_$date.docx',
+        'MTOE_3.6.4_criteri_assegnazione_$date.docx',
         mimeType: _docxMime);
   }
 }

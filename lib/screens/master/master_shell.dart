@@ -112,7 +112,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
     (Icons.handyman_outlined, 'Laboratorio', false),
     (Icons.people, 'Utenti', true),
     (Icons.verified_user, 'Stati servizio', false),
-    (Icons.table_chart, 'Tabella AMC', false),
+    (Icons.table_chart, 'Personale insegnante', false),
     (Icons.tune, 'Tipi Corso', true),
   ];
 
@@ -266,7 +266,7 @@ class _MasterShellState extends ConsumerState<MasterShell> {
                     'Utenti' => const UsersTab(),
                     'Stati servizio' => const CurrencyTab(),
                     'Analisi' => const KpiCourseTab(showAllCourses: true),
-                    'Tabella AMC' => const AmcTab(),
+                    'Personale insegnante' => const AmcTab(),
                     'Tipi Corso' => const CourseTypesTab(),
                     'Materiale' =>
                       MaterialTab(tm: user?.isAdminMaster == true ? user : null),

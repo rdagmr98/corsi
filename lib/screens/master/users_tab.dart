@@ -318,7 +318,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
         user.copyWith(qualifications: quals.toList()),
       );
       await AmcService().applyQualifications(user.id, quals);
-      showAppInfo('Qualifiche AMC di ${user.fullName} aggiornate.');
+      showAppInfo('Titoli e licenze di ${user.fullName} aggiornati.');
     } catch (e) {
       showAppError('Salvataggio qualifiche non riuscito: $e');
       return false;
@@ -502,7 +502,7 @@ class _UsersTabState extends ConsumerState<UsersTab> {
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Qualifiche istruttore (AMC)',
+                  'Titoli e licenze',
                   style: TextStyle(
                     color: kText,
                     fontSize: 13,

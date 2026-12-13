@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart' show Uint8List, rootBundle;
+import 'package:archive/archive.dart' show Archive, ArchiveFile, ZipEncoder;
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -18,6 +19,7 @@ import 'currency_loss_service.dart' show daaOn, goOn;
 import 'grade_service.dart';
 import 'kpi_service.dart';
 import 'lab_service.dart';
+import 'mtoe_form.dart';
 
 class PdfExportService {
   static final _dateFmt = DateFormat('dd/MM/yyyy');
@@ -1120,7 +1122,7 @@ class PdfExportService {
   static String _file(String n) => n.replaceAll(RegExp(r'[^A-Za-z0-9_.-]+'), '_');
 
   /// MTOE-IS-04 stato di servizio. [go], [teach], [upd] null = facsimile vuoto.
-  static Future<Uint8List> serviceRecordPdf({
+  static FormSpec serviceRecordSpec({
     required AppUser u,
     required List<AmcQualification> quals,
     required Map<String, AppUser> users,
@@ -1128,8 +1130,7 @@ class PdfExportService {
     double? teach,
     double? upd,
     Map? conferimento,
-  }) async {
-    final stemma = await _stemma();
+  }) {
     bool isLic(AmcQualification q) => q.group.startsWith('Categoria ');
     // Una sola licenza MAML: più categorie, ognuna con i suoi type rating.
     final lic = <String, List<String>>{};
@@ -1143,16 +1144,15 @@ class PdfExportService {
     // Compilato: solo le voci con un dato (si tiene in digitale, si stampa su
     // richiesta). Facsimile del MTOE: tutte le voci, vuote.
     final filled = go != null || teach != null || upd != null;
-    List<pw.Widget> section(String title, List<(String, String, double)> f) {
+    List<FormBlock> section(String title, List<(String, String, double)> f) {
       final k = filled ? f.where((e) => e.$2.isNotEmpty).toList() : f;
       if (k.isEmpty) return const [];
-      return [_bar(title), _fields([for (final e in k) (e.$1, e.$2)], [for (final e in k) e.$3])];
+      return [FormBar(title), FormFields([for (final e in k) (e.$1, e.$2)], [for (final e in k) e.$3])];
     }
 
-    final doc = pw.Document(title: _pdfSafe('MTOE-IS-04 ${u.fullName}'));
-    doc.addPage(_formPage('MTOE-IS-04', stemma, "Stato di servizio dell'istruttore", _who(u), [
-      _bar('Istruttore'),
-      _fields([
+    return FormSpec('MTOE-IS-04', "Stato di servizio dell'istruttore", _who(u), [
+      const FormBar('Istruttore'),
+      FormFields([
         ('Cognome e nome', _who(u)),
         (
           'Qualifiche',
@@ -1173,13 +1173,10 @@ class PdfExportService {
         ),
       ]),
       if (!filled || titoli.isNotEmpty) ...[
-        _bar('Titoli di studio e corsi di formazione'),
-        _formTable(['N.', 'Titolo o corso'], [
+        const FormBar('Titoli di studio e corsi di formazione'),
+        FormTable(['N.', 'Titolo o corso'], [
           for (var k = 0; k < titoli.length; k++) ['${k + 1}', titoli[k]],
-        ], [
-          0.4,
-          9.6
-        ]),
+        ], const [0.4, 9.6]),
       ],
       ...section("Abilitazione all'insegnamento (MTOE-IS-03)", [
         ('Decorrenza', _day(dec), 1),
@@ -1187,44 +1184,55 @@ class PdfExportService {
         ('Teoria', _materie(conferimento, 'teoria'), 4),
         ('Pratica', _materie(conferimento, 'pratica'), 2.5),
       ]),
-      if (!filled || ojts.isNotEmpty) _bar('Affiancamenti (MTOE-IS-01, MTOE-IS-02)'),
-      if (!filled || ojts.isNotEmpty) _formTable(['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'], [
-        for (var k = 0; k < ojts.length; k++)
-          [
-            '${k + 1}',
-            AppUser.ojtKindLabel(ojts[k]['kind'] as String?) ?? 'Affiancamento',
-            _day(ojts[k]['at']),
-            ojts[k]['end_at'] == null ? 'in corso' : _day(ojts[k]['end_at']),
-            _who(users[ojts[k]['tutor_id']]),
-          ],
-      ], [
-        0.4,
-        3,
-        1.3,
-        1.3,
-        4
-      ]),
-      _bar('Currency alla data di stampa'),
-      _fields([
+      if (!filled || ojts.isNotEmpty) ...[
+        const FormBar('Affiancamenti (MTOE-IS-01, MTOE-IS-02)'),
+        FormTable(['N.', 'Tipo', 'Inizio', 'Fine', 'Tutor'], [
+          for (var k = 0; k < ojts.length; k++)
+            [
+              '${k + 1}',
+              AppUser.ojtKindLabel(ojts[k]['kind'] as String?) ?? 'Affiancamento',
+              _day(ojts[k]['at']),
+              ojts[k]['end_at'] == null ? 'in corso' : _day(ojts[k]['end_at']),
+              _who(users[ojts[k]['tutor_id']]),
+            ],
+        ], const [0.4, 3, 1.3, 1.3, 4]),
+      ],
+      const FormBar('Currency alla data di stampa'),
+      FormFields([
         ('Ore di lezione, ultimi 12 mesi', _h(teach)),
         ('Ore di aggiornamento, ultimi 24 mesi', _h(upd)),
-        (
-          'Stato',
-          go == null
-              ? pw.Row(children: [_check(false, 'GO'), _check(false, 'NO GO')])
-              : pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  color: _bandFill[go ? KpiBand.ottimo : KpiBand.nonAccettabile],
-                  child: pw.Text(go ? 'GO' : 'NO GO',
-                      style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
-                )
-        ),
+        ('Stato', FormGo(go)),
       ]),
-      _bar('Firma'),
-      _fields([('Luogo e data', _firma), ('Il Training Manager', _firma)], [1, 2]),
-    ]));
-    return doc.save();
+      const FormBar('Firma'),
+      const FormFields([('Luogo e data', FormSign()), ('Il Training Manager', FormSign())], [1, 2]),
+    ]);
   }
+
+  static Future<Uint8List> serviceRecordPdf({
+    required AppUser u,
+    required List<AmcQualification> quals,
+    required Map<String, AppUser> users,
+    Map? conferimento,
+  }) =>
+      formsPdf([serviceRecordSpec(u: u, quals: quals, users: users, conferimento: conferimento)]);
+
+  /// IS-04 compilato con la currency di oggi.
+  static FormSpec filledServiceRecord({
+    required AppUser u,
+    required GradeService gradeService,
+    required List<AmcQualification> quals,
+    required Map<String, AppUser> users,
+    Map? conferimento,
+  }) =>
+      serviceRecordSpec(
+        u: u,
+        quals: quals,
+        users: users,
+        go: gradeService.isGo(u),
+        teach: gradeService.getTeachingHoursRollingYear(u.id),
+        upd: gradeService.getProfessionalUpdateHoursLast2Years(u.id),
+        conferimento: conferimento,
+      );
 
   static Future<void> downloadServiceRecord({
     required AppUser u,
@@ -1234,16 +1242,69 @@ class PdfExportService {
     Map? conferimento,
   }) async =>
       downloadPdf(
-          await serviceRecordPdf(
-            u: u,
-            quals: quals,
-            users: users,
-            go: gradeService.isGo(u),
-            teach: gradeService.getTeachingHoursRollingYear(u.id),
-            upd: gradeService.getProfessionalUpdateHoursLast2Years(u.id),
-            conferimento: conferimento,
-          ),
+          await formsPdf([
+            filledServiceRecord(
+                u: u, gradeService: gradeService, quals: quals, users: users, conferimento: conferimento)
+          ]),
           _file('MTOE-IS-04_${u.cognome}_${u.nome}.pdf'));
+
+  /// Moduli [FormSpec] in un solo PDF, ognuno dalla sua pagina.
+  static Future<Uint8List> formsPdf(List<FormSpec> forms) async {
+    final stemma = await _stemma();
+    pw.Widget value(Object v) => switch (v) {
+          FormGo(go: final bool go) => pw.Container(
+              padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              color: _bandFill[go ? KpiBand.ottimo : KpiBand.nonAccettabile],
+              child: pw.Text(go ? 'GO' : 'NO GO',
+                  style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+            ),
+          FormGo() => pw.Row(children: [_check(false, 'GO'), _check(false, 'NO GO')]),
+          FormSign(:final caption) => caption.isEmpty
+              ? _firma
+              : pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+                  pw.Text(_pdfSafe(caption), style: const pw.TextStyle(fontSize: 9)),
+                  _firma,
+                ]),
+          _ => pw.Text(_pdfSafe('$v'), style: const pw.TextStyle(fontSize: 9.5)),
+        };
+    pw.Widget block(FormBlock b) => switch (b) {
+          FormBar(:final text) => _bar(text),
+          FormFields(:final fields, :final flex) =>
+            _fields([for (final (k, v) in fields) (k, value(v))], flex),
+          FormTable(:final head, :final rows, :final flex) => _formTable(head, rows, flex),
+        };
+    final doc = pw.Document(
+        title: _pdfSafe(forms.length == 1 && forms.first.who.isNotEmpty
+            ? '${forms.first.code} ${forms.first.who}'
+            : forms.first.code));
+    for (final f in forms) {
+      doc.addPage(_formPage(f.code, stemma, f.title, f.who, [for (final b in f.body) block(b)]));
+    }
+    return doc.save();
+  }
+
+  /// Fascicoli degli istruttori: ogni voce è (nome file senza estensione,
+  /// moduli). [zip] = un file per voce dentro uno zip, altrimenti un file unico.
+  static Future<void> downloadForms(List<(String, List<FormSpec>)> files,
+      {required bool word, required bool zip, required String name}) async {
+    final ext = word ? 'docx' : 'pdf';
+    Future<Uint8List> render(List<FormSpec> f) async => word ? formsDocx(f) : await formsPdf(f);
+    if (!zip) {
+      final bytes = await render([for (final f in files) ...f.$2]);
+      final fn = _file('$name.$ext');
+      return word
+          ? downloadBytes(bytes, fn,
+              mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+          : downloadPdf(bytes, fn);
+    }
+    final a = Archive();
+    for (final (n, f) in files) {
+      final bytes = await render(f);
+      a.addFile(ArchiveFile(_file('$n.$ext'), bytes.length, bytes));
+    }
+    await downloadBytes(Uint8List.fromList(ZipEncoder().encode(a)!), _file('$name.zip'),
+        mimeType: 'application/zip');
+  }
 
   /// MTOE-IS-01 (integrale) o MTOE-IS-02 (ad hoc) da [rec]: l'affiancamento in
   /// corso ([currentOjt]) o una voce di `ojtHistory`.
@@ -1309,64 +1370,51 @@ class PdfExportService {
       downloadPdf(await ojtRecordPdf(u: u, rec: rec, users: users, conferimento: conferimento),
           _file('${rec['kind'] == 'ripristino' ? 'MTOE-IS-02' : 'MTOE-IS-01'}_${u.cognome}_${rec['at'] ?? ''}.pdf'));
 
-  /// MTOE-IS-03 conferimento: una pagina per istruttore. [firmaTm]/[firmaAm]
-  /// sono testo libero (qui sì il grado), vuoti = qualifica generica.
-  static Future<Uint8List> conferimentoPdf(List<ConferimentoData> items,
-      {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) async {
-    final stemma = await _stemma();
-    pw.Widget firma(String t) => pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.start,
-        children: [pw.Text(_pdfSafe(t), style: const pw.TextStyle(fontSize: 9)), _firma]);
-    final doc = pw.Document(title: 'MTOE-IS-03');
-    for (final d in items) {
-      final who = Conferimento.formatName(d);
-      final teoria = Conferimento.byModule(d.theoryCodes);
-      final pratica = Conferimento.byModule(d.practiceCodes);
-      final mods = {...teoria.keys, ...pratica.keys}.toList()..sort(Conferimento.compareCode);
-      final nT = d.theoryCodes.length, nP = d.practiceCodes.length;
-      doc.addPage(_formPage('MTOE-IS-03', stemma, "Conferimento dell'abilitazione all'insegnamento", who, [
-        _bar('Istruttore'),
-        _fields([
-          ('Cognome e nome', who),
-          ('Licenza MAML n.', who.isEmpty ? '' : d.mamlNumber ?? '-'),
-          ('Qualifica', who.isEmpty ? '' : Conferimento.formatQualifica(d.qualifications)),
-        ], [2, 1.6, 3.4]),
-        _bar(nT + nP == 0 ? 'Sottomoduli assegnati' : 'Sottomoduli assegnati - teoria $nT, pratica $nP'),
-        _formTable(['Modulo', 'Teoria', 'Pratica'], [
-          for (final m in mods)
-            [
-              '$m ${Conferimento.moduleNames[m] ?? ''}'.trim(),
-              (teoria[m] ?? const []).join(', '),
-              (pratica[m] ?? const []).join(', '),
-            ],
-        ], [
-          3.2,
-          4.4,
-          2.4
-        ]),
-        _bar('Validità'),
-        _fields([
-          ('Decorrenza', decorrenza),
-          ('Condizioni', 'Currency e aggiornamento in corso; decade con revoca o nuovo conferimento'),
-        ], [1, 5]),
-        _bar('Firme'),
-        _fields([
-          ('Propone', firma(firmaTm.isEmpty ? Conferimento.defaultTm : firmaTm)),
-          ('Conferisce', firma(firmaAm.isEmpty ? Conferimento.defaultAm : firmaAm)),
-          ("Presa visione dell'istruttore", 'in app Corsi SMAM'),
-        ]),
-      ]));
-    }
-    return doc.save();
+  /// MTOE-IS-03 conferimento. [firmaTm]/[firmaAm] sono testo libero (qui sì
+  /// il grado), vuoti = qualifica generica.
+  static FormSpec conferimentoSpec(ConferimentoData d,
+      {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) {
+    final who = Conferimento.formatName(d);
+    final teoria = Conferimento.byModule(d.theoryCodes);
+    final pratica = Conferimento.byModule(d.practiceCodes);
+    final mods = {...teoria.keys, ...pratica.keys}.toList()..sort(Conferimento.compareCode);
+    final nT = d.theoryCodes.length, nP = d.practiceCodes.length;
+    return FormSpec('MTOE-IS-03', "Conferimento dell'abilitazione all'insegnamento", who, [
+      const FormBar('Istruttore'),
+      FormFields([
+        ('Cognome e nome', who),
+        ('Licenza MAML n.', who.isEmpty ? '' : d.mamlNumber ?? '-'),
+        ('Qualifica', who.isEmpty ? '' : Conferimento.formatQualifica(d.qualifications)),
+      ], [2, 1.6, 3.4]),
+      FormBar(nT + nP == 0 ? 'Sottomoduli assegnati' : 'Sottomoduli assegnati - teoria $nT, pratica $nP'),
+      FormTable(['Modulo', 'Teoria', 'Pratica'], [
+        for (final m in mods)
+          [
+            '$m ${Conferimento.moduleNames[m] ?? ''}'.trim(),
+            (teoria[m] ?? const []).join(', '),
+            (pratica[m] ?? const []).join(', '),
+          ],
+      ], const [3.2, 4.4, 2.4]),
+      const FormBar('Validità'),
+      FormFields([
+        ('Decorrenza', decorrenza),
+        ('Condizioni', 'Currency e aggiornamento in corso; decade con revoca o nuovo conferimento'),
+      ], [1, 5]),
+      const FormBar('Firme'),
+      FormFields([
+        ('Propone', FormSign(firmaTm.isEmpty ? Conferimento.defaultTm : firmaTm)),
+        ('Conferisce', FormSign(firmaAm.isEmpty ? Conferimento.defaultAm : firmaAm)),
+        ("Presa visione dell'istruttore", 'in app Corsi SMAM'),
+      ]),
+    ]);
   }
 
-  static Future<void> downloadConferimenti(List<ConferimentoData> items,
-          {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) async =>
-      downloadPdf(
-          await conferimentoPdf(items, decorrenza: decorrenza, firmaTm: firmaTm, firmaAm: firmaAm),
-          _file(items.length == 1
-              ? 'MTOE-IS-03_${items.first.cognome}_${items.first.nome}.pdf'
-              : 'MTOE-IS-03_${DateFormat('yyyy-MM-dd').format(DateTime.now())}.pdf'));
+  static Future<Uint8List> conferimentoPdf(List<ConferimentoData> items,
+          {String decorrenza = '', String firmaTm = '', String firmaAm = ''}) =>
+      formsPdf([
+        for (final d in items)
+          conferimentoSpec(d, decorrenza: decorrenza, firmaTm: firmaTm, firmaAm: firmaAm)
+      ]);
 
   /// MTOE-QU-02 registro del materiale didattico: righe [corso, sottomodulo,
   /// rev., data, SHA-256], una per PDF pubblicato. Senza righe = facsimile.
@@ -3203,7 +3251,7 @@ class PdfExportService {
       margin: const pw.EdgeInsets.fromLTRB(30, 24, 30, 22),
       header: (ctx) => _formHead(stemma, 'MTOE-AL-04', 'Personale insegnante ed esaminatore', ctx),
       footer: (ctx) => pw.Text(
-          _pdfSafe('Quadratino pieno = qualificato secondo i criteri AMC; n/N = sottomoduli del modulo. '
+          _pdfSafe('Quadratino pieno = qualificato secondo i criteri di assegnazione (MTOE 3.6.4); n/N = sottomoduli del modulo. '
               '${filterInfo.isEmpty ? '' : '$filterInfo. '}Aggiornato al ${_dateFmt.format(DateTime.now())}. '
               'Contiene dati personali.'),
           style: const pw.TextStyle(fontSize: 7, color: PdfColors.grey600)),

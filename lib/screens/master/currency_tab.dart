@@ -1155,7 +1155,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     ];
     final sQuals = <Widget>[
                       // ── Qualifiche / abilitazioni ────────────────────────
-                      _sectionTitle('Abilitazioni e lauree (AMC)'),
+                      _sectionTitle('Titoli e licenze'),
                       const SizedBox(height: 8),
                       if (quals.isEmpty)
                         const Text('Nessuna qualifica compilata',
@@ -1466,7 +1466,7 @@ class _CurrencyTabState extends ConsumerState<CurrencyTab> {
     ];
     final sMat = <Widget>[
                       // ── Sottomoduli / materie assegnate ──────────────────
-                      _sectionTitle('Materie assegnate (griglia AMC)'),
+                      _sectionTitle('Materie insegnabili'),
                       const SizedBox(height: 8),
                       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Expanded(child: Column(

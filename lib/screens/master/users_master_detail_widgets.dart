@@ -1281,7 +1281,7 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                     onPressed: _focusAmcSection,
                     icon:
                         const Icon(Icons.workspace_premium_outlined, size: 16),
-                    label: const Text('Qualifiche AMC'),
+                    label: const Text('Titoli'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: kText,
                       side: const BorderSide(color: kBorder),
@@ -1834,7 +1834,7 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
-                      'Abilitazioni e qualifiche AMC',
+                      'Titoli e licenze',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1880,7 +1880,7 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                   runSpacing: 6,
                   children: [
                     const Text(
-                      'Modifiche alle qualifiche AMC non ancora salvate',
+                      'Modifiche ai titoli non ancora salvate',
                       style: TextStyle(
                         color: kText,
                         fontSize: 12,
@@ -1918,7 +1918,7 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                                   ),
                                 )
                               : const Icon(Icons.save_outlined, size: 15),
-                          label: const Text('Salva qualifiche AMC'),
+                          label: const Text('Salva titoli e licenze'),
                           style: ElevatedButton.styleFrom(
                             visualDensity: VisualDensity.compact,
                             padding: const EdgeInsets.symmetric(
@@ -1941,7 +1941,7 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
               const SizedBox(height: 12),
               if (allQuals.isEmpty)
                 const Text(
-                  'Nessuna regola AMC configurata nel file di riferimento.',
+                  'Nessun criterio di assegnazione delle materie configurato.',
                   style: TextStyle(color: kTextDim, fontSize: 12),
                 )
               else

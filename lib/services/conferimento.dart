@@ -1,7 +1,7 @@
 import '../models/user_models.dart';
 
 /// Dati del modulo MTOE-IS-03 (conferimento dell'abilitazione all'insegnamento)
-/// per un istruttore. La stampa è `PdfExportService.conferimentoPdf`.
+/// per un istruttore. La stampa è `PdfExportService.conferimentoSpec`.
 class ConferimentoData {
   final String nome;
   final String cognome;

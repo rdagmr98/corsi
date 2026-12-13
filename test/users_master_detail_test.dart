@@ -331,7 +331,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         expect(find.text('Richieste reset password'), findsOneWidget);
-        expect(find.text('Abilitazioni e qualifiche AMC'), findsOneWidget);
+        expect(find.text('Titoli e licenze'), findsOneWidget);
 
         // Banner: Approva e Rifiuta diretti
         await tester.tap(find.text('Approva').first);
@@ -351,9 +351,9 @@ void main() {
         await tester.ensureVisible(find.text('Licenza B2'));
         await tester.tap(find.text('Licenza B2'));
         await tester.pump();
-        expect(find.text('Salva qualifiche AMC'), findsOneWidget);
-        await tester.ensureVisible(find.text('Salva qualifiche AMC'));
-        await tester.tap(find.text('Salva qualifiche AMC'));
+        expect(find.text('Salva titoli e licenze'), findsOneWidget);
+        await tester.ensureVisible(find.text('Salva titoli e licenze'));
+        await tester.tap(find.text('Salva titoli e licenze'));
         await tester.pumpAndSettle();
         expect(savedQuals, {'b1_3', 'b2'});
 
@@ -422,7 +422,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         final anagRect = tester.getRect(find.text('Anagrafica e stato'));
-        final amcRect = tester.getRect(find.text('Abilitazioni e qualifiche AMC'));
+        final amcRect = tester.getRect(find.text('Titoli e licenze'));
         // A 1920×1080 Anagrafica e AMC sono affiancate orizzontalmente.
         expect(amcRect.left, greaterThan(anagRect.right));
       },

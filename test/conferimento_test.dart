@@ -1,7 +1,11 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:corsi/models/user_models.dart';
 import 'package:corsi/services/conferimento.dart';
+import 'package:corsi/services/mtoe_form.dart';
 import 'package:corsi/services/pdf_export_service.dart';
 
 void main() {
@@ -28,6 +32,25 @@ void main() {
       ConferimentoData(nome: 'Mario', cognome: 'Rossi', qualifications: ['sv'], theoryCodes: ['9.1'], practiceCodes: []),
     ], decorrenza: '01/12/2026', firmaTm: 'IL TRAINING MANAGER\nCap. Tizio CAIO');
     expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
+  });
+
+  test('IS-03 + IS-04 in Word: un .docx valido, un modulo per pagina', () {
+    const d = ConferimentoData(
+        nome: 'Anna', cognome: "D'Amico & Figli", qualifications: ['sv'], theoryCodes: ['9.1'], practiceCodes: []);
+    final u = AppUser.fromJson({'id': 'u1', 'nome': 'Anna', 'cognome': "D'Amico & Figli", 'role': 'instructor'});
+    final forms = [
+      PdfExportService.conferimentoSpec(d, decorrenza: '01/12/2026', firmaTm: 'IL TM\nCap. Tizio CAIO'),
+      PdfExportService.serviceRecordSpec(u: u, quals: const [], users: const {}, go: true, teach: 8, upd: 40),
+    ];
+    final zip = ZipDecoder().decodeBytes(formsDocx(forms));
+    expect(zip.files.map((f) => f.name), containsAll(['[Content_Types].xml', '_rels/.rels', 'word/document.xml']));
+    final xml = utf8.decode(zip.findFile('word/document.xml')!.content as List<int>);
+    expect(xml, contains('MTOE-IS-03'));
+    expect(xml, contains('MTOE-IS-04'));
+    expect(xml, contains('&amp; FIGLI'));
+    expect(xml, contains('Cap. Tizio CAIO'));
+    expect('w:type="page"'.allMatches(xml).length, 1);
+    expect(xml, contains('>GO<'));
   });
 
   test('codici in ordine numerico', () {

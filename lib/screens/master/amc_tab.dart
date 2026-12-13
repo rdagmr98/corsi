@@ -388,7 +388,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
             child: ListView(children: [
               const Text(
                   "L'Accountable Manager assegna le materie tra quelle che "
-                  "l'istruttore può insegnare (griglia AMC).",
+                  "l'istruttore può insegnare secondo i criteri.",
                   style: TextStyle(color: kTextDim, fontSize: 11)),
               ...section('Teoria', teachT, t),
               const Divider(color: kBorder),
@@ -456,6 +456,22 @@ class _AmcTabState extends ConsumerState<AmcTab>
     final searchCtrl = TextEditingController();
     final selected = <String>{};
     var decorrenza = DateTime.now();
+    final goIds = {for (final u in instructors) if (_gradeService.isGo(u)) u.id};
+    var is03 = true, is04 = false, word = false, zip = false;
+    Widget opt(String label, bool on, VoidCallback tap) => ChoiceChip(
+          label: Text(label, style: const TextStyle(fontSize: 12)),
+          selected: on,
+          visualDensity: VisualDensity.compact,
+          onSelected: (_) => tap(),
+        );
+    Widget group(String label, List<Widget> chips) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, style: const TextStyle(color: kTextDim, fontSize: 12)),
+            const SizedBox(width: 6),
+            for (final c in chips) Padding(padding: const EdgeInsets.only(right: 4), child: c),
+          ],
+        );
 
     final chosen = await showDialog<List<String>>(
       context: context,
@@ -477,10 +493,10 @@ class _AmcTabState extends ConsumerState<AmcTab>
           final firmeMancanti = firmaTm.isEmpty || firmaAm.isEmpty;
 
           return AlertDialog(
-            title: const Text('Stampa conferimenti'),
+            title: const Text('Conferimenti e stati di servizio'),
             content: SizedBox(
               width: wideDialogW(context, 600),
-              height: 540,
+              height: 600,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -530,6 +546,31 @@ class _AmcTabState extends ConsumerState<AmcTab>
                       ),
                     ),
                   ]),
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 16, runSpacing: 6, children: [
+                    group('Moduli', [
+                      FilterChip(
+                        label: const Text('IS-03 conferimento', style: TextStyle(fontSize: 12)),
+                        selected: is03,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) => setDlg(() => is03 = v),
+                      ),
+                      FilterChip(
+                        label: const Text('IS-04 stato di servizio', style: TextStyle(fontSize: 12)),
+                        selected: is04,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (v) => setDlg(() => is04 = v),
+                      ),
+                    ]),
+                    group('Formato', [
+                      opt('PDF', !word, () => setDlg(() => word = false)),
+                      opt('Word', word, () => setDlg(() => word = true)),
+                    ]),
+                    group('File', [
+                      opt('Unico', !zip, () => setDlg(() => zip = false)),
+                      opt('Uno per istruttore (zip)', zip, () => setDlg(() => zip = true)),
+                    ]),
+                  ]),
                   const SizedBox(height: 10),
                   TextField(
                     controller: searchCtrl,
@@ -575,6 +616,13 @@ class _AmcTabState extends ConsumerState<AmcTab>
                         Text(
                           '${selected.length}/${instructors.length}',
                           style: const TextStyle(color: kTextDim, fontSize: 11),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => setDlg(() => selected
+                            ..clear()
+                            ..addAll(goIds)),
+                          child: Text('Solo GO (${goIds.length})'),
                         ),
                       ],
                     ),
@@ -646,6 +694,13 @@ class _AmcTabState extends ConsumerState<AmcTab>
                                         color: kTextDim, fontSize: 11),
                                     children: [
                                       TextSpan(
+                                        text: goIds.contains(u.id) ? 'GO' : 'NO GO',
+                                        style: TextStyle(
+                                            color: goIds.contains(u.id) ? kAccent : kError,
+                                            fontWeight: FontWeight.w600),
+                                      ),
+                                      const TextSpan(text: ' · '),
+                                      TextSpan(
                                         text: maml.isNotEmpty
                                             ? 'MAML $maml'
                                             : 'MAML mancante',
@@ -684,10 +739,10 @@ class _AmcTabState extends ConsumerState<AmcTab>
                 child: const Text('Annulla'),
               ),
               ElevatedButton(
-                onPressed: selected.isEmpty
+                onPressed: selected.isEmpty || !(is03 || is04)
                     ? null
                     : () => Navigator.pop(ctx, selected.toList()),
-                child: Text('Stampa (${selected.length})'),
+                child: Text('Scarica (${selected.length})'),
               ),
             ],
           );
@@ -700,33 +755,60 @@ class _AmcTabState extends ConsumerState<AmcTab>
     List<String> sorted(Set<String> s) =>
         s.toList()..sort(Conferimento.compareCode);
     final chosenSet = chosen.toSet();
-    final items = [
-      for (final u in instructors)
-        if (chosenSet.contains(u.id))
-          ConferimentoData.fromUser(u,
-              theoryCodes: sorted(assT[u.id]!),
-              practiceCodes: sorted(assP[u.id]!)),
-    ];
-    try {
-      await PdfExportService.downloadConferimenti(items,
-          decorrenza: DateFormat('dd/MM/yyyy').format(decorrenza),
-          firmaTm: firmaTm,
-          firmaAm: firmaAm);
-    } catch (e) {
-      showAppError('Stampa conferimenti non riuscita: $e');
-      return;
-    }
     // Registro: ultimo conferimento per istruttore (materie e decorrenza).
-    final dec = DateFormat('yyyy-MM-dd').format(decorrenza);
+    // L'IS-04 stampato insieme legge già il conferimento nuovo.
     final reg = Map<String, dynamic>.from(
         _db.amcData['conferimenti'] as Map? ?? const {});
-    for (final uid in chosenSet) {
-      reg[uid] = {
-        'teoria': sorted(assT[uid]!),
-        'pratica': sorted(assP[uid]!),
-        'decorrenza': dec,
-      };
+    if (is03) {
+      final dec = DateFormat('yyyy-MM-dd').format(decorrenza);
+      for (final uid in chosenSet) {
+        reg[uid] = {
+          'teoria': sorted(assT[uid]!),
+          'pratica': sorted(assP[uid]!),
+          'decorrenza': dec,
+        };
+      }
     }
+    final qualMap = {for (final q in _referenceService.amcQualifications()) q.id: q};
+    final users = {for (final u in _userService.getAllUsers()) u.id: u};
+    final codes = [if (is03) 'MTOE-IS-03', if (is04) 'MTOE-IS-04'].join('_');
+    final files = [
+      for (final u in instructors)
+        if (chosenSet.contains(u.id))
+          ('${codes}_${u.cognome}_${u.nome}', [
+            if (is03)
+              PdfExportService.conferimentoSpec(
+                  ConferimentoData.fromUser(u,
+                      theoryCodes: sorted(assT[u.id]!),
+                      practiceCodes: sorted(assP[u.id]!)),
+                  decorrenza: DateFormat('dd/MM/yyyy').format(decorrenza),
+                  firmaTm: firmaTm,
+                  firmaAm: firmaAm),
+            if (is04)
+              PdfExportService.filledServiceRecord(
+                u: u,
+                gradeService: _gradeService,
+                quals: [
+                  for (final id in u.qualifications ?? const <String>[])
+                    if (qualMap[id] case final q?) q
+                ],
+                users: users,
+                conferimento: reg[u.id] as Map?,
+              ),
+          ]),
+    ];
+    try {
+      await PdfExportService.downloadForms(files,
+          word: word,
+          zip: zip && files.length > 1,
+          name: files.length == 1
+              ? files.first.$1
+              : '${codes}_${DateFormat('yyyy-MM-dd').format(DateTime.now())}');
+    } catch (e) {
+      showAppError('Stampa non riuscita: $e');
+      return;
+    }
+    if (!is03) return;
     try {
       await _saveAmcKey('conferimenti', reg);
     } catch (e) {
@@ -991,7 +1073,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Text('Criteri AMC: titoli e licenze per sottomodulo'),
+              const Text('Criteri di assegnazione delle materie'),
               for (final t in [true, false])
                 ChoiceChip(
                   label: Text(t ? 'Teoria' : 'Pratica'),
@@ -1104,7 +1186,7 @@ class _AmcTabState extends ConsumerState<AmcTab>
           out(rules[true]!), out(rules[false]!),
           qualifications: qualsChanged ? quals : null);
       await AmcService().reapplyAll();
-      showAppInfo('Criteri salvati, griglie AMC ricalcolate');
+      showAppInfo('Criteri salvati, materie insegnabili ricalcolate');
     } catch (e) {
       showAppError('Salvataggio criteri non riuscito: $e');
     }

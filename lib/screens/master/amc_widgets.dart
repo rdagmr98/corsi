@@ -279,7 +279,7 @@ class AmcHeaderBar extends StatelessWidget {
             spacing: 16,
             runSpacing: 8,
             children: [
-              Text('Tabella AMC',
+              Text('Personale insegnante',
                   style: Theme.of(context).textTheme.titleLarge),
               Builder(builder: (context) {
                 final scale =
@@ -349,14 +349,14 @@ class AmcHeaderBar extends StatelessWidget {
                     value: AmcPrintAction.conferimenti,
                     icon: Icons.workspace_premium_outlined,
                     iconColor: kAccent,
-                    title: 'Conferimenti (MTOE-IS-03)',
-                    subtitle: 'PDF · una pagina per istruttore',
+                    title: 'Conferimenti e stati di servizio',
+                    subtitle: 'MTOE-IS-03 e IS-04 · PDF o Word, uno o più istruttori',
                   ),
                   _printItem(
                     value: AmcPrintAction.criteriaDocx,
                     icon: Icons.description_outlined,
                     iconColor: kTextDim,
-                    title: 'Criteri AMC (DOCX)',
+                    title: 'Criteri di assegnazione (Word)',
                     subtitle: 'Word · tabelle criteri Annesso MTOE 3.6',
                   ),
                 ],
@@ -940,7 +940,7 @@ class AmcMatrixView extends StatelessWidget {
   Widget _emptyState() {
     if (vm.totalInTab == 0) {
       return const Center(
-        child: Text('Nessun dato AMC', style: TextStyle(color: kTextDim)),
+        child: Text('Nessuna materia assegnata', style: TextStyle(color: kTextDim)),
       );
     }
     if (vm.hiddenOnlyByGoFilter) {
@@ -1480,9 +1480,6 @@ class _AmcRulesTableState extends State<AmcRulesTable> {
                                 : (h.$2 == q.id ? tint : null),
                             border: Border.all(color: kBorder, width: 0.5),
                           ),
-                          child: set.contains(q.id)
-                              ? const Icon(Icons.check, size: 14, color: Colors.white)
-                              : null,
                         ),
                       ),
                     ),
