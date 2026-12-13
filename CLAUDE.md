@@ -73,7 +73,13 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-13 (sessione 74)
+## STATO SESSIONE — aggiornato 2026-12-13 (sessione 75)
+
+### Sessione 75 (2026-12-13) — criteri corretti, «Personale insegnante», IS-03/IS-04 in blocco (`98650ae`, corsi-data `7e5cebb1`)
+- Frizioni applicate ai criteri (Landing Gear 12.14/13.16 solo B1.3 a ruote, AW169 B2 fuori dai moduli 50-55, UH-169B fuori da 51.1 T e 53.3). Spunta tolta dalle celle: resta il quadratino.
+- Rinomina UI: «Tabella AMC» → «Personale insegnante», qualifiche → «Titoli e licenze», «Criteri di assegnazione delle materie» (come MTOE e AL-04). Identificatori interni (`amc*`) invariati.
+- Stampe → «Conferimenti e stati di servizio»: Tutti / Solo GO / scelti, IS-03 e/o IS-04, PDF o Word, unico o zip. Contenuto unico `FormSpec` (`lib/services/mtoe_form.dart`, `formsDocx`) + `PdfExportService.formsPdf`/`downloadForms`. Test `test/conferimento_test.dart` (docx).
+- MTOE §3.6.4 rigenerata con `C:\Users\Gianmarco\AppData\Local\Temp\aw169\criteri_364.py`. Vault [[AVES Corsi/Corsi export IS-03 IS-04 in blocco 2026-12-13]].
 
 ### Sessione 74 (2026-12-13) — dialog Criteri AMC più leggibile, frizioni criteri/impianti
 - `AmcRulesTable` (`amc_widgets.dart`) stateful: righe raggruppate per modulo (`moduleNames`), nome sottomodulo, celle che si allargano fino a 40 px, evidenza riga/colonna in hover, colonna N (0 = arancione), matita sulle intestazioni. Celle con `ValueKey('cell:<codice>:<qId>')`.
