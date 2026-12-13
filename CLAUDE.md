@@ -73,7 +73,14 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-11 (sessione 72)
+## STATO SESSIONE — aggiornato 2026-12-13 (sessione 73)
+
+### Sessione 73 (2026-12-13) — colonne dei criteri AMC gestite dal TM (`2cf88b1`, corsi-data `79ebe479`)
+- Editor Criteri: «Aggiungi titolo/licenza» e tocco sull'intestazione → nome, gruppo, «copia i criteri da», «Solo teoria», elimina. `AmcQualification.theoryOnly` sostituisce la lista fissa `practiceCols`; `saveAmcRules(..., qualifications:)`.
+- Export Word con colonne e intestazioni generate dalle qualifiche (`AmcDocxExport.heads`), test `test/amc_docx_test.dart`.
+- Dati: colonne AW169 e UH-169B in B1.3 e B2 (criteri copiati da UH-169D), assegnate a Materni, Niespolo, Scimonello (AW169+UH-169B) e Petretti, Scarpello (UH-169B). Vault [[AVES Corsi/Corsi colonne AMC modificabili e AW169 2026-12-13]].
+
+## STATO SESSIONE — sessione 72 (2026-12-11)
 
 ### Sessione 72 (2026-12-11) — esami, accertamenti e retake nel planner (`cf2c205`)
 - Verifiche come righe di `notes.json` con `assessment`/`module_number`/`accertamento_number`/`attempt`/`attendee_ids` (`SlotNote`, `lib/models/schedule_models.dart`): finiscono da sole in home, Excel PS, PDF, archivio e backup. Più verifiche per slot; `addNote` sostituisce solo le note semplici.
