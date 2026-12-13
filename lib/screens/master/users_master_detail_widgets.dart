@@ -1980,6 +1980,20 @@ class _UserDetailPanelState extends State<UserDetailPanel> {
                   ),
                   const SizedBox(height: 10),
                 ],
+              if (allQuals.isNotEmpty) ...[
+                _QualToggle(
+                  label: 'Solo teoria (niente pratica)',
+                  selected: _selQuals.contains(AmcQualification.soloTeoria),
+                  onTap: _savingQuals
+                      ? null
+                      : () => setState(() {
+                            if (!_selQuals.remove(AmcQualification.soloTeoria)) {
+                              _selQuals.add(AmcQualification.soloTeoria);
+                            }
+                          }),
+                ),
+                const SizedBox(height: 10),
+              ],
 
               // ── Anteprima sottomoduli insegnabili (Teoria / Pratica) ────
               if (theoryList.isNotEmpty || practiceList.isNotEmpty) ...[

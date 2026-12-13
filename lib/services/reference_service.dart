@@ -272,6 +272,7 @@ class ReferenceService {
   Set<String> teachableSubmodules(Iterable<String> quals,
       {required bool theory}) {
     final owned = quals.toSet();
+    if (!theory && owned.contains(AmcQualification.soloTeoria)) return {};
     final rules = amcRuleMap(theory);
     return {
       for (final e in rules.entries)

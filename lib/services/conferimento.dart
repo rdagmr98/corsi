@@ -103,7 +103,7 @@ class Conferimento {
     final q = {
       for (final s in qualifications ?? const <String>[])
         if (s.trim().isNotEmpty) s.trim().toLowerCase(),
-    };
+    }..remove('solo_teoria');
     if (q.length == 1 && q.contains('sv')) return 'Istruttore SV';
     const base = 'Tecnico Istruttore militare di materie tecnico aeronautiche (TI)';
     return q.contains('nam') ? '$base e Istruttore NAM' : base;

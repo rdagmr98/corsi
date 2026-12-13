@@ -323,6 +323,10 @@ class GradingRules {
 
 // Qualifica istruttore secondo l'Annesso MTOE 3.6 (regole AMC).
 class AmcQualification {
+  /// Titolo fittizio fra le qualifiche dell'istruttore: niente pratica
+  /// (es. ufficiali). Non è una colonna dei criteri.
+  static const soloTeoria = 'solo_teoria';
+
   final String id;
   final String label;
   final String group;
