@@ -279,7 +279,7 @@ class AmcHeaderBar extends StatelessWidget {
             spacing: 16,
             runSpacing: 8,
             children: [
-              Text('Personale insegnante',
+              Text('Istruttori',
                   style: Theme.of(context).textTheme.titleLarge),
               Builder(builder: (context) {
                 final scale =

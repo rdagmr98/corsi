@@ -371,7 +371,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Personale insegnante'), findsOneWidget);
+      expect(find.text('Istruttori'), findsOneWidget);
       expect(find.text('Teoria'), findsOneWidget);
       expect(find.text('Pratica'), findsOneWidget);
       expect(find.text('Stampe'), findsOneWidget);
@@ -539,7 +539,7 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('Personale insegnante'), findsOneWidget);
+      expect(find.text('Istruttori'), findsOneWidget);
       expect(find.text('11A.1'), findsOneWidget);
     });
 
