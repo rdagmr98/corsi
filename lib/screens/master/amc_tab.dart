@@ -761,9 +761,12 @@ class _AmcTabState extends ConsumerState<AmcTab>
       }
     }
     final names = _submoduleNames();
+    final modNames = _moduleNames();
     var theory = true;
-    const cw = 26.0, rh = 22.0;
+    var dirty = false; // modifiche non salvate: Annulla/Esc chiedono conferma
+    var query = '';
     final hScrollCtrl = ScrollController();
+    final searchCtrl = TextEditingController();
 
     // Aggiunge (q == null), modifica o elimina una colonna; true se cambiata.
     Future<bool> editCol(BuildContext ctx, AmcQualification? q) async {
@@ -931,11 +934,39 @@ class _AmcTabState extends ConsumerState<AmcTab>
       return true;
     }
 
+    Future<void> cancel(BuildContext ctx) async {
+      final drop = !dirty ||
+          await showDialog<bool>(
+                context: ctx,
+                builder: (c) => AlertDialog(
+                  title: const Text('Uscire senza salvare?'),
+                  content: const Text(
+                      'Le modifiche ai criteri e alle colonne andranno perse.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(c, false),
+                        child: const Text('Continua a modificare')),
+                    ElevatedButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: const Text('Esci senza salvare')),
+                  ],
+                ),
+              ) ==
+              true;
+      if (drop && ctx.mounted) Navigator.pop(ctx, false);
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final r = rules[theory]!;
-        final codes = r.keys.toList()..sort(Conferimento.compareCode);
+        final needle = normalizeAmcSearch(query);
+        final codes = r.keys
+            .where((c) =>
+                needle.isEmpty ||
+                normalizeAmcSearch('$c ${names[c] ?? ''}').contains(needle))
+            .toList()
+          ..sort(Conferimento.compareCode);
         final cols =
             theory ? quals : quals.where((q) => !q.theoryOnly).toList();
         // Intestazione gruppi (Laurea, B1.1, ... B2, Altro)
@@ -948,45 +979,95 @@ class _AmcTabState extends ConsumerState<AmcTab>
             groups.add((g, 1));
           }
         }
-        return AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-          title: Row(children: [
-            const Flexible(
-              child: Text('Criteri AMC: titoli e licenze per sottomodulo',
-                  overflow: TextOverflow.ellipsis),
-            ),
-            const SizedBox(width: 16),
-            for (final t in [true, false]) ...[
-              ChoiceChip(
-                label: Text(t ? 'Teoria' : 'Pratica'),
-                selected: theory == t,
-                onSelected: (_) {
-                  if (hScrollCtrl.hasClients) hScrollCtrl.jumpTo(0);
-                  setD(() => theory = t);
-                },
+        return PopScope(
+          canPop: !dirty,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) cancel(ctx);
+          },
+          child: AlertDialog(
+          insetPadding: const EdgeInsets.all(16),
+          title: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Criteri AMC: titoli e licenze per sottomodulo'),
+              for (final t in [true, false])
+                ChoiceChip(
+                  label: Text(t ? 'Teoria' : 'Pratica'),
+                  selected: theory == t,
+                  onSelected: (_) {
+                    if (hScrollCtrl.hasClients) hScrollCtrl.jumpTo(0);
+                    setD(() => theory = t);
+                  },
+                ),
+              SizedBox(
+                width: 300,
+                child: TextField(
+                  controller: searchCtrl,
+                  style: const TextStyle(fontSize: 14),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    hintText: 'Cerca codice o nome (es. 12.14, landing)',
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () => setD(() {
+                              searchCtrl.clear();
+                              query = '';
+                            }),
+                          ),
+                  ),
+                  onChanged: (v) => setD(() => query = v),
+                ),
               ),
-              const SizedBox(width: 6),
+              if (dirty)
+                const Text('Modifiche non salvate',
+                    style: TextStyle(
+                        color: kWarning,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold)),
             ],
-          ]),
+          ),
           content: SizedBox(
-            width: AmcRulesTable.leadWidth + quals.length * cw + 24,
-            height: MediaQuery.of(ctx).size.height * 0.75,
-            child: AmcRulesTable(
-              codes: codes,
-              cols: cols,
-              groups: groups,
-              rules: r,
-              names: names,
-              horizontalController: hScrollCtrl,
-              cellWidth: cw,
-              rowHeight: rh,
-              onToggleCell: (code, qId) => setD(() {
-                final set = r[code]!;
-                set.contains(qId) ? set.remove(qId) : set.add(qId);
-              }),
-              onTapColumn: (q) async {
-                if (await editCol(ctx, q)) setD(() => qualsChanged = true);
-              },
+            width: MediaQuery.sizeOf(ctx).width,
+            height: MediaQuery.sizeOf(ctx).height * 0.8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Riquadro blu = chi ha quel titolo o licenza può insegnare il '
+                  'sottomodulo. Tocca un riquadro per aggiungerlo o toglierlo; '
+                  'tocca il nome di una colonna per rinominarla, spostarla o '
+                  'eliminarla. N = titoli abilitati per riga (0 = nessun criterio).'
+                  '${theory ? '' : ' In pratica non compaiono lauree, SV e NAM (solo teoria).'}',
+                  style: const TextStyle(color: kTextDim, fontSize: 12),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: AmcRulesTable(
+                    codes: codes,
+                    cols: cols,
+                    groups: groups,
+                    rules: r,
+                    names: names,
+                    moduleNames: modNames,
+                    horizontalController: hScrollCtrl,
+                    onToggleCell: (code, qId) => setD(() {
+                      final set = r[code]!;
+                      set.contains(qId) ? set.remove(qId) : set.add(qId);
+                      dirty = true;
+                    }),
+                    onTapColumn: (q) async {
+                      if (await editCol(ctx, q)) {
+                        setD(() => qualsChanged = dirty = true);
+                      }
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -994,20 +1075,22 @@ class _AmcTabState extends ConsumerState<AmcTab>
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Aggiungi titolo/licenza'),
               onPressed: () async {
-                if (await editCol(ctx, null)) setD(() => qualsChanged = true);
+                if (await editCol(ctx, null)) {
+                  setD(() => qualsChanged = dirty = true);
+                }
               },
             ),
             TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Annulla')),
+                onPressed: () => cancel(ctx), child: const Text('Annulla')),
             ElevatedButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 child: const Text('Salva e ricalcola griglie')),
           ],
-        );
+        ));
       }),
     );
     hScrollCtrl.dispose();
+    searchCtrl.dispose();
     if (ok != true) return;
 
     // righe lasciate vuote non diventano criteri (svuoterebbero la griglia)

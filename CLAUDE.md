@@ -73,7 +73,12 @@ GitHub Actions (`.github/workflows/deploy.yml`) deploya automaticamente su push 
 
 ---
 
-## STATO SESSIONE — aggiornato 2026-12-13 (sessione 73)
+## STATO SESSIONE — aggiornato 2026-12-13 (sessione 74)
+
+### Sessione 74 (2026-12-13) — dialog Criteri AMC più leggibile, frizioni criteri/impianti
+- `AmcRulesTable` (`amc_widgets.dart`) stateful: righe raggruppate per modulo (`moduleNames`), nome sottomodulo, celle che si allargano fino a 40 px, evidenza riga/colonna in hover, colonna N (0 = arancione), matita sulle intestazioni. Celle con `ValueKey('cell:<codice>:<qId>')`.
+- `_editRules` (`amc_tab.dart`): tutta larghezza, ricerca codice/nome, legenda, «Modifiche non salvate» + conferma su Annulla/Esc (`PopScope`).
+- Frizioni (Landing Gear 12.14 a UH-169D a pattini, moduli militari su AW169 B2, 51.1/54.1 pratica, 13.11 a tutte le B2): NON applicate, decide il TM. Vault [[AVES Corsi/Corsi frizioni criteri AMC vs impianti 2026-12-13]].
 
 ### Sessione 73 (2026-12-13) — colonne dei criteri AMC gestite dal TM (`2cf88b1`, corsi-data `79ebe479`)
 - Editor Criteri: «Aggiungi titolo/licenza» e tocco sull'intestazione → nome, gruppo, «copia i criteri da», «Solo teoria», elimina. `AmcQualification.theoryOnly` sostituisce la lista fissa `practiceCols`; `saveAmcRules(..., qualifications:)`.

@@ -598,13 +598,13 @@ void main() {
       await tester.pump();
       expect(hCtrl.offset, greaterThan(400));
       expect(rules['1.1']!.contains('q27'), isFalse);
-      final cells = find.descendant(
-        of: find.byType(AmcRulesTable),
-        matching: find.byType(InkWell),
-      );
-      await tester.tap(cells.at(27)); // ultima colonna della prima riga ('1.1', 'q27')
+      // ultima colonna della prima riga ('1.1', 'q27')
+      await tester.tap(find.byKey(const ValueKey('cell:1.1:q27')));
       await tester.pump();
       expect(rules['1.1']!.contains('q27'), isTrue);
+      // intestazione per modulo e conteggio dei titoli abilitati per riga
+      expect(find.textContaining('Modulo 12'), findsOneWidget);
+      expect(find.text('2'), findsOneWidget); // 1.1: q0 + q27
       expect(tester.takeException(), isNull);
     });
   });

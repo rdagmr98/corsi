@@ -1304,8 +1304,10 @@ class AmcMatrixRow extends StatelessWidget {
 }
 
 /// Tabella sottomodulo × qualifica per l'editor «Criteri» con scroll orizzontale
-/// su finestre strette (intestazioni e righe scorrono insieme).
-class AmcRulesTable extends StatelessWidget {
+/// su finestre strette (intestazioni e righe scorrono insieme). Le celle si
+/// allargano fino a riempire la finestra; riga e colonna sotto il mouse sono
+/// evidenziate; un'intestazione per modulo separa i sottomoduli.
+class AmcRulesTable extends StatefulWidget {
   const AmcRulesTable({
     super.key,
     required this.codes,
@@ -1315,9 +1317,10 @@ class AmcRulesTable extends StatelessWidget {
     required this.names,
     required this.horizontalController,
     required this.onToggleCell,
+    this.moduleNames = const {},
     this.onTapColumn,
     this.cellWidth = 26.0,
-    this.rowHeight = 22.0,
+    this.rowHeight = 24.0,
   });
 
   final List<String> codes;
@@ -1325,133 +1328,259 @@ class AmcRulesTable extends StatelessWidget {
   final List<(String, int)> groups;
   final Map<String, Set<String>> rules;
   final Map<String, String> names;
+  final Map<String, String> moduleNames; // «12» → nome del modulo
   final ScrollController horizontalController;
   final void Function(String code, String qualId) onToggleCell;
   final void Function(AmcQualification q)? onTapColumn;
-  final double cellWidth;
+  final double cellWidth; // larghezza minima: sotto si scorre in orizzontale
   final double rowHeight;
 
   static const double codeWidth = 56.0;
-  static const double nameWidth = 220.0;
+  static const double nameWidth = 280.0;
+  static const double countWidth = 36.0;
   static const double leadWidth = codeWidth + nameWidth;
 
   @override
+  State<AmcRulesTable> createState() => _AmcRulesTableState();
+}
+
+class _AmcRulesTableState extends State<AmcRulesTable> {
+  final _hover = ValueNotifier<(String?, String?)>((null, null));
+
+  @override
+  void dispose() {
+    _hover.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final tableWidth = leadWidth + cols.length * cellWidth + 12;
+    final w = widget;
+    const fixed = AmcRulesTable.leadWidth + AmcRulesTable.countWidth + 12;
+    // righe: intestazione modulo (String con prefisso '#') o codice sottomodulo
+    final items = <String>[];
+    for (final c in w.codes) {
+      final m = amcModuleKey(c);
+      if (items.isEmpty || amcModuleKey(items.last.replaceFirst('#', '')) != m) {
+        items.add('#$m');
+      }
+      items.add(c);
+    }
 
     return LayoutBuilder(builder: (_, box) {
+      final cw = ((box.maxWidth - fixed) / w.cols.length)
+          .clamp(w.cellWidth, 40.0)
+          .toDouble();
+      final tableWidth = fixed + w.cols.length * cw;
       final needsHScroll = box.maxWidth < tableWidth;
       final innerWidth = needsHScroll ? tableWidth : box.maxWidth;
+      final tint = kPrimary.withValues(alpha: 0.12);
 
-      return Scrollbar(
-        controller: horizontalController,
-        thumbVisibility: needsHScroll,
-        child: SingleChildScrollView(
-          controller: horizontalController,
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            width: innerWidth,
-            height: box.maxHeight,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  const SizedBox(width: leadWidth),
-                  for (final g in groups)
-                    Container(
-                      width: g.$2 * cellWidth,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: kBorder),
-                          bottom: BorderSide(color: kBorder),
-                        ),
-                      ),
-                      child: Text(
-                        g.$1,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: kTextDim, fontSize: 10),
-                      ),
-                    ),
-                ]),
-                Row(children: [
-                  const SizedBox(width: leadWidth),
-                  for (final q in cols)
-                    InkWell(
-                      onTap: onTapColumn == null ? null : () => onTapColumn!(q),
-                      child: SizedBox(
-                        width: cellWidth,
-                        height: 92,
+      Widget header(AmcQualification q) => ValueListenableBuilder(
+            valueListenable: _hover,
+            builder: (_, h, __) {
+              final on = h.$2 == q.id;
+              final n = w.rules.values.where((s) => s.contains(q.id)).length;
+              return InkWell(
+                onTap: w.onTapColumn == null ? null : () => w.onTapColumn!(q),
+                child: Tooltip(
+                  message: '${q.group} · ${q.label}\n'
+                      '$n sottomoduli in questa vista'
+                      '${w.onTapColumn == null ? '' : '\nTocca per rinominare, spostare o eliminare'}',
+                  child: Container(
+                    width: cw,
+                    height: 104,
+                    color: on ? tint : null,
+                    child: Column(children: [
+                      Expanded(
                         child: RotatedBox(
                           quarterTurns: 3,
-                          child: Tooltip(
-                            message: '${q.group} · ${q.label}'
-                                '${onTapColumn == null ? '' : '\nTocca per modificare'}',
-                            child: Text(
-                              q.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: kText, fontSize: 10),
+                          child: Text(
+                            q.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: kText,
+                              fontSize: 11,
+                              fontWeight: on ? FontWeight.bold : null,
                             ),
                           ),
                         ),
                       ),
-                    ),
-                ]),
-                const Divider(height: 1, color: kBorder),
-                Expanded(
-                  child: ListView.builder(
-                    primary: false,
-                    itemCount: codes.length,
-                    itemExtent: rowHeight,
-                    itemBuilder: (_, i) {
-                      final code = codes[i];
-                      final set = rules[code]!;
-                      return Row(children: [
-                        SizedBox(
-                          width: codeWidth,
-                          child: Text(
-                            code,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: kText,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
+                      if (w.onTapColumn != null)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 2),
+                          child: Icon(Icons.edit, size: 11, color: kTextDim),
                         ),
-                        SizedBox(
-                          width: nameWidth,
-                          child: Tooltip(
-                            message: names[code] ?? '',
-                            child: Text(
-                              names[code] ?? '',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style:
-                                  const TextStyle(color: kTextDim, fontSize: 10),
-                            ),
-                          ),
-                        ),
-                        for (final q in cols)
-                          InkWell(
-                            onTap: () => onToggleCell(code, q.id),
-                            child: Container(
-                              width: cellWidth,
-                              height: rowHeight,
-                              decoration: BoxDecoration(
-                                color: set.contains(q.id) ? kPrimary : null,
-                                border: Border.all(color: kBorder, width: 0.5),
-                              ),
-                            ),
-                          ),
-                      ]);
-                    },
+                    ]),
                   ),
                 ),
-              ],
+              );
+            },
+          );
+
+      Widget moduleRow(String m) => Container(
+            height: w.rowHeight,
+            padding: const EdgeInsets.only(left: 4, top: 6),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: kBorder)),
+            ),
+            child: Text(
+              'Modulo $m${w.moduleNames[m] == null ? '' : ' · ${w.moduleNames[m]}'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: kPrimary, fontSize: 11, fontWeight: FontWeight.bold),
+            ),
+          );
+
+      Widget codeRow(String code) => ValueListenableBuilder(
+            valueListenable: _hover,
+            builder: (_, h, __) {
+              final set = w.rules[code]!;
+              final rowOn = h.$1 == code;
+              return Container(
+                color: rowOn ? tint : null,
+                child: Row(children: [
+                  SizedBox(
+                    width: AmcRulesTable.codeWidth,
+                    child: Text(
+                      code,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: kText, fontSize: 11, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  SizedBox(
+                    width: AmcRulesTable.nameWidth,
+                    child: Tooltip(
+                      message: w.names[code] ?? '',
+                      child: Text(
+                        w.names[code] ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: rowOn ? kText : kTextDim, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                  for (final q in w.cols)
+                    MouseRegion(
+                      onEnter: (_) => _hover.value = (code, q.id),
+                      child: InkWell(
+                        key: ValueKey('cell:$code:${q.id}'),
+                        onTap: () => w.onToggleCell(code, q.id),
+                        child: Container(
+                          width: cw,
+                          height: w.rowHeight,
+                          decoration: BoxDecoration(
+                            color: set.contains(q.id)
+                                ? kPrimary
+                                : (h.$2 == q.id ? tint : null),
+                            border: Border.all(color: kBorder, width: 0.5),
+                          ),
+                          child: set.contains(q.id)
+                              ? const Icon(Icons.check, size: 14, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                  SizedBox(
+                    width: AmcRulesTable.countWidth,
+                    child: Tooltip(
+                      message: set.isEmpty
+                          ? 'Nessun titolo: il sottomodulo non ha criteri'
+                          : '${set.length} titoli/licenze abilitati',
+                      child: Text(
+                        set.isEmpty ? '0' : '${set.length}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: set.isEmpty ? kWarning : kTextDim,
+                          fontSize: 11,
+                          fontWeight: set.isEmpty ? FontWeight.bold : null,
+                        ),
+                      ),
+                    ),
+                  ),
+                ]),
+              );
+            },
+          );
+
+      return Scrollbar(
+        controller: w.horizontalController,
+        thumbVisibility: needsHScroll,
+        child: SingleChildScrollView(
+          controller: w.horizontalController,
+          scrollDirection: Axis.horizontal,
+          child: MouseRegion(
+            onExit: (_) => _hover.value = (null, null),
+            child: SizedBox(
+              width: innerWidth,
+              height: box.maxHeight,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const SizedBox(width: AmcRulesTable.leadWidth),
+                    for (final g in w.groups)
+                      Container(
+                        width: g.$2 * cw,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: kBorder),
+                            bottom: BorderSide(color: kBorder),
+                          ),
+                        ),
+                        child: Text(
+                          g.$1,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: kTextDim,
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                  ]),
+                  Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    const SizedBox(
+                      width: AmcRulesTable.leadWidth,
+                      child: Text('Sottomodulo',
+                          style: TextStyle(color: kTextDim, fontSize: 11)),
+                    ),
+                    for (final q in w.cols) header(q),
+                    const SizedBox(
+                      width: AmcRulesTable.countWidth,
+                      child: Tooltip(
+                        message: 'Titoli/licenze abilitati per riga',
+                        child: Text('N',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: kTextDim, fontSize: 11)),
+                      ),
+                    ),
+                  ]),
+                  const Divider(height: 1, color: kBorder),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text('Nessun sottomodulo trovato',
+                                style: TextStyle(color: kTextDim)),
+                          )
+                        : ListView.builder(
+                            primary: false,
+                            itemCount: items.length,
+                            itemExtent: w.rowHeight,
+                            itemBuilder: (_, i) => items[i].startsWith('#')
+                                ? moduleRow(items[i].substring(1))
+                                : codeRow(items[i]),
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
